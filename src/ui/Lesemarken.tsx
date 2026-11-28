@@ -24,8 +24,8 @@ export const MARKEN = { unsicher: '#b45309', fehler: '#d32f2f', tippHoehe: 44 };
 /**
  * Was die App einer Seite gibt, wo es „Frag Claude“ gibt: den gestarteten Mitleser (`null`, solange er startet oder wenn sein Speicher
  * nicht aufgeht: Dann liest die Seite nicht mit), ob „Prüfen“ an ist (`pruefenAn` der Einstellungen), warum es pausiert (der Text für
- * den Knopf, sonst `null`) und den Knopf selbst: `umschalten` schaltet „Prüfen“ um, beim Mitleser, auf allen Seiten und in den
- * Einstellungen. Werkzeugleiste, Rad und Lasche nehmen dasselbe.
+ * den Knopf, der ihn nur zeigt, solange „Prüfen“ an ist, sonst `null`) und den Knopf selbst: `umschalten` schaltet „Prüfen“ um, beim
+ * Mitleser, auf allen Seiten und in den Einstellungen. Werkzeugleiste, Rad und Lasche nehmen dasselbe.
  */
 export type PruefenHooks = { mitleser: Mitleser | null; an: boolean; pause: string | null; umschalten(): void };
 

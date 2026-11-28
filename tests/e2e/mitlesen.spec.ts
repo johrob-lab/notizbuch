@@ -605,6 +605,23 @@ test('pausiert nach 401', async ({ page }) => {
   await expect(page.locator('.frag-fenster .frag-antwort')).toHaveText(['Hallo.']);
   expect(claude.requests.filter((r) => r.body?.stream === true)).toHaveLength(1);
   expect(lesungen(claude)).toHaveLength(1);
+
+  // Am iPad zeigt ein Knopf keinen Titel: Den Grund liest man in den Einstellungen unter „KI“, mit demselben Text.
+  await page.clock.resume();
+  await page.getByRole('link', { name: 'Einstellungen', exact: true }).click();
+  await expect(page.locator('section.ki .ki-pruefen-pause')).toHaveText('Prüfen pausiert: Der KI-Schlüssel passt nicht. Bitte in den Einstellungen prüfen.');
+  await page.getByRole('link', { name: 'Tag', exact: true }).click();
+  await opened(page);
+
+  // Ist „Prüfen“ aus, zeigt der Knopf die Pause nicht, wieder an schon.
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  await expect(knopf).not.toHaveClass(/pausiert/);
+  await expect(knopf).toHaveAttribute('title', 'Prüfen');
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+  await expect(knopf).toHaveClass(/\bpausiert\b/);
+  expect(lesungen(claude)).toHaveLength(1);
 });
 
 test('Rad im Vollbild zeigt „Prüfen“', async ({ page }) => {
@@ -643,6 +660,7 @@ test('die Einstellungen zeigen, wie viele Zeilen in diesem Monat gelesen wurden 
   };
   await einstellungen();
   await expect(zeile).toHaveText('Prüfen im Oktober: noch keine Zeilen');
+  await expect(page.locator('.ki-pruefen-pause')).toHaveCount(0); // ohne Pause keine Zeile dazu
 
   // Zurück zum Tag: Ist die Seite gelesen, meldet sie sich beim Mitleser an, sobald die Uhr weiterläuft.
   await page.getByRole('link', { name: 'Tag', exact: true }).click();

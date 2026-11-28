@@ -611,6 +611,7 @@ export function App() {
                 onKiKey={saveKiKey}
                 onKiRemove={removeKiKey}
                 pruefenZaehler={pruefenZaehler}
+                pruefenPause={pruefenPause}
               />
             ) : route.view === 'besprechungen' ? (
               <BesprechungenPage key={`${here} ${listRound}`} engine={boot.engine} listDir={boot.listDir} />

@@ -149,7 +149,7 @@ test('with Frag Claude and Prüfen the ring has 13 outer buttons, Heute still st
 
   render(null, host);
   host.remove();
-  mount({ canAsk: true, pruefenAn: false });
+  mount({ canAsk: true, pruefenAn: false, pruefenPause: 'Der KI-Schlüssel passt nicht.' }); // aus und pausiert: kein Punkt
   expect(knopf('Prüfen').getAttribute('aria-pressed')).toBe('false');
   expect(knopf('Prüfen').classList.contains('pausiert')).toBe(false);
   expect(knopf('Prüfen').title).toBe('Prüfen');

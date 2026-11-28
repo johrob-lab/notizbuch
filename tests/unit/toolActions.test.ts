@@ -74,6 +74,8 @@ test('a paused Prüfen says why in its title', () => {
   expect(check('Der KI-Schlüssel passt nicht.').pausiert).toBe('Prüfen pausiert: Der KI-Schlüssel passt nicht.');
   expect(check('Der KI-Schlüssel passt nicht.').label).toBe('Prüfen');
   expect(check(null).pausiert).toBeUndefined();
+  // Ist „Prüfen“ aus, zeigt der Knopf die Pause nicht.
+  expect(toolActions({ ...base, canAsk: true, pruefenAn: false, pruefenPause: 'Der KI-Schlüssel passt nicht.' }).outer.find((b) => b.key === 'pruefen')!.pausiert).toBeUndefined();
   const all = toolActions({ ...base, canAsk: true, pruefenAn: true, pruefenPause: 'Pause' });
   const keys = [...all.inner, ...all.outer].map((b) => b.key);
   expect(new Set(keys).size).toBe(keys.length);

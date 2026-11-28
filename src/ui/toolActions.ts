@@ -23,7 +23,10 @@ export type ActionButton = {
   disabled?: boolean;
   /** Nach dem Tippen bleibt der Ring offen (Rückgängig und Wiederholen lassen sich mehrmals hintereinander tippen). */
   keepsOpen?: boolean;
-  /** Nur „Prüfen“, solange es pausiert: der Text für `title` (siehe `pruefenTitel`). Der Knopf zeigt dann einen kleinen Punkt (Klasse `pausiert`). */
+  /**
+   * Nur „Prüfen“, solange es an ist und pausiert: der Text für `title` (siehe `pruefenTitel`). Der Knopf zeigt dann einen kleinen Punkt
+   * (Klasse `pausiert`).
+   */
   pausiert?: string;
 };
 
@@ -46,7 +49,7 @@ type Options = {
   canAsk?: boolean;
   /** „Prüfen“ ist an (`pruefenAn`). Den Knopf gibt es nur mit „Frag Claude“ und mit dieser Angabe (die App gibt sie, wo es „Frag Claude“ gibt). */
   pruefenAn?: boolean;
-  /** Warum das Prüfen pausiert (der Text aus dem Zustand des Mitlesers), sonst nichts. */
+  /** Warum das Prüfen pausiert (der Text aus dem Zustand des Mitlesers), sonst nichts. Der Knopf zeigt es nur, solange „Prüfen“ an ist. */
   pruefenPause?: string | null;
 };
 
@@ -92,7 +95,7 @@ export function toolActions(o: Options): { inner: ActionButton[]; outer: ActionB
     outer.push({ key: 'ask', action: { kind: 'ask' }, group: 'ansicht', label: 'Frag Claude' });
     if (o.pruefenAn !== undefined) {
       const pruefen: ActionButton = { key: 'pruefen', action: { kind: 'pruefen' }, group: 'ansicht', label: 'Prüfen', pressed: o.pruefenAn };
-      if (o.pruefenPause) pruefen.pausiert = pruefenTitel(o.pruefenPause);
+      if (o.pruefenAn && o.pruefenPause) pruefen.pausiert = pruefenTitel(o.pruefenPause);
       outer.push(pruefen);
     }
   }

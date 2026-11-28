@@ -549,8 +549,9 @@ export function PageView(p: Props) {
   // Der Knopf in der Werkzeugleiste wirkt wie die Knöpfe von Rad und Lasche: Die Hand, die beim Schreiben aufliegt, löst ihn nicht aus.
   const askPress = useActivation(palm, () => ask?.open());
   // „Prüfen“ steht, wo „Frag Claude“ steht: in der Werkzeugleiste rechts daneben, in Rad und Lasche gleich danach. Ein Tipp schaltet
-  // um (siehe `PruefenHooks`).
+  // um (siehe `PruefenHooks`). Eine Pause zeigt der Knopf nur, solange „Prüfen“ an ist.
   const pruefen = canWrite && ask ? p.pruefen : undefined;
+  const pruefenPause = pruefen?.an ? pruefen.pause : null;
   const pruefenPress = useActivation(palm, () => pruefen?.umschalten());
 
   const wheel = p.vollbild === 'kreis';
@@ -625,9 +626,9 @@ export function PageView(p: Props) {
           {pruefen && (
             <button
               type="button"
-              class={pruefen.pause ? 'tb pruefen pausiert' : 'tb pruefen'}
+              class={pruefenPause ? 'tb pruefen pausiert' : 'tb pruefen'}
               aria-label="Prüfen"
-              title={pruefenTitel(pruefen.pause)}
+              title={pruefenTitel(pruefenPause)}
               aria-pressed={pruefen.an}
               {...pruefenPress({ key: 'pruefen' })}
             >

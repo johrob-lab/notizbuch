@@ -823,6 +823,11 @@ body {
   font-size: 16px;
 }
 
+/* Pausiert das Prüfen, steht der Grund im Abschnitt „KI“, in der Farbe des Punkts am Knopf (am iPad zeigt der Knopf keinen Titel). */
+.ki-pruefen-pause {
+  color: #b45309;
+}
+
 /* Wie die Meldung des Zugangs: leer nimmt sie keinen Platz, bleibt aber im Baum. */
 .ki-meldung {
   margin: 0;
