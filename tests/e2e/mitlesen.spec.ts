@@ -495,6 +495,59 @@ test('ein Strich in ein bestätigtes Wort nimmt die Bestätigung heraus, auch be
   expect(lesungen(claude)).toHaveLength(1);
 });
 
+test('ein Wort in der Zeile darunter lässt die Bestätigung stehen', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  claude.queue.push(
+    lesung('Termin Dienstag', [
+      { nr: 1, text: 'Termin', sicher: true },
+      { nr: 2, text: 'Dienstag', sicher: false },
+    ]),
+    lesung('Probe', [{ nr: 1, text: 'Probe', sicher: true }]),
+  );
+  await pen(page).stroke(TERMIN);
+  // „Dienstag“ mit einer Unterlänge, die 2 mm unter seine Linie bei 990 reicht.
+  await pen(page).stroke([
+    [220, 966],
+    [245, 990],
+    [270, 964],
+    [290, 990],
+    [300, 1002],
+  ]);
+  await page.clock.runFor(4_000);
+  const marke = page.locator(MARKE);
+  await expect(marke).toHaveCount(1);
+  await touch(page).tap(260, ZEILE + 24);
+  await button(page, 'Passt').click();
+  await expect(marke).toHaveCount(0);
+  await expect.poll(() => queuedText(page, TAG)).toContain('data-lesungen');
+
+  // Gleich darunter in der nächsten Zeile ein Wort, dessen Strich bis an die Linie hinaufreicht: Die Bestätigung bleibt, auch in
+  // der gespeicherten Seite mit dem neuen Strich, und die gepunktete Linie kommt nicht wieder.
+  await pen(page).stroke([
+    [230, 1030],
+    [250, 991],
+    [270, 1030],
+  ]);
+  const neu = (await currentStrokes(page)).find((s) => s.pts[0].y > 1010)!;
+  expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toHaveLength(1);
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(50);
+      return queuedText(page, TAG);
+    })
+    .toContain(neu.id);
+  expect(await queuedText(page, TAG)).toContain('data-lesungen');
+  await expect(marke).toHaveCount(0);
+
+  // Claude liest die neue Zeile, die bestätigte bleibt, wie sie ist.
+  await page.clock.runFor(4_000);
+  await expect.poll(() => lesungen(claude).length).toBe(2);
+  expect(kontextOf(lesungen(claude)[1].body)).toContain('mit 1 Kästchen');
+  await nachRuhe(page);
+  await expect(marke).toHaveCount(0);
+  expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toHaveLength(1);
+});
+
 test('ein Stiftstrich schließt die offene Karte', async ({ page }) => {
   const { claude } = await oeffne(page, DAY);
   claude.queue.push(lesung('Dienstag', [{ nr: 1, text: 'Dienstag', sicher: false }]));

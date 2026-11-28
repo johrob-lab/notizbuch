@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Bestaetigung, Stroke } from '../../src/ink/types';
+import type { LeseFeld } from '../../src/lesen/zeilen';
 import type { Rect } from '../../src/pages/layouts';
 import { geaenderteWoerter, kartenOrt, markeBei, MARKEN, seitenKontext, wellenPfad } from '../../src/ui/Lesemarken';
 
@@ -96,36 +97,122 @@ const strich = (id: string, punkte: [number, number][]): Stroke => ({
   pts: punkte.map(([x, y]) => ({ x, y, w: 1 })),
 });
 
-test('ein neuer Strich im oder neben einem bestätigten Wort ändert es, einer weiter weg nicht', () => {
-  // Das Wort „Muster“ hat den Rahmen x 99,5 bis 160,5 und y 199,5 bis 220,5. Neben ihm zählt bis 0,3 mal 7 mm, also 12,6 Einheiten.
-  const muster: Bestaetigung = { wort: 'Muster', zeile: 'Muster Probe', striche: ['m1'] };
-  const probe: Bestaetigung = { wort: 'Probe', zeile: 'Muster Probe', striche: ['p1', 'p2'] };
+/** Ein Feld mit Linien wie Notizen auf der Tagesseite: Linien bei 100, 142, 184, 226 und so weiter, 7 mm Abstand. */
+const NOTIZEN: LeseFeld = { id: 'notizen', rect: [0, 100, 600, 420], label: 'Notizen', linien: { start: 100, abstand: 42 } };
+/** Ein Kästchen ohne Linien wie ein Tag der Monatsseite. */
+const KASTEN: LeseFeld = { id: 'kasten', rect: [700, 0, 144, 112], label: 'Kasten', linien: null };
+
+test('ein neuer Strich ändert ein bestätigtes Wort nur in derselben Zeile und waagrecht am Wort', () => {
+  // „Weg“ steht auf der Linie bei 184: W und e reichen von 160 bis zur Linie, das g mit seiner Unterlänge 2 mm darunter bis 196.
+  const weg: Bestaetigung = { wort: 'Weg', zeile: 'Weg', striche: ['w1', 'w2'] };
   const seite = [
-    strich('m1', [
-      [100, 200],
-      [130, 220],
-      [160, 200],
+    strich('w1', [
+      [100, 160],
+      [110, 184],
+      [120, 166],
+      [130, 184],
+      [140, 160],
+      [150, 175],
+      [160, 184],
     ]),
-    strich('p1', [
-      [300, 200],
-      [320, 220],
-    ]),
-    strich('p2', [
-      [330, 200],
-      [350, 220],
+    strich('w2', [
+      [165, 170],
+      [178, 184],
+      [175, 196],
     ]),
   ];
-  const punkt = (x: number, y: number) => strich('neu', [[x, y]]);
-  const geaendert = (s: Stroke) => geaenderteWoerter([muster, probe], seite, s).map((b) => b.wort);
-  expect(geaendert(punkt(130, 210))).toEqual(['Muster']); // im Wort
-  expect(geaendert(punkt(172, 210))).toEqual(['Muster']); // 11 rechts daneben
-  expect(geaendert(punkt(175, 210))).toEqual([]); // 14 daneben: ein neues Wort
-  expect(geaendert(punkt(130, 187))).toEqual(['Muster']); // 12 darüber, ein i-Punkt
-  expect(geaendert(punkt(130, 234))).toEqual([]); // 13 darunter
-  expect(geaendert(punkt(340, 230))).toEqual(['Probe']); // unter dem zweiten Strich von „Probe“
-  // Ein langer Strich über beide Wörter ändert beide.
-  expect(geaendert(strich('neu', [[90, 215], [360, 215]]))).toEqual(['Muster', 'Probe']);
-  // Ohne seine Striche auf der Seite hat ein Wort keinen Rahmen, und ohne Bestätigungen gibt es nichts zu ändern.
-  expect(geaenderteWoerter([{ wort: 'Weg', zeile: 'Weg', striche: ['x'] }], seite, punkt(130, 210))).toEqual([]);
-  expect(geaenderteWoerter([], seite, punkt(130, 210))).toEqual([]);
+  const nach = (neu: Stroke) => geaenderteWoerter([weg], [...seite, neu], neu, [NOTIZEN]).map((b) => b.wort);
+  // Ein Großbuchstabe von 5 mm in der Zeile darunter, genau unter dem g: Er reicht bis 196 hinauf, das Wort bleibt bestätigt.
+  expect(
+    nach(
+      strich('unten', [
+        [160, 226],
+        [175, 196],
+        [190, 226],
+      ]),
+    ),
+  ).toEqual([]);
+  // Derselbe Großbuchstabe in derselben Zeile gleich nach dem Wort: Er gehört zu ihm.
+  expect(
+    nach(
+      strich('daneben', [
+        [182, 184],
+        [197, 154],
+        [212, 184],
+      ]),
+    ),
+  ).toEqual(['Weg']);
+  // Ein i-Punkt über einem Buchstaben, höher als das Wort, aber im selben Streifen.
+  expect(
+    nach(
+      strich('punkt', [
+        [118, 150],
+        [119, 150.5],
+      ]),
+    ),
+  ).toEqual(['Weg']);
+  // Ein Wort in der Zeile darüber, dessen Unterlänge bis 154 herunterreicht: Das Wort bleibt bestätigt.
+  expect(
+    nach(
+      strich('oben', [
+        [110, 120],
+        [125, 142],
+        [122, 154],
+      ]),
+    ),
+  ).toEqual([]);
+  // Zwei Zeilen tiefer, weiter rechts als 0,3 mal 7 mm neben dem Wort und außerhalb der Felder: nichts.
+  expect(
+    nach(
+      strich('tief', [
+        [120, 262],
+        [140, 240],
+        [160, 262],
+      ]),
+    ),
+  ).toEqual([]);
+  expect(
+    nach(
+      strich('weit', [
+        [192, 184],
+        [200, 166],
+        [208, 184],
+      ]),
+    ),
+  ).toEqual([]);
+  expect(nach(strich('draussen', [[650, 50]]))).toEqual([]);
+  // Ohne Bestätigungen gibt es nichts zu ändern.
+  expect(geaenderteWoerter([], seite, seite[0], [NOTIZEN])).toEqual([]);
+});
+
+test('im Feld ohne Linien gilt die Zeile nach derselben Regel wie beim Lesen', () => {
+  const kurz: Bestaetigung = { wort: 'Kurz', zeile: 'Kurz', striche: ['k1'] };
+  const seite = [
+    strich('k1', [
+      [710, 10],
+      [720, 28],
+      [730, 12],
+    ]),
+  ];
+  const nach = (neu: Stroke) => geaenderteWoerter([kurz], [...seite, neu], neu, [NOTIZEN, KASTEN]).map((b) => b.wort);
+  // Darunter, mit 11 Einheiten Abstand: eine eigene Zeile.
+  expect(
+    nach(
+      strich('unten', [
+        [712, 40],
+        [722, 58],
+        [732, 42],
+      ]),
+    ),
+  ).toEqual([]);
+  // Auf derselben Höhe gleich daneben: dieselbe Zeile, dasselbe Wort.
+  expect(
+    nach(
+      strich('daneben', [
+        [736, 12],
+        [744, 28],
+        [752, 10],
+      ]),
+    ),
+  ).toEqual(['Kurz']);
 });

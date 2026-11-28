@@ -7,7 +7,7 @@ import { pageLabel } from '../ki/pageInfo';
 import { sichtbar, veraltet, wortSchluessel, type Marke } from '../lesen/marken';
 import { stiftRuht, type Mitleser } from '../lesen/mitleser';
 import type { GeleseneZeile, SeitenKontext } from '../lesen/speicher';
-import { leseFelder, strichBox, ZEILEN } from '../lesen/zeilen';
+import { leseFelder, strichBox, ZEILEN, zeilenVon, type LeseFeld } from '../lesen/zeilen';
 import { istTabelle } from '../lib/meetings';
 import type { Layout, Rect } from '../pages/layouts';
 import { placeLayer } from './cardStyle';
@@ -37,8 +37,8 @@ const WELLE_HOCH = 2;
 /** Abstand der Karte zum Wort und zum Rand der Bühne (Punkte). */
 const KARTE_ABSTAND = 8;
 /**
- * So weit neben dem Rahmen eines bestätigten Worts gehört ein neuer Strich noch zu ihm (Seiteneinheiten, an allen Seiten): die Lücke,
- * ab der die App bei 7 mm Zeilenabstand ein neues Wort beginnt.
+ * So weit links oder rechts neben dem Rahmen eines bestätigten Worts gehört ein neuer Strich in derselben Zeile noch zu ihm
+ * (Seiteneinheiten): die Lücke, ab der die App bei 7 mm Zeilenabstand ein neues Wort beginnt. Oben und unten entscheidet die Zeile.
  */
 const NEBEN_WORT = ZEILEN.wortLuecke * 7 * MM;
 
@@ -102,24 +102,33 @@ export function kartenOrt(box: Rect, view: View, karte: { w: number; h: number }
 }
 
 /**
- * Die bestätigten Wörter, die der neue Strich `s` ändert: Sein Rahmen liegt im Rahmen ihrer Striche (aus `strokes`, den Strichen der
- * Seite) oder nicht weiter als `NEBEN_WORT` daneben. Ein Wort, von dessen Strichen keiner auf der Seite ist, hat keinen Rahmen.
+ * Die bestätigten Wörter, die der neue Strich `s` ändert. `strokes` sind die Striche der Seite samt `s`, `felder` ihre Felder zum
+ * Lesen. Geändert ist ein Wort, wenn `s` nach `zeilenVon` (dieselbe Regel wie beim Lesen, mit und ohne Linien) in derselben Zeile
+ * liegt wie seine Striche und waagrecht an seinen Rahmen reicht: darin oder nicht weiter als `NEBEN_WORT` links oder rechts davon.
+ * Oben und unten gilt kein Rand, dort zählt nur die Zeile: So gehören i-Punkte und Umlaute dazu, die Zeile darüber und darunter nicht.
+ * Ein Strich außerhalb der Felder oder eine Zeichnung liegt in keiner Zeile und ändert nichts.
  */
-export function geaenderteWoerter(bestaetigt: readonly Bestaetigung[], strokes: readonly Stroke[], s: Stroke): Bestaetigung[] {
+export function geaenderteWoerter(
+  bestaetigt: readonly Bestaetigung[],
+  strokes: readonly Stroke[],
+  s: Stroke,
+  felder: readonly LeseFeld[],
+): Bestaetigung[] {
   if (!bestaetigt.length || !s.pts.length) return [];
+  const zeile = zeilenVon(strokes, felder).find((z) => z.striche.includes(s.id));
+  if (!zeile) return [];
+  const inZeile = new Set(zeile.striche);
   const nachId = new Map(strokes.map((x) => [x.id, x]));
-  const [sx, sy, sw, sh] = strichBox(s);
+  const [sx, , sw] = strichBox(s);
   return bestaetigt.filter((b) => {
+    if (!b.striche.some((id) => inZeile.has(id))) return false;
     const boxen = b.striche.flatMap((id) => {
       const x = nachId.get(id);
       return x?.pts.length ? [strichBox(x)] : [];
     });
-    if (!boxen.length) return false;
     const x0 = Math.min(...boxen.map((r) => r[0])) - NEBEN_WORT;
-    const y0 = Math.min(...boxen.map((r) => r[1])) - NEBEN_WORT;
     const x1 = Math.max(...boxen.map((r) => r[0] + r[2])) + NEBEN_WORT;
-    const y1 = Math.max(...boxen.map((r) => r[1] + r[3])) + NEBEN_WORT;
-    return sx <= x1 && sx + sw >= x0 && sy <= y1 && sy + sh >= y0;
+    return sx <= x1 && sx + sw >= x0;
   });
 }
 
@@ -260,6 +269,8 @@ type Stand = {
   zuletzt: number | null;
   /** Die Fläche der Seite, sobald es sie gibt. */
   flaeche: InkSurface | null;
+  /** Die Felder der Seite zum Lesen: Nach ihnen findet ein neuer Strich seine Zeile. */
+  felder: LeseFeld[];
   /** Ob die Seite `PruefenHooks` hat: Dann nimmt ein Stiftstrich die Bestätigungen der Wörter heraus, die er ändert, auch bei „Prüfen“ aus. */
   mitPruefen: boolean;
 };
@@ -278,8 +289,9 @@ type Seite = {
  * Das Mitlesen auf einer offenen Seite. Die Seite meldet sich beim Mitleser an, sobald sie gelesen ist und geschrieben werden darf,
  * auf einer Seite, auf der mitgelesen wird (`seitenKontext`), und ab, wenn sie geht. Mit „Prüfen“ an bekommt er jeden neuen Strich,
  * und die Seite zeigt die Marken seiner Lesungen, die zu sehen sind (`sichtbar`). Ändern sich die gelesenen Zeilen oder zeigt die
- * Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`). Dasselbe tut jeder Stiftstrich im oder
- * neben einem bestätigten Wort, auch bei „Prüfen“ aus (`geaenderteWoerter`), und er schließt eine offene Karte.
+ * Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`). Dasselbe tut jeder Stiftstrich, der
+ * in derselben Zeile im oder neben einem bestätigten Wort liegt, auch bei „Prüfen“ aus (`geaenderteWoerter`), und jeder Stiftstrich
+ * schließt eine offene Karte.
  */
 export function useMitlesen(o: Seite) {
   const kontext = seitenKontext(o.layout.kind, o.layout.key, o.meta);
@@ -292,6 +304,7 @@ export function useMitlesen(o: Seite) {
   const [gezeigt, setGezeigt] = useState(0);
   const [offen, setOffen] = useState<{ schluessel: string; ort: Punkt | null } | null>(null);
   const karte = useRef<HTMLDivElement>(null);
+  const felder = useMemo(() => leseFelder(o.layout), [o.layout]);
 
   // Gelesen im Zeichnen, abonniert die Seite die Signale. Derselbe Pfad gibt dasselbe Signal, und ließ sich der Speicher nicht
   // lesen, versucht es der nächste Aufruf noch einmal.
@@ -315,12 +328,14 @@ export function useMitlesen(o: Seite) {
     ebene: null,
     zuletzt: null,
     flaeche: null,
+    felder: [],
     mitPruefen: false,
   });
   stand.current.path = o.path;
   stand.current.leser = zeigt ? mitleser : undefined;
   stand.current.marken = marken;
   stand.current.mitPruefen = o.pruefen !== undefined;
+  stand.current.felder = felder;
   if (kontext) stand.current.kontext = kontext;
 
   const griffe = useMemo<LeseGriffe>(
@@ -339,12 +354,14 @@ export function useMitlesen(o: Seite) {
         st.zuletzt = Date.now();
         st.leser?.strich(st.path, s);
         setOffen(null);
-        // Ein Strich im oder neben einem bestätigten Wort hat es geändert: Die Bestätigung fällt weg, sonst nähme die Abendroutine
-        // das alte Wort. Das gilt auch bei „Prüfen“ aus, denn dann liest Claude die Zeile nicht neu.
+        // Ein Strich in derselben Zeile im oder neben einem bestätigten Wort hat es geändert: Die Bestätigung fällt weg, sonst nähme
+        // die Abendroutine das alte Wort. Das gilt auch bei „Prüfen“ aus, denn dann liest Claude die Zeile nicht neu. Die Zeilen
+        // sucht die Seite nur, wenn sie Bestätigungen hat.
         if (!st.mitPruefen || !st.flaeche) return;
         const page = st.flaeche.getPage();
         const liste = page.bestaetigt ?? [];
-        const weg = geaenderteWoerter(liste, page.strokes, s);
+        if (!liste.length) return;
+        const weg = geaenderteWoerter(liste, page.strokes, s, st.felder);
         if (weg.length) st.flaeche.setBestaetigt(liste.filter((b) => !weg.includes(b)));
       },
       tippe: (at) => {
