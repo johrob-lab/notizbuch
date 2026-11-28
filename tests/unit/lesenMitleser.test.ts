@@ -180,7 +180,7 @@ const wartendIst = async (ids: string[]) => {
 };
 
 test('schickt eine Zeile 4 s nach dem letzten Strich', async () => {
-  expect(LESEN).toEqual({ andereZeileMs: 1000, ruheMs: 4000, nochmalMs: 60000, jeStunde: 200, stiftRuhtMs: 500, stiftWarteMs: 250 });
+  expect(LESEN).toEqual({ andereZeileMs: 1000, ruheMs: 4000, nochmalMs: 60000, jeStunde: 200, stiftRuhtMs: 500, stiftWarteMs: 250, versuche: 5 });
   const { m, aufrufe } = await mitleser();
   const s = seite(m);
   s.schreibe(strich('a', 0, 10));
@@ -410,6 +410,64 @@ test('Überlastung: nach 60 s noch einmal', async () => {
   await bis(() => wartendIst([]));
   await ruhig();
   expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 1, cents: costCents('sonnet', USAGE) });
+});
+
+test('nach einer Störung kommt die Zeile ans Ende der Schlange', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 1 ? { ok: false, grund: 'unavailable', usage: null } : ok(a.n)) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 2));
+  s.abmelden(); // beide Zeilen sind sofort fällig, a zuerst
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+  // Nach der Minute geht zuerst b, dann a noch einmal.
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  await bis(() => aufrufe.length === 3);
+  expect(aufrufe.map(linie)).toEqual(['a', 'b', 'a']);
+  await bis(() => m.zeilen(PFAD).value.length === 2);
+});
+
+test('nach fünf Störungen derselben Zeile bleibt sie ungeprüft und kommt nicht wieder', async () => {
+  const gestoert: LeseAntwort = { ok: false, grund: 'unavailable', usage: null };
+  const { m, aufrufe } = await mitleser({ antwort: (a) => (linie(a) === 'a' ? gestoert : ok(a.n)) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.abmelden();
+  for (let i = 1; i <= 5; i++) {
+    await bis(() => aufrufe.length === i);
+    await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  }
+  // Abgelegt wie eine Antwort in falscher Form: ohne Text und Marken, nicht mehr vorgemerkt. Gezählt wird sie nicht, gelesen ist sie nicht.
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zeilen(PFAD).value[0]).toMatchObject({ schluessel: 'a', text: '', woerter: ['a'], marken: [] });
+  await bis(() => wartendIst([]));
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs * 10);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['a', 'a', 'a', 'a', 'a']);
+  expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 0, cents: 0 });
+  // Eine neue Zeile geht wie sonst.
+  const neu = seite(m);
+  neu.schreibe(strich('b', 2));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 6);
+  expect(linie(aufrufe[5])).toBe('b');
+});
+
+test('Versuche ohne Netz zählen nicht zu den fünf Störungen', async () => {
+  // Abwechselnd gestört und ohne Netz: vier Störungen, drei ohne Netz, dann die Lesung.
+  const { m, aufrufe } = await mitleser({
+    antwort: (a, nr) => (nr === 8 ? ok(a.n, 'Gelesen') : { ok: false, grund: nr % 2 ? 'unavailable' : 'offline', usage: null }),
+  });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.abmelden();
+  for (let i = 1; i <= 7; i++) {
+    await bis(() => aufrufe.length === i);
+    await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  }
+  await bis(() => aufrufe.length === 8);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zeilen(PFAD).value[0].text).toBe('Gelesen');
 });
 
 test('ohne Netz: noch einmal nach 60 s oder mit online(), was zuerst kommt, ohne Schleife', async () => {

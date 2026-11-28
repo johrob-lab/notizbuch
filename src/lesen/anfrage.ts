@@ -6,6 +6,13 @@ import { LESE_REGELN, LESUNG_WERKZEUG, woerterbuchText } from './regeln';
 
 /** Eine Zeile ist kurz, die Antwort auch: Mehr als das braucht keine Lesung. */
 export const LESE_MAX_TOKENS = 1024;
+/** So lange wartet eine Anfrage auf die ganze Antwort, dann bricht sie ab: Claude gilt als nicht erreichbar (`unavailable`). */
+export const LESE_TIMEOUT_MS = 60_000;
+/**
+ * Fehler der Schnittstelle, die bei derselben Anfrage immer wiederkämen (sie ist so ungültig, zu groß oder geht ins Leere). Eine Zeile
+ * mit einem davon gilt wie eine Antwort in falscher Form (`form`) und wird nie wieder geschickt. Ein Hinweis aufs Guthaben bleibt `credit`.
+ */
+const NIE_WIEDER = new Set([400, 404, 413, 422]);
 
 /** Grenzen für die Antwort: Was darüber liegt, stammt nicht aus der festen Form und fällt weg. */
 const WORT_MAX = 100;
@@ -105,8 +112,9 @@ function usageVon(v: unknown): Usage | null {
 
 /**
  * Schickt die Anfrage und prüft die Antwort. Der Schlüssel geht nur in den Kopf. Kein Netz (`TypeError`) gibt `offline`, ein HTTP-Fehler
- * den Grund von `failureOf`, jede andere Störung `unavailable`. Eine Antwort ohne das Werkzeug `lesung` oder mit ungültiger Eingabe
- * gibt `form`: Sie hat keine Markierungen und wird nicht wiederholt.
+ * den Grund von `failureOf` (400, 404, 413 und 422 ohne Hinweis aufs Guthaben aber `form`), jede andere Störung `unavailable`, auch
+ * eine Antwort, die nach `LESE_TIMEOUT_MS` noch nicht ganz da ist. Eine Antwort ohne das Werkzeug `lesung` oder mit ungültiger Eingabe
+ * gibt `form`: Sie hat keine Markierungen und wird nicht wiederholt. Bricht der Aufrufer über `signal` ab, bricht auch die Anfrage ab.
  */
 export async function leseZeile(o: {
   key: string;
@@ -115,20 +123,28 @@ export async function leseZeile(o: {
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }): Promise<LeseAntwort> {
+  // Ein eigener Abbruch für die Zeitgrenze, und der Abbruch des Aufrufers geht an ihn weiter.
+  const abbruch = new AbortController();
+  const timer = setTimeout(() => abbruch.abort(), LESE_TIMEOUT_MS);
+  const weiter = () => abbruch.abort();
+  if (o.signal?.aborted) abbruch.abort();
+  else o.signal?.addEventListener('abort', weiter, { once: true });
   try {
     // Das globale fetch erst hier lesen: Tests ersetzen es.
     const send = o.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
-    const res = await send(API_URL, { method: 'POST', headers: apiHeaders(o.key), body: JSON.stringify(o.body), signal: o.signal });
+    const res = await send(API_URL, { method: 'POST', headers: apiHeaders(o.key), body: JSON.stringify(o.body), signal: abbruch.signal });
     let json: unknown;
     try {
       json = await res.json();
     } catch {
       json = null;
     }
+    // Abgebrochen, während der Körper kam: Das ist keine Antwort, auch keine in falscher Form.
+    if (abbruch.signal.aborted) return { ok: false, grund: 'unavailable', usage: null };
     if (!res.ok) {
       const e = istObjekt(json) && istObjekt(json.error) ? json.error : {};
       const grund = failureOf(res.status, typeof e.type === 'string' ? e.type : undefined, typeof e.message === 'string' ? e.message : undefined);
-      return { ok: false, grund, usage: null };
+      return { ok: false, grund: grund === 'unavailable' && NIE_WIEDER.has(res.status) ? 'form' : grund, usage: null };
     }
     const usage = istObjekt(json) ? usageVon(json.usage) : null;
     const inhalt = istObjekt(json) && Array.isArray(json.content) ? json.content : [];
@@ -136,6 +152,10 @@ export async function leseZeile(o: {
     const lesung = istObjekt(aufruf) ? pruefeLesung(aufruf.input, o.n) : null;
     return lesung ? { ok: true, lesung, usage } : { ok: false, grund: 'form', usage };
   } catch (e) {
-    return { ok: false, grund: e instanceof TypeError ? 'offline' : 'unavailable', usage: null };
+    // Nach einem Abbruch ist Claude nicht erreichbar, auch wenn der Browser dabei einen Netzfehler meldet.
+    return { ok: false, grund: e instanceof TypeError && !abbruch.signal.aborted ? 'offline' : 'unavailable', usage: null };
+  } finally {
+    clearTimeout(timer);
+    o.signal?.removeEventListener('abort', weiter);
   }
 }

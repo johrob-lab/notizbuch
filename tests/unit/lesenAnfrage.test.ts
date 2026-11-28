@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { API_VERSION, MODEL_IDS, THINKING } from '../../src/ki/claude';
-import { leseAnfrage, LESE_MAX_TOKENS, leseZeile, pruefeLesung } from '../../src/lesen/anfrage';
+import { leseAnfrage, LESE_MAX_TOKENS, LESE_TIMEOUT_MS, leseZeile, pruefeLesung, type LeseAntwort } from '../../src/lesen/anfrage';
 
 const KEY = 'sk-ant-test-0000';
 
@@ -126,4 +126,76 @@ test('leseZeile: ein Netzfehler gibt offline', async () => {
     throw new TypeError('Failed to fetch');
   }) as unknown as typeof fetch;
   expect(await lies(netz)).toEqual({ ok: false, grund: 'offline', usage: null });
+});
+
+test('leseZeile: 400, 404, 413 und 422 kommen immer wieder und gelten als form, das Guthaben bleibt credit', async () => {
+  for (const status of [400, 404, 413, 422]) {
+    expect(await lies(fake(status, { error: { type: 'invalid_request_error', message: 'So nicht' } }).f)).toEqual({ ok: false, grund: 'form', usage: null });
+  }
+  // Auch ohne lesbaren Körper, etwa von einem Zwischenrechner.
+  const ohneJson = (async () => new Response('zu groß', { status: 413 })) as unknown as typeof fetch;
+  expect(await lies(ohneJson)).toEqual({ ok: false, grund: 'form', usage: null });
+  expect(await lies(fake(400, { error: { type: 'invalid_request_error', message: 'Your credit balance is too low' } }).f)).toMatchObject({ grund: 'credit' });
+  expect(await lies(fake(403, { error: { type: 'permission_error', message: 'x' } }).f)).toMatchObject({ grund: 'key' });
+  expect(await lies(fake(429, { error: { type: 'rate_limit_error', message: 'langsamer' } }).f)).toMatchObject({ grund: 'unavailable' });
+  expect(await lies(fake(500, { error: { type: 'api_error', message: 'x' } }).f)).toMatchObject({ grund: 'unavailable' });
+});
+
+/** Ein fetch, das nie antwortet, bis sein Signal abbricht: dann wie der Browser mit einem AbortError. `signale` sammelt die Signale. */
+function haengt() {
+  const signale: AbortSignal[] = [];
+  const f = (async (_url: string, init: RequestInit) => {
+    const signal = init.signal!;
+    signale.push(signal);
+    return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('Abgebrochen', 'AbortError'))));
+  }) as unknown as typeof fetch;
+  return { f, signale };
+}
+
+test('leseZeile: nach 60 s ohne Antwort bricht sie ab und meldet unavailable', async () => {
+  expect(LESE_TIMEOUT_MS).toBe(60_000);
+  vi.useFakeTimers();
+  try {
+    const { f, signale } = haengt();
+    let ergebnis: LeseAntwort | undefined;
+    void lies(f).then((r) => (ergebnis = r));
+    await vi.advanceTimersByTimeAsync(LESE_TIMEOUT_MS - 1);
+    expect(ergebnis).toBeUndefined();
+    expect(signale[0].aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ergebnis).toEqual({ ok: false, grund: 'unavailable', usage: null });
+    expect(signale[0].aborted).toBe(true);
+    // Mit einer Antwort bleibt kein Zeitgeber zurück.
+    await lies(fake(200, antwort(gueltig())).f);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('leseZeile: bleibt der Körper der Antwort aus, gilt das nach 60 s als unavailable, nicht als form', async () => {
+  vi.useFakeTimers();
+  try {
+    const f = (async (_url: string, init: RequestInit) => {
+      const signal = init.signal!;
+      const json = () => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('Abgebrochen', 'AbortError'))));
+      return { ok: true, status: 200, json } as unknown as Response;
+    }) as unknown as typeof fetch;
+    let ergebnis: LeseAntwort | undefined;
+    void lies(f).then((r) => (ergebnis = r));
+    await vi.advanceTimersByTimeAsync(LESE_TIMEOUT_MS);
+    expect(ergebnis).toEqual({ ok: false, grund: 'unavailable', usage: null });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('leseZeile: das Signal des Aufrufers bricht die Anfrage ab', async () => {
+  const { f, signale } = haengt();
+  const abbruch = new AbortController();
+  const laeuft = leseZeile({ key: KEY, body: { x: 1 }, n: 3, signal: abbruch.signal, fetchImpl: f });
+  await Promise.resolve();
+  abbruch.abort();
+  expect(await laeuft).toMatchObject({ ok: false });
+  expect(signale[0].aborted).toBe(true);
 });

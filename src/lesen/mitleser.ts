@@ -8,7 +8,7 @@ import type { KiModel } from '../lib/settings';
 import type { SyncEngine } from '../sync/engine';
 import { noteQueue } from '../ui/noteQueue';
 import { serialQueue } from '../ui/serialQueue';
-import { leseAnfrage, leseZeile, type LeseAntwort } from './anfrage';
+import { leseAnfrage, leseZeile, type LeseAntwort, type Lesung } from './anfrage';
 import { zeilenBild } from './bild';
 import { markenAus, woerterDerLesung, wortSchluessel, type Marke } from './marken';
 import { kontextText } from './regeln';
@@ -37,6 +37,8 @@ export const LESEN = {
   stiftRuhtMs: 500,
   /** Ruht der Stift nicht, sieht der Mitleser nach so langer Zeit wieder nach. */
   stiftWarteMs: 250,
+  /** So oft darf Claude bei derselben Zeile gestört oder überlastet sein (ohne Netz zählt nicht), dann bleibt sie ungeprüft. */
+  versuche: 5,
 };
 
 const STUNDE_MS = 3_600_000;
@@ -67,7 +69,8 @@ type Faellig = { path: string; ids: Set<string>; stand?: Stand };
 /**
  * Eine Zeile in der Warteschlange mit allem für die Anfrage, `label` ist der Name ihres Feldes. `eintrag` ist der geladene Eintrag ihrer
  * Seite: Eine Zeile kommt erst in die Schlange, wenn er sich laden ließ, so beruhen Text darüber und Speichern nie auf einem leeren
- * Ersatz. `epoche` zählt das Ausschalten: Was davor kam, gilt danach nicht mehr.
+ * Ersatz. `epoche` zählt das Ausschalten: Was davor kam, gilt danach nicht mehr. `stoerungen` zählt, wie oft Claude bei ihr gestört
+ * oder überlastet war (`unavailable`), nur im Programm.
  */
 type Auftrag = {
   path: string;
@@ -78,6 +81,7 @@ type Auftrag = {
   kontext: SeitenKontext;
   eintrag: SeitenEintrag;
   epoche: number;
+  stoerungen: number;
 };
 
 const gleich = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
@@ -85,6 +89,31 @@ const teilen = (a: Zeile, b: Zeile) => {
   const ids = new Set(a.striche);
   return b.striche.some((id) => ids.has(id));
 };
+
+/** Die gelesene Zeile aus einer Lesung von Claude. */
+const gelesenAus = (a: Auftrag, lesung: Lesung): GeleseneZeile => ({
+  schluessel: a.schluessel,
+  feld: a.zeile.feld,
+  box: a.zeile.box,
+  striche: a.zeile.striche,
+  text: lesung.zeile,
+  woerter: woerterDerLesung(a.zeile, lesung),
+  marken: markenAus(a.zeile, lesung),
+});
+
+/**
+ * Eine Zeile ohne Lesung (falsche Form oder zu oft gestört): kein Text, keine Marken, die Wörter so, wie die App sie schneidet. So
+ * bleibt eine Bestätigung eines Worts, das sich nicht änderte, und die Zeile geht nie wieder an Claude.
+ */
+const ohneLesung = (a: Auftrag): GeleseneZeile => ({
+  schluessel: a.schluessel,
+  feld: a.zeile.feld,
+  box: a.zeile.box,
+  striche: a.zeile.striche,
+  text: '',
+  woerter: a.zeile.woerter.map((w) => wortSchluessel(w)),
+  marken: [],
+});
 
 export class Mitleser {
   readonly zustand: Signal<PruefenZustand>;
@@ -512,7 +541,7 @@ export class Mitleser {
       // Ein einziger Strich von vorher (bei „Prüfen“ aus, vor dem Update) sperrt die ganze Zeile, auch später.
       if (!striche.every((s) => this.#freigegeben(s.t))) continue;
       const label = stand.felder.find((x) => x.id === zeile.feld)?.label ?? '';
-      auftraege.push({ path: f.path, zeile, schluessel, striche, label, kontext: stand.kontext, eintrag, epoche: this.#epoche });
+      auftraege.push({ path: f.path, zeile, schluessel, striche, label, kontext: stand.kontext, eintrag, epoche: this.#epoche, stoerungen: 0 });
     }
     return auftraege;
   }
@@ -626,26 +655,29 @@ export class Mitleser {
   }
 
   /**
-   * Eine gelesene Zeile (auch eine in falscher Form, ohne Text und Marken: Sie geht nie wieder) wird abgelegt und gezählt. Ohne Netz,
-   * bei einer Störung und bei Schlüssel oder Guthaben kommt sie wieder vorn in die Schlange, außer sie kam vor dem letzten Ausschalten
-   * oder eine neuere Fassung wartet schon. Ohne Netz und bei einer Störung wartet die Schlange danach `nochmalMs` (ohne Netz bis
-   * höchstens `online()`), auch wenn der nächste Versuch wieder scheitert: So entsteht nie eine Schleife von Anfragen.
+   * Eine gelesene Zeile (auch eine in falscher Form, ohne Text und Marken: Sie geht nie wieder) wird abgelegt und gezählt. Ohne Netz
+   * und bei Schlüssel oder Guthaben kommt sie wieder vorn in die Schlange, bei einer Störung ans Ende, damit sie die anderen nicht
+   * aufhält, und nach `versuche` Störungen bleibt sie ungeprüft: Sie wird ohne Lesung abgelegt wie eine in falscher Form, aber nicht
+   * gezählt. Das alles nicht, wenn sie vor dem letzten Ausschalten kam oder eine neuere Fassung schon wartet. Ohne Netz und bei einer
+   * Störung wartet die Schlange danach `nochmalMs` (ohne Netz bis höchstens `online()`), auch wenn der nächste Versuch wieder scheitert:
+   * So entsteht nie eine Schleife von Anfragen.
    */
   #nimmAntwort(a: Auftrag, antwort: LeseAntwort): void {
     if (antwort.ok || antwort.grund === 'form') {
-      const basis = { schluessel: a.schluessel, feld: a.zeile.feld, box: a.zeile.box, striche: a.zeile.striche };
-      const gelesen: GeleseneZeile = antwort.ok
-        ? { ...basis, text: antwort.lesung.zeile, woerter: woerterDerLesung(a.zeile, antwort.lesung), marken: markenAus(a.zeile, antwort.lesung) }
-        : // Ohne Lesung gelten die Wörter, wie die App sie schneidet: So bleibt eine Bestätigung eines Worts, das sich nicht änderte.
-          { ...basis, text: '', woerter: a.zeile.woerter.map((w) => wortSchluessel(w)), marken: [] };
-      this.#legeAb(a, gelesen);
+      this.#legeAb(a, antwort.ok ? gelesenAus(a, antwort.lesung) : ohneLesung(a));
       this.#zaehle(antwort.usage);
       return;
     }
     const grund = antwort.grund;
     if (grund === 'key' || grund === 'credit') this.zustand.value = { ...this.zustand.value, pause: { grund, text: FAILURE_TEXT[grund] } };
     if (a.epoche !== this.#epoche) return;
-    if (!this.#schlange.some((b) => b.path === a.path && teilen(a.zeile, b.zeile))) this.#schlange.unshift(a);
+    const neuere = this.#schlange.some((b) => b.path === a.path && teilen(a.zeile, b.zeile));
+    if (grund === 'unavailable') {
+      a.stoerungen++;
+      // Wartet schon eine neuere Fassung, geht sie an ihrer Stelle.
+      if (!neuere && a.stoerungen < LESEN.versuche) this.#schlange.push(a);
+      else if (!neuere) this.#legeAb(a, ohneLesung(a));
+    } else if (!neuere) this.#schlange.unshift(a);
     if (grund === 'offline' || grund === 'unavailable') {
       clearTimeout(this.#warten?.timer);
       const timer = setTimeout(() => {
