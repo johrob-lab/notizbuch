@@ -65,7 +65,7 @@ export class Mitleser {
   readonly zustand: Signal<PruefenZustand>;
   readonly woerterbuch = signal<string[]>([]);
 
-  readonly #engine: Pick<SyncEngine, 'read' | 'lookupFresh' | 'write'>;
+  readonly #engine: Pick<SyncEngine, 'peek' | 'lookupFresh' | 'write'>;
   readonly #speicher: LeseSpeicher;
   readonly #key: string;
   readonly #model: KiModel;
@@ -94,9 +94,11 @@ export class Mitleser {
   #schlange: Auftrag[] = [];
   #imFlug: { auftrag: Auftrag; abbruch: AbortController } | null = null;
   #laeuft = false;
-  /** Die letzte Anfrage fand kein Netz: Weiter geht es erst nach `online()`. */
-  #ohneNetz = false;
-  #nochmal?: ReturnType<typeof setTimeout>;
+  /**
+   * Nach `offline` oder `unavailable` wartet die Schlange `nochmalMs`, ohne Netz geht es mit `online()` auch früher weiter. Der Zeitgeber
+   * gilt auch ohne Netz: Safari bricht eine Anfrage beim Wechsel in den Hintergrund ab, und danach kommt kein `online`.
+   */
+  #warten: { grund: 'offline' | 'unavailable'; timer: ReturnType<typeof setTimeout> } | null = null;
   #stundenTimer?: ReturnType<typeof setTimeout>;
   /** Die Anfragen der laufenden Stunde, `nr` ist `Math.floor(jetzt / STUNDE_MS)`. Nur im Programm: Ein Neustart beginnt bei null. */
   #stunde = { nr: -1, zahl: 0 };
@@ -108,7 +110,7 @@ export class Mitleser {
   #buchStand = 0;
 
   constructor(o: {
-    engine: Pick<SyncEngine, 'read' | 'lookupFresh' | 'write'>;
+    engine: Pick<SyncEngine, 'peek' | 'lookupFresh' | 'write'>;
     speicher: LeseSpeicher;
     key: string;
     model: KiModel;
@@ -168,7 +170,7 @@ export class Mitleser {
     this.#gestoppt = true;
     this.#epoche++;
     for (const plaene of this.#plaene.values()) for (const p of plaene.values()) clearTimeout(p.timer);
-    clearTimeout(this.#nochmal);
+    clearTimeout(this.#warten?.timer);
     clearTimeout(this.#stundenTimer);
     this.#imFlug?.abbruch.abort();
   }
@@ -285,16 +287,16 @@ export class Mitleser {
     this.#plaene.clear();
     this.#faellig = [];
     this.#schlange = [];
-    clearTimeout(this.#nochmal);
-    this.#nochmal = undefined;
-    this.#ohneNetz = false;
+    clearTimeout(this.#warten?.timer);
+    this.#warten = null;
     for (const path of pfade) this.#merkeWartend(path);
   }
 
-  /** Das Netz ist wieder da: Eine Zeile, die ohne Netz wartet, geht jetzt. */
+  /** Das Netz ist wieder da: Eine Zeile, die ohne Netz wartet, geht jetzt und nicht erst nach `nochmalMs`. */
   online(): void {
-    if (!this.#ohneNetz) return;
-    this.#ohneNetz = false;
+    if (this.#warten?.grund !== 'offline') return;
+    clearTimeout(this.#warten.timer);
+    this.#warten = null;
     void this.#weiter();
   }
 
@@ -429,9 +431,13 @@ export class Mitleser {
     return q ? { strokes: q.page().strokes, felder: q.felder, kontext: q.kontext() } : null;
   }
 
+  /**
+   * Eine Seite, die nicht offen ist, aus der Engine. Nur mit `peek`: `read` bände die Seite dieses Fensters an den gelesenen Text, und
+   * eine Sitzung, die dieselbe Seite schon offen hat, schriebe dann auf einer Grundlage, die sie nie gelesen hat.
+   */
   async #gespeicherteSeite(path: string): Promise<Stand | null> {
     const info = this.#seitenInfo.get(path);
-    const text = info ? await this.#engine.read(path) : null;
+    const text = info ? await this.#engine.peek(path) : null;
     return info && text !== null ? { strokes: parsePage(text).strokes, felder: info.felder, kontext: info.kontext } : null;
   }
 
@@ -451,7 +457,7 @@ export class Mitleser {
 
   #darfSenden(): boolean {
     const z = this.zustand.value;
-    return !this.#gestoppt && z.an && z.pause === null && !this.#ohneNetz && this.#nochmal === undefined;
+    return !this.#gestoppt && z.an && z.pause === null && this.#warten === null;
   }
 
   /** Schickt die Zeilen der Warteschlange nacheinander, höchstens eine Anfrage zur selben Zeit. */
@@ -528,7 +534,8 @@ export class Mitleser {
   /**
    * Eine gelesene Zeile (auch eine in falscher Form, ohne Text und Marken: Sie geht nie wieder) wird abgelegt und gezählt. Ohne Netz,
    * bei einer Störung und bei Schlüssel oder Guthaben kommt sie wieder vorn in die Schlange, außer sie kam vor dem letzten Ausschalten
-   * oder eine neuere Fassung wartet schon.
+   * oder eine neuere Fassung wartet schon. Ohne Netz und bei einer Störung wartet die Schlange danach `nochmalMs` (ohne Netz bis
+   * höchstens `online()`), auch wenn der nächste Versuch wieder scheitert: So entsteht nie eine Schleife von Anfragen.
    */
   async #nimmAntwort(a: Auftrag, antwort: LeseAntwort): Promise<void> {
     if (antwort.ok || antwort.grund === 'form') {
@@ -545,12 +552,13 @@ export class Mitleser {
     if (grund === 'key' || grund === 'credit') this.zustand.value = { ...this.zustand.value, pause: { grund, text: FAILURE_TEXT[grund] } };
     if (a.epoche !== this.#epoche) return;
     if (!this.#schlange.some((b) => b.path === a.path && teilen(a.zeile, b.zeile))) this.#schlange.unshift(a);
-    if (grund === 'offline') this.#ohneNetz = true;
-    if (grund === 'unavailable') {
-      this.#nochmal = setTimeout(() => {
-        this.#nochmal = undefined;
+    if (grund === 'offline' || grund === 'unavailable') {
+      clearTimeout(this.#warten?.timer);
+      const timer = setTimeout(() => {
+        this.#warten = null;
         void this.#weiter();
       }, LESEN.nochmalMs);
+      this.#warten = { grund, timer };
     }
   }
 
@@ -574,12 +582,13 @@ export class Mitleser {
   /**
    * Das Wörterbuch frisch aus der Engine, durch die Warteschlange der Datei: Ein Lesen nach „Ins Wörterbuch“ sieht das neue Wort. Kam
    * seit Beginn des Lesens ein Wort dazu, bleibt die Liste, wie sie ist. Lässt sich die Datei nicht lesen, gilt die bisherige Liste.
+   * Gelesen wird mit `peek`, das bindet nichts. Änderungen aus Obsidian bringt die Abfrage der Engine in die Kopie.
    */
   async #frischesWoerterbuch(): Promise<string[]> {
     const stand = this.#buchStand;
     let liste: string[];
     try {
-      liste = woerterAus(await noteQueue(this.#engine, WOERTERBUCH_PFAD)(() => this.#engine.read(WOERTERBUCH_PFAD)));
+      liste = woerterAus(await noteQueue(this.#engine, WOERTERBUCH_PFAD)(() => this.#engine.peek(WOERTERBUCH_PFAD)));
     } catch {
       return this.woerterbuch.value;
     }

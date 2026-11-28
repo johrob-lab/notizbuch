@@ -64,11 +64,12 @@ const ok = (n: number, zeile = 'Text'): LeseAntwort => ({
   usage: USAGE,
 });
 
+/** Eine falsche Engine ohne `read`: Der Mitleser liest nur mit `peek`, das die Seite dieses Fensters nicht bindet. */
 function falscheEngine(dateien: Record<string, string> = {}) {
   const map = new Map(Object.entries(dateien));
   return {
     map,
-    async read(path: string) {
+    async peek(path: string) {
       return map.get(path) ?? null;
     },
     async lookupFresh(path: string) {
@@ -336,10 +337,7 @@ test('ohne Netz vorgemerkt und nach Neustart geschickt', async () => {
   seite(erste.m).schreibe(a);
   await vi.advanceTimersByTimeAsync(4000);
   await bis(() => erste.aufrufe.length === 1);
-  // Ohne online() kein neuer Versuch, auch nicht nach Minuten.
-  await vi.advanceTimersByTimeAsync(300_000);
-  await ruhig();
-  expect(erste.aufrufe).toHaveLength(1);
+  // Ohne Netz ist das keine Pause, die Zeile bleibt vorgemerkt.
   expect(erste.m.zustand.value.pause).toBeNull();
   await bis(() => wartendIst(['a']));
   erste.m.stop();
@@ -363,6 +361,7 @@ test('Überlastung: nach 60 s noch einmal', async () => {
   seite(m).schreibe(strich('a', 0));
   await vi.advanceTimersByTimeAsync(4000);
   await bis(() => aufrufe.length === 1);
+  m.online(); // am Netz liegt es nicht: Die Minute gilt trotzdem
   await vi.advanceTimersByTimeAsync(LESEN.nochmalMs - 1);
   await ruhig();
   expect(aufrufe).toHaveLength(1);
@@ -375,6 +374,31 @@ test('Überlastung: nach 60 s noch einmal', async () => {
   await bis(() => wartendIst([]));
   await ruhig();
   expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 1, cents: costCents('sonnet', USAGE) });
+});
+
+test('ohne Netz: noch einmal nach 60 s oder mit online(), was zuerst kommt, ohne Schleife', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr <= 2 ? { ok: false, grund: 'offline', usage: null } : ok(a.n)) });
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  // Kein online() (Safari bricht im Hintergrund ab, ohne dass später online kommt): Nach 60 s geht der zweite Versuch.
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 2);
+  // Auch der zweite ohne Netz: wieder 60 s, keine Schleife.
+  await ruhig();
+  expect(aufrufe).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(2);
+  // online() wartet nicht auf den Rest der Minute.
+  m.online();
+  await bis(() => aufrufe.length === 3);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(aufrufe.map(linie)).toEqual(['a', 'a', 'a']);
+  expect(m.zustand.value.pause).toBeNull();
 });
 
 test('Schlüssel falsch: Pause mit Text, kein zweiter Versuch', async () => {
@@ -610,8 +634,8 @@ test('„Ins Wörterbuch“, während das Wörterbuch für eine Anfrage gelesen 
   // Ab jetzt hängt das Lesen des Wörterbuchs mit dem alten Text, bis der Test es freigibt.
   let freigeben!: () => void;
   const haengt = new Promise<void>((resolve) => (freigeben = resolve));
-  const lesen = engine.read;
-  engine.read = async (path: string) => {
+  const lesen = engine.peek;
+  engine.peek = async (path: string) => {
     const text = await lesen(path);
     if (path === WOERTERBUCH_PFAD) await haengt;
     return text;
