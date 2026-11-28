@@ -5,7 +5,7 @@ import { KONTEXT_ZEILEN, kontextText, LESE_REGELN, LESUNG_WERKZEUG, woerterbuchT
 
 const alles = JSON.stringify([LESE_REGELN, LESUNG_WERKZEUG]);
 
-test('kein Gedankenstrich und nichts aus dem Vault', () => {
+test('kein Gedankenstrich', () => {
   expect(alles).not.toMatch(new RegExp(String.fromCharCode(91, 0x2013, 0x2014, 93)));
 });
 
