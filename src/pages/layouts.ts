@@ -33,6 +33,16 @@ export type Layout = {
   background(): string;
 };
 
+/** Die Linien eines Feldes: `start` ist die y-Höhe der ersten Linie, `abstand` der Zeilenabstand. */
+export type Linien = { start: number; abstand: number };
+
+/** Wo die Linien eines Feldes liegen, wie `background` sie malt. Ohne Linien (`blanko`) `null`. */
+export function linienVon(f: Layout['fields'][number]): Linien | null {
+  if (f.paper === 'liniert7') return { start: f.rect[1], abstand: 7 * MM };
+  if (f.paper === 'liniert6') return { start: f.rect[1] + DAY_HEAD, abstand: 6 * MM };
+  return null;
+}
+
 // ---------- Maße (Seiteneinheiten, 6 je Millimeter) ----------
 
 const LINE = 7 * MM; // Zeilenabstand 7 mm

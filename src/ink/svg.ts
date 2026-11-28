@@ -151,7 +151,7 @@ function strokeMarkup(s: Stroke): string {
 }
 
 /** Index des ersten Feldes, das die Mitte des Rahmens um die Punkte enthält (Ränder zählen mit), sonst -1. */
-function fieldIndex(fields: readonly FieldBox[], pts: readonly Pt[]): number {
+export function fieldIndex(fields: readonly Pick<FieldBox, 'id' | 'rect'>[], pts: readonly Pt[]): number {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
