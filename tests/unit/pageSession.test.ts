@@ -825,6 +825,48 @@ test('the same strokes do not reset the page, so undo keeps working', async () =
   expect(surface.sets).toHaveLength(1);
 });
 
+// ---------- Bestätigte Wörter ----------
+
+const DIENSTAG = { wort: 'Dienstag', zeile: 'Termin Dienstag', striche: ['a'] };
+/** Die Seite mit Strichen und bestätigten Wörtern als Datei. */
+const svgWith = (bestaetigt: Page['bestaetigt'], ...strokes: Stroke[]): string => serializePage({ ...pageOf(...strokes), bestaetigt }, [], '');
+
+test('a change from another device that only brings confirmed words replaces the page', async () => {
+  const engine = fakeEngine(svgOf(stroke('a', 1000)));
+  const surface = fakeSurface();
+  const { session } = open(engine, surface);
+  await session.reload();
+  engine.text = svgWith([DIENSTAG], stroke('a', 1000));
+  engine.notify([PATH]);
+  await settle();
+  expect(surface.sets).toHaveLength(2);
+  expect(surface.page.bestaetigt).toEqual([DIENSTAG]);
+});
+
+test('a draft that showed the strokes without their confirmed words takes them from the file and keeps them', async () => {
+  // Beim Weiterscrollen zeigt die neue Seite zuerst die Striche aus der Vorschau, ohne die bestätigten Wörter ihrer Datei.
+  const engine = fakeEngine(svgWith([DIENSTAG], stroke('a', 1000)));
+  const surface = fakeSurface(pageOf(stroke('a', 1000)));
+  const { session } = open(engine, surface, { draft: true });
+  await session.reload();
+  expect(surface.page.bestaetigt).toEqual([DIENSTAG]);
+  surface.page = { ...surface.page, strokes: [...surface.page.strokes, stroke('b', 2000, 300)] };
+  session.changed(surface.page);
+  await settle();
+  expect(parsePage(engine.writes.at(-1)!).bestaetigt).toEqual([DIENSTAG]);
+});
+
+test('a confirmed word whose strokes are gone counts as none: the same page is not set again', async () => {
+  const engine = fakeEngine(svgOf(stroke('b', 1000)));
+  const surface = fakeSurface();
+  const { session } = open(engine, surface);
+  await session.reload();
+  surface.page = { ...surface.page, bestaetigt: [DIENSTAG] }; // der Strich `a` ist radiert, die Fläche merkt sich das Wort noch
+  engine.notify([PATH]);
+  await settle();
+  expect(surface.sets).toHaveLength(1);
+});
+
 test('a second request during a read reads once more', async () => {
   const engine = fakeEngine(svgOf(stroke('a', 1000)));
   const surface = fakeSurface();

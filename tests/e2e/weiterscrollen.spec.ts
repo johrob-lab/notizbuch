@@ -478,6 +478,24 @@ test('a stroke goes into the page that is open', async ({ page }) => {
   for (const put of repo.puts) expect(strokesIn(put.text), put.path).toBe(1);
 });
 
+test('the confirmed words of the next day stay when it opens by scrolling and gets a stroke', async ({ page }) => {
+  // Die Vorschau zeigt nur die Striche des 30.10. Nach dem Lesen seiner Datei hat die Seite auch ihre bestätigten Wörter, und die
+  // nächste Änderung speichert sie mit.
+  const file = tagFile('2026-10-30');
+  const confirmed = [{ wort: 'Dienstag', zeile: 'Termin Dienstag', striche: ['a'] }];
+  const next = serializePage({ kind: 'tag', key: '2026-10-30', meta: {}, strokes: [strokeThrough('a', CLEAN)], bestaetigt: confirmed }, [], '');
+  await openSeeded(page, DAY, { files: { [file]: next } });
+  await expect.poll(() => neighbors(page)).toEqual({ above: 0, below: 1 });
+
+  await scrollUntil(page, PAST_BELOW);
+  await waitForPageOf(page, 'tag', '2026-10-30');
+  await expect.poll(() => page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toEqual(confirmed);
+  await pen(page).stroke(LINE);
+  await expect.poll(() => strokeCount(page)).toBe(2);
+  await expect.poll(async () => (await queued(page))[file] ?? '').toContain('data-lesungen');
+  expect((await queued(page))[file]).toContain('Dienstag');
+});
+
 test('the preview shows what the neighbour has', async ({ page }) => {
   const next = dayWith('2026-10-30', strokeThrough('a', CLEAN), strokeThrough('b', [600, 1000]));
   await openSeeded(page, DAY, { files: { [tagFile('2026-10-30')]: next } });

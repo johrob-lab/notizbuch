@@ -1,0 +1,376 @@
+import type { Ref } from 'preact';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { View } from '../ink/gestures';
+import type { InkSurface } from '../ink/surface';
+import { PAGE_H, PAGE_W, type Bestaetigung, type Page, type PageKind, type Stroke } from '../ink/types';
+import { pageLabel } from '../ki/pageInfo';
+import { sichtbar, veraltet, wortSchluessel, type Marke } from '../lesen/marken';
+import type { Mitleser } from '../lesen/mitleser';
+import type { GeleseneZeile, SeitenKontext } from '../lesen/speicher';
+import { leseFelder } from '../lesen/zeilen';
+import { istTabelle } from '../lib/meetings';
+import type { Layout, Rect } from '../pages/layouts';
+import { placeLayer } from './cardStyle';
+
+// Die Markierungen des Mitlesens auf der offenen Seite: unter einem unsicher gelesenen Wort eine gepunktete Linie, unter einem
+// Schreibfehler eine Wellenlinie. Sie liegen in einer eigenen Ebene über der Schreibfläche, wandern und zoomen mit ihr und nehmen
+// keine Berührung an. Ein Finger oder die Maus auf einer Marke öffnet eine kleine Karte unter dem Wort, für Sprachausgabe und
+// Tastatur stehen die Marken auch als Liste da. `useMitlesen` verbindet die Seite mit dem Mitleser: Sie meldet sich an, gibt ihm
+// jeden neuen Strich und zeigt, was er gelesen hat. Die Marken gibt es nur hier, nie in der Datei.
+
+/** Feste Werte der Markierungen: ihre Farben und die kleinste Höhe der Tippfläche in Punkten auf dem Bildschirm. */
+export const MARKEN = { unsicher: '#b45309', fehler: '#d32f2f', tippHoehe: 44 };
+
+/** Was die App einer Seite gibt, solange mitgelesen werden kann (wo es „Frag Claude“ gibt): den Mitleser und ob „Prüfen“ an ist. */
+export type PruefenHooks = { mitleser: Mitleser; an: boolean };
+
+/** So weit unter dem Rahmen des Worts liegt seine Marke (Seiteneinheiten). */
+const UNTER = 3;
+/** Länge einer halben Welle und wie weit sie ausschlägt (Seiteneinheiten). */
+const WELLE = 4;
+const WELLE_HOCH = 2;
+/** Abstand der Karte zum Wort und zum Rand der Bühne (Punkte). */
+const KARTE_ABSTAND = 8;
+
+type Punkt = { x: number; y: number };
+/** Eine Marke, die zu sehen ist, mit dem Text ihrer Zeile, wie Claude ihn las: Er kommt mit „Passt“ in die Bestätigung. */
+type Gezeigt = Marke & { zeile: string };
+
+const KEINE_ZEILEN: GeleseneZeile[] = [];
+const KEINE_SCHLUESSEL: ReadonlySet<string> = new Set();
+const KEINE_WOERTER: string[] = [];
+
+/** Zahlen im Pfad mit höchstens zwei Nachkommastellen. */
+const zahl = (v: number): string => String(Math.round(v * 100) / 100);
+/** Gleiches Wort ohne Unterschied bei Groß- und Kleinschreibung, wie beim Wörterbuch. */
+const gleich = (wort: string): string => wort.trim().toLowerCase();
+
+/**
+ * Die Angaben zur Seite für Claude (Art, Datum der Seite oder der Besprechung, Thema und Seitennummer aus den Kopfdaten), oder
+ * `null`, wo nicht mitgelesen wird: auf den Sperrenseiten und in der Tabelle der Arbeitsvorbereitung. Woche und Monat haben kein
+ * Datum, dort steht ihr Name (`KW 44 2026`, `Oktober 2026`).
+ */
+export function seitenKontext(kind: PageKind, key: string, meta: Record<string, string>): SeitenKontext | null {
+  if (kind === 'tag') return { seite: 'tag', datum: key };
+  if (kind === 'woche' || kind === 'monat') return { seite: kind, datum: pageLabel(kind, key, meta) };
+  if (kind !== 'besprechung' || istTabelle(meta)) return null;
+  const k: SeitenKontext = { seite: 'besprechung', datum: meta.datum ?? '' };
+  if (meta.thema) k.thema = meta.thema;
+  if (meta.seitennr) k.seitennr = meta.seitennr;
+  return k;
+}
+
+/**
+ * Die Marke, die ein Tipp bei `at` trifft (Seiteneinheiten): Ihr Rahmen gilt so breit wie das Wort und mindestens `hoehe` Einheiten
+ * hoch, mittig um das Wort. Treffen mehrere (Zeilen dicht untereinander), gilt die, deren Mitte dem Tipp am nächsten liegt.
+ */
+export function markeBei<T extends { box: Rect }>(marken: readonly T[], at: Punkt, hoehe: number): T | null {
+  let treffer: T | null = null;
+  let naechste = Infinity;
+  for (const m of marken) {
+    const [x, y, w, h] = m.box;
+    const abstand = Math.abs(at.y - (y + h / 2));
+    if (at.x < x || at.x > x + w || abstand > Math.max(h, hoehe) / 2 || abstand >= naechste) continue;
+    treffer = m;
+    naechste = abstand;
+  }
+  return treffer;
+}
+
+/**
+ * Wo die Karte zum Wort `box` steht, in Punkten von der oberen linken Ecke der Bühne: unter seiner Marke, über dem Wort, wenn unten
+ * kein Platz ist, und wenn auch oben keiner ist, so tief wie möglich. Waagrecht beginnt sie am linken Rand des Worts. Sie bleibt
+ * immer ganz in der Bühne.
+ */
+export function kartenOrt(box: Rect, view: View, karte: { w: number; h: number }, buehne: { w: number; h: number }): Punkt {
+  const [x, y, , h] = box;
+  const unten = view.y + (y + h + UNTER + WELLE_HOCH) * view.s + KARTE_ABSTAND;
+  const oben = view.y + y * view.s - KARTE_ABSTAND - karte.h;
+  const tiefste = buehne.h - KARTE_ABSTAND - karte.h;
+  const top = unten <= tiefste ? unten : oben >= KARTE_ABSTAND ? oben : Math.max(KARTE_ABSTAND, Math.min(unten, tiefste));
+  return { x: Math.max(KARTE_ABSTAND, Math.min(view.x + x * view.s, buehne.w - KARTE_ABSTAND - karte.w)), y: top };
+}
+
+/** Die Wellenlinie von `x0` bis `x1` auf der Höhe `y` (Seiteneinheiten): mindestens eine ganze Welle, die erste Hälfte nach oben. */
+export function wellenPfad(x0: number, x1: number, y: number): string {
+  const n = Math.max(2, Math.round((x1 - x0) / WELLE));
+  const schritt = (x1 - x0) / n;
+  let d = `M${zahl(x0)} ${zahl(y)}`;
+  for (let i = 0; i < n; i++) {
+    const spitze = i % 2 ? y + WELLE_HOCH : y - WELLE_HOCH;
+    d += `Q${zahl(x0 + (i + 0.5) * schritt)} ${zahl(spitze)} ${zahl(i === n - 1 ? x1 : x0 + (i + 1) * schritt)} ${zahl(y)}`;
+  }
+  return d;
+}
+
+/**
+ * Die Marken in Seiteneinheiten, über der Schreibfläche: unsicher gepunktet, ein Fehler gewellt, je 3 Einheiten unter dem Rahmen des
+ * Worts und so breit wie er. Sie nehmen keine Berührung an, der Stift schreibt durch sie hindurch. `data-art` und `data-wort` sagen,
+ * was eine Marke ist.
+ */
+export function MarkenEbene({ marken }: { marken: readonly Marke[] }) {
+  return (
+    <svg viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} width={PAGE_W} height={PAGE_H} aria-hidden="true">
+      {marken.map((m) => {
+        const [x, y, w, h] = m.box;
+        const linie = y + h + UNTER;
+        const fehler = m.art === 'fehler';
+        return (
+          <path
+            key={wortSchluessel(m)}
+            data-art={m.art}
+            data-wort={m.text}
+            d={fehler ? wellenPfad(x, x + w, linie) : `M${zahl(x)} ${zahl(linie)}H${zahl(x + w)}`}
+            stroke={fehler ? MARKEN.fehler : MARKEN.unsicher}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+type KartenProps = {
+  marke: Marke;
+  /** Wo sie steht (Punkte in der Bühne). `null`, solange sie nicht gemessen ist: So lange ist sie unsichtbar. */
+  ort: Punkt | null;
+  karte: Ref<HTMLDivElement>;
+  onPasst(): void;
+  onWoerterbuch(): void;
+  onIgnorieren(): void;
+  onSchliessen(): void;
+};
+
+/**
+ * Die Karte zu einer Marke, in Punkten auf dem Bildschirm. Unsicher gelesen: was Claude liest, mit „Passt“ und „Ins Wörterbuch“.
+ * Ein Fehler: der Vorschlag und seine Art, mit „Ignorieren“ und „Ins Wörterbuch“. Die Taste Escape schließt sie.
+ */
+export function WortKarte({ marke, ort, karte, onPasst, onWoerterbuch, onIgnorieren, onSchliessen }: KartenProps) {
+  const titel = useId();
+  const unsicher = marke.art === 'unsicher';
+  return (
+    <div
+      ref={karte}
+      class="wortkarte"
+      role="dialog"
+      aria-labelledby={titel}
+      data-ort={ort ? '' : undefined}
+      style={ort ? { left: `${ort.x}px`, top: `${ort.y}px` } : undefined}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onSchliessen();
+      }}
+    >
+      <p id={titel}>{unsicher ? `Claude liest: „${marke.text}“` : `Vorschlag: „${marke.vorschlag ?? ''}“`}</p>
+      <p>{unsicher ? 'Sonst schreib das Wort neu.' : marke.fehlerArt}</p>
+      <div class="wortkarte-knoepfe">
+        {unsicher ? (
+          <button type="button" class="knopf" onClick={onPasst}>
+            Passt
+          </button>
+        ) : (
+          <button type="button" class="knopf" onClick={onIgnorieren}>
+            Ignorieren
+          </button>
+        )}
+        <button type="button" class="knopf" onClick={onWoerterbuch}>
+          Ins Wörterbuch
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Die Marken für Sprachausgabe und Tastatur, unsichtbar, bis jemand mit der Tastatur hineinkommt. Ein Knopf öffnet die Karte. */
+export function MarkenListe({ marken, onWahl }: { marken: readonly Marke[]; onWahl(m: Marke): void }) {
+  if (!marken.length) return null;
+  return (
+    <nav class="markenliste" aria-label="Markierte Wörter">
+      {marken.map((m) => (
+        <button key={wortSchluessel(m)} type="button" onClick={() => onWahl(m)}>
+          {`${m.art === 'unsicher' ? 'Unsicher' : 'Fehler'}: ${m.text}`}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * Was die Schreibfläche einer Seite an `useMitlesen` meldet. Das Objekt bleibt dasselbe, solange die Seite offen ist: Die Fläche
+ * bekommt es einmal und entsteht deswegen nicht neu.
+ */
+export type LeseGriffe = {
+  /** Die Fläche ist da (auch eine neue für dieselbe Seite): Von ihr liest der Mitleser die Striche. */
+  flaeche(view: InkSurface): void;
+  /** Die Fläche zeigt eine Seite (gelesen, fremde Änderung, Übergabe beim Weiterscrollen). */
+  gezeigt(page: Page): void;
+  /** Auf der Fläche hat sich etwas geändert (`onChange`). */
+  geaendert(page: Page): void;
+  /** Ein neuer Strich des Stifts (`onStrokeDone`). Nur bei „Prüfen“ an geht er an den Mitleser, und nur er: Mehr läuft hier nicht. */
+  strich(s: Stroke): void;
+  /** Ein Finger oder die Maus hat bei `at` getippt. `true`, wenn eine Marke getroffen ist: Ihre Karte geht auf. Sonst schließt sie. */
+  tippe(at: Punkt): boolean;
+  /** Die Ansicht hat sich geändert: Die Ebene folgt, eine offene Karte schließt. */
+  ansicht(view: View): void;
+};
+
+/** Der Stand, den die Griffe lesen (siehe `useMitlesen`). */
+type Stand = {
+  path: string;
+  leser: Mitleser | undefined;
+  marken: Gezeigt[];
+  kontext: SeitenKontext;
+  view: View | null;
+  ebene: HTMLElement | null;
+};
+
+type Seite = {
+  pruefen: PruefenHooks | undefined;
+  path: string;
+  layout: Layout;
+  /** Die Kopfdaten, wie sie gerade gelten (bei der Besprechung), sonst leer. */
+  meta: Record<string, string>;
+  /** Die Seite ist gelesen (`bereit`) und darf geschrieben werden. */
+  bereit: boolean;
+};
+
+/**
+ * Das Mitlesen auf einer offenen Seite. Die Seite meldet sich beim Mitleser an, sobald sie gelesen ist und geschrieben werden darf,
+ * auf einer Seite, auf der mitgelesen wird (`seitenKontext`), und ab, wenn sie geht. Mit „Prüfen“ an bekommt er jeden neuen Strich,
+ * und die Seite zeigt die Marken seiner Lesungen, die zu sehen sind (`sichtbar`). Ändern sich die gelesenen Zeilen oder zeigt die
+ * Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`).
+ */
+export function useMitlesen(o: Seite) {
+  const kontext = seitenKontext(o.layout.kind, o.layout.key, o.meta);
+  const aktiv = o.pruefen && kontext && o.bereit ? o.pruefen : undefined;
+  const mitleser = aktiv?.mitleser;
+  const zeigt = aktiv?.an === true;
+  const [flaeche, setFlaeche] = useState<InkSurface | null>(null);
+  const [seite, setSeite] = useState<Page | null>(null);
+  /** Zählt, wie oft die Fläche eine Seite gezeigt hat: Danach werden veraltete Bestätigungen gesucht. */
+  const [gezeigt, setGezeigt] = useState(0);
+  const [offen, setOffen] = useState<{ schluessel: string; ort: Punkt | null } | null>(null);
+  const karte = useRef<HTMLDivElement>(null);
+
+  // Gelesen im Zeichnen, abonniert die Seite die Signale. Derselbe Pfad gibt dasselbe Signal, und ließ sich der Speicher nicht
+  // lesen, versucht es der nächste Aufruf noch einmal.
+  const zeilen = mitleser?.zeilen(o.path).value ?? KEINE_ZEILEN;
+  const ignoriert = mitleser?.ignoriert(o.path).value ?? KEINE_SCHLUESSEL;
+  const woerterbuch = mitleser?.woerterbuch.value ?? KEINE_WOERTER;
+  const marken = useMemo((): Gezeigt[] => {
+    if (!zeigt || !seite || !zeilen.length) return [];
+    const da = { striche: new Set(seite.strokes.map((s) => s.id)), bestaetigt: seite.bestaetigt ?? [], ignoriert, woerterbuch };
+    return zeilen.flatMap((z) => sichtbar(z.marken, da).map((m) => ({ ...m, zeile: z.text })));
+  }, [zeigt, seite, zeilen, ignoriert, woerterbuch]);
+
+  // Was die Griffe der Fläche brauchen, immer der neueste Stand. `leser` bekommt die Striche, nur bei „Prüfen“ an. Der Kontext bleibt
+  // der letzte, der galt: Die Abmeldung fragt ihn noch, auch wenn die Seite gerade zur Tabelle wird.
+  const stand = useRef<Stand>({ path: o.path, leser: undefined, marken, kontext: kontext ?? { seite: 'tag', datum: '' }, view: null, ebene: null });
+  stand.current.path = o.path;
+  stand.current.leser = zeigt ? mitleser : undefined;
+  stand.current.marken = marken;
+  if (kontext) stand.current.kontext = kontext;
+
+  const griffe = useMemo<LeseGriffe>(
+    () => ({
+      flaeche: (view) => setFlaeche(view),
+      gezeigt: (page) => {
+        setSeite(page);
+        setGezeigt((n) => n + 1);
+      },
+      geaendert: (page) => setSeite(page),
+      strich: (s) => stand.current.leser?.strich(stand.current.path, s),
+      tippe: (at) => {
+        const { marken: jetzt, view } = stand.current;
+        const m = markeBei(jetzt, at, MARKEN.tippHoehe / (view?.s ?? 1));
+        setOffen(m ? { schluessel: wortSchluessel(m), ort: null } : null);
+        return m !== null;
+      },
+      ansicht: (view) => {
+        stand.current.view = view;
+        placeLayer(stand.current.ebene, view);
+        setOffen(null);
+      },
+    }),
+    [],
+  );
+  // Die Ebene kann nach der ersten Ansicht entstehen (der Mitleser startet später als die Seite): Sie bekommt gleich die letzte.
+  const ebene = useCallback((el: HTMLDivElement | null) => {
+    stand.current.ebene = el;
+    if (el && stand.current.view) placeLayer(el, stand.current.view);
+  }, []);
+
+  useEffect(() => {
+    if (!mitleser || !flaeche) return;
+    return mitleser.anmelden(o.path, { page: () => flaeche.getPage(), felder: leseFelder(o.layout), kontext: () => stand.current.kontext });
+  }, [mitleser, flaeche, o.path, o.layout]);
+
+  useEffect(() => {
+    if (!mitleser || !flaeche || !zeilen.length) return;
+    const liste = flaeche.getPage().bestaetigt ?? [];
+    const alt = new Set(veraltet(liste, zeilen));
+    if (alt.size) flaeche.setBestaetigt(liste.filter((b) => !alt.has(b)));
+  }, [mitleser, flaeche, zeilen, gezeigt]);
+
+  // Die offene Karte gehört zu ihrer Marke: Ist die weg (radiert, neu gelesen, „Prüfen“ aus), ist es auch die Karte.
+  const marke = offen ? (marken.find((m) => wortSchluessel(m) === offen.schluessel) ?? null) : null;
+  useEffect(() => {
+    if (offen && !marke) setOffen(null);
+  }, [offen, marke]);
+  // Erst gemessen steht die Karte, wo sie hingehört, noch vor dem nächsten Bild. Dann kommt der erste Knopf in den Fokus.
+  useLayoutEffect(() => {
+    const el = karte.current;
+    const view = stand.current.view;
+    const buehne = el?.parentElement;
+    if (!offen || offen.ort || !marke || !el || !view || !buehne) return;
+    const ort = kartenOrt(marke.box, view, { w: el.offsetWidth, h: el.offsetHeight }, { w: buehne.clientWidth, h: buehne.clientHeight });
+    setOffen({ ...offen, ort });
+  }, [offen, marke]);
+  const ort = offen?.ort ?? null;
+  useEffect(() => {
+    if (ort) karte.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, [ort]);
+
+  /** Bestätigt die Wörter dieser Marken, jedes mit dem Text seiner Zeile, in einem Zug. Schon bestätigte bleiben, wie sie sind. */
+  const bestaetige = (liste: readonly Gezeigt[]): void => {
+    if (!flaeche) return;
+    const da = flaeche.getPage().bestaetigt ?? [];
+    const schon = new Set(da.map(wortSchluessel));
+    const neu = liste.filter((m) => !schon.has(wortSchluessel(m))).map((m): Bestaetigung => ({ wort: m.text, zeile: m.zeile, striche: [...m.striche] }));
+    if (neu.length) flaeche.setBestaetigt([...da, ...neu]);
+  };
+  const schliesse = () => setOffen(null);
+
+  return {
+    griffe,
+    /** Ob die Seite Marken zeigt: Dann braucht sie den Rahmen der Karten, in dem Ebene und Karte liegen. */
+    zeigt,
+    ebene: zeigt ? (
+      <div class="lesemarken" ref={ebene}>
+        <MarkenEbene marken={marken} />
+      </div>
+    ) : null,
+    karte:
+      zeigt && mitleser && marke ? (
+        <WortKarte
+          marke={marke}
+          ort={ort}
+          karte={karte}
+          onPasst={() => {
+            bestaetige([marke]);
+            schliesse();
+          }}
+          onWoerterbuch={() => {
+            // Bei einem unsicheren Wort gilt es überall auf der Seite als bestätigt, wo Claude dasselbe unsicher las.
+            if (marke.art === 'unsicher') bestaetige(marken.filter((m) => m.art === 'unsicher' && gleich(m.text) === gleich(marke.text)));
+            void mitleser.insWoerterbuch(marke).catch(() => undefined);
+            schliesse();
+          }}
+          onIgnorieren={() => {
+            void mitleser.ignorieren(o.path, marke).catch(() => undefined);
+            schliesse();
+          }}
+          onSchliessen={schliesse}
+        />
+      ) : null,
+    liste: zeigt ? <MarkenListe marken={marken} onWahl={(m) => setOffen({ schluessel: wortSchluessel(m), ort: null })} /> : null,
+  };
+}

@@ -894,8 +894,9 @@ body {
   color: #fff;
 }
 
-/* Die Tageszahlen als Links: unsichtbar, solange niemand mit der Tastatur hineinspringt. */
-.tage {
+/* Die Tageszahlen als Links und die markierten Wörter des Mitlesens: unsichtbar, solange niemand mit der Tastatur hineinspringt. */
+.tage,
+.markenliste {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -904,7 +905,8 @@ body {
   white-space: nowrap;
 }
 
-.tage:focus-within {
+.tage:focus-within,
+.markenliste:focus-within {
   top: 8px;
   left: 8px;
   z-index: 3;
@@ -928,6 +930,23 @@ body {
 }
 
 .tage a:focus-visible {
+  outline: 2px solid var(--gruen);
+  outline-offset: -2px;
+}
+
+.markenliste button {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+
+.markenliste button:focus-visible {
   outline: 2px solid var(--gruen);
   outline-offset: -2px;
 }
@@ -1442,6 +1461,85 @@ body {
 /* Bis die Fläche Maßstab und Versatz gemeldet hat, läge die Ebene an der falschen Stelle. */
 .karten:not([data-bereit]) {
   visibility: hidden;
+}
+
+/*
+ * Die Marken des Mitlesens (Lesemarken.tsx): eine Ebene in Seiteneinheiten wie die Karten, im Rahmen der Karten unter ihnen. Sie
+ * nimmt keine Berührung an, der Stift schreibt durch sie hindurch. Unsicher gelesen ist gepunktet, ein Fehler gewellt. Die Farben
+ * setzt Lesemarken.tsx (`MARKEN`).
+ */
+.lesemarken {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1192px;
+  height: 1590px;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.lesemarken:not([data-bereit]) {
+  visibility: hidden;
+}
+
+.lesemarken svg {
+  display: block;
+  overflow: visible;
+}
+
+.lesemarken path {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.lesemarken path[data-art='unsicher'] {
+  stroke-width: 2.4;
+  stroke-dasharray: 0 4.5;
+}
+
+.lesemarken path[data-art='fehler'] {
+  stroke-width: 1.6;
+}
+
+/*
+ * Die Karte zu einer Marke, in Punkten auf dem Bildschirm unter dem Wort (den Ort setzt Lesemarken.tsx). Bis sie gemessen ist, ist
+ * sie unsichtbar. Ihre Breite hängt nicht an ihrem Ort, sonst bräche sie nach dem Messen anders um. Ein Finger, der auf ihr zieht,
+ * gehört der Seite (cardGestures.ts): Sie selbst blättert nichts.
+ */
+.wortkarte {
+  position: absolute;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(340px, calc(100% - 16px));
+  padding: 10px 14px 12px;
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+  background: #fff;
+  color: #2e3630;
+  font-size: 17px;
+  line-height: 1.35;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.wortkarte:not([data-ort]) {
+  visibility: hidden;
+}
+
+.wortkarte p {
+  margin: 0 0 2px;
+}
+
+.wortkarte p + p {
+  color: #5f6862;
+}
+
+.wortkarte-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .karte {

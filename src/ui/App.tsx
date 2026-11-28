@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SMOOTHING } from '../ink/types';
 import { checkKey, FAILURE_TEXT } from '../ki/claude';
+import { Mitleser } from '../lesen/mitleser';
+import { openLeseSpeicher, type LeseSpeicher } from '../lesen/speicher';
 import { AccessChangedError, accessProblem, PendingChangesError, saveAccess, waitingText } from '../lib/access';
 import { todayVienna, type Day } from '../lib/dates';
 import { aktuellerSperrenKey, neuerSperrenKey } from '../lib/sperren';
@@ -17,6 +19,7 @@ import type { AskHooks, AskPage } from './ask';
 import { AskWindow, type AskControl } from './AskWindow';
 import { BesprechungenPage } from './BesprechungenPage';
 import { BesprechungPage } from './BesprechungPage';
+import type { PruefenHooks } from './Lesemarken';
 import { MonatPage } from './MonatPage';
 import { MonthTabs } from './MonthTabs';
 import { SperrenPage } from './SperrenPage';
@@ -488,6 +491,46 @@ export function App() {
     [canAsk],
   );
 
+  // Mitlesen gibt es, wo es „Frag Claude“ gibt. Der Mitleser gehört zu Schlüssel, Modell und Engine: Wechselt eines davon oder fällt
+  // „Frag Claude“ weg, hält er an, und es entsteht wenn nötig ein neuer. Die Seiten bekommen ihn erst, wenn er gestartet ist. Seinen
+  // Speicher öffnet die App beim ersten Mitleser und behält ihn. „Prüfen“ ist an, solange es keinen Knopf dafür gibt.
+  const leseSpeicher = useRef<Promise<LeseSpeicher> | null>(null);
+  const [pruefen, setPruefen] = useState<PruefenHooks | null>(null);
+  const kiEngine = boot.phase === 'bereit' ? boot.engine : null;
+  const kiModel = boot.phase === 'bereit' ? kiModelOf(boot.settings) : null;
+  useEffect(() => {
+    if (!askKey || !kiEngine || !kiModel) return;
+    let weg = false;
+    let mitleser: Mitleser | null = null;
+    // Ohne Netz wartet eine Zeile. Safari bricht Abrufe auch ab, wenn die App in den Hintergrund geht: Kommt sie zurück, geht es weiter.
+    const online = () => mitleser?.online();
+    const sichtbar = () => {
+      if (document.visibilityState === 'visible') mitleser?.online();
+    };
+    window.addEventListener('online', online);
+    document.addEventListener('visibilitychange', sichtbar);
+    void (async () => {
+      const speicher = (leseSpeicher.current ??= openLeseSpeicher());
+      try {
+        const offen = await speicher;
+        if (weg) return;
+        mitleser = new Mitleser({ engine: kiEngine, speicher: offen, key: askKey, model: kiModel, an: true });
+        await mitleser.start();
+        if (!weg) setPruefen({ mitleser, an: true });
+      } catch {
+        // Ohne Speicher wird nicht mitgelesen. Der nächste Mitleser öffnet ihn neu.
+        if (leseSpeicher.current === speicher) leseSpeicher.current = null;
+      }
+    })();
+    return () => {
+      weg = true;
+      window.removeEventListener('online', online);
+      document.removeEventListener('visibilitychange', sichtbar);
+      mitleser?.stop();
+      setPruefen(null);
+    };
+  }, [askKey, kiEngine, kiModel]);
+
   // Was gleich unter der Leiste steht und bleibt: Das zweite Fenster eines Geräts liest nur, oder der Zugang wird umgestellt.
   const banner = boot.phase !== 'bereit' ? null : !boot.window.active ? OTHER_WINDOW : switching ? SWITCHING : null;
   const classes = [banner !== null ? 'mit-hinweis' : '', switching ? 'umstellen' : '', fullscreen ? 'vollbild' : ''].filter(Boolean).join(' ');
@@ -547,6 +590,7 @@ export function App() {
                 nav={nav}
                 onVollbildAus={() => setVollbild({ an: false })}
                 ask={canAsk ? askHooks : undefined}
+                pruefen={canAsk && pruefen ? pruefen : undefined}
               />
             )}
             {route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}

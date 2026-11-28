@@ -23,7 +23,22 @@ import { isScribble, scribbleTargets } from './scribble';
 import { newStrokeId, StrokeBuilder } from './stroke';
 import { storedForm } from './svg';
 import type { EraserMode, EraserSize } from '../lib/settings';
-import { INK, MM, PAGE_H, PAGE_W, PAPER, WIDTH_MM, type FieldBox, type InkColor, type Page, type Pt, type Stroke, type StrokeColor, type WidthName } from './types';
+import {
+  INK,
+  MM,
+  PAGE_H,
+  PAGE_W,
+  PAPER,
+  WIDTH_MM,
+  type Bestaetigung,
+  type FieldBox,
+  type InkColor,
+  type Page,
+  type Pt,
+  type Stroke,
+  type StrokeColor,
+  type WidthName,
+} from './types';
 
 // Die Schreibfläche: drei Canvas-Ebenen übereinander (Grund mit Papier und fertigen Strichen, Live mit dem Strich, der
 // gerade entsteht, Vorhersage mit dem Stück voraus). Die Zeigerlogik stammt aus dem Stift-Test
@@ -42,8 +57,16 @@ export type SurfaceOptions = {
    * die Fläche ein eigenes.
    */
   filter?: GestureFilter;
-  /** Die Seite hat sich geändert (Strich fertig, radiert, rückgängig, wiederholt). Wird sofort, nicht verzögert, gerufen. */
+  /**
+   * Die Seite hat sich geändert (Strich fertig, radiert, rückgängig, wiederholt, bestätigte Wörter). Wird sofort, nicht verzögert,
+   * gerufen.
+   */
   onChange: (p: Page) => void;
+  /**
+   * Ein Strich des Stifts ist fertig und Teil der Seite geworden, nach `onChange`. Nicht für ein Gekritzel, das radiert hat, und nie
+   * für Striche aus `setPage`, Rückgängig oder Wiederholen. Das läuft noch im Ereignis des Stifts: Wer zuhört, merkt sich nur den Strich.
+   */
+  onStrokeDone?: (s: Stroke) => void;
   /**
    * Ein Finger oder die Maus hat die Seite angetippt, an dieser Stelle der Seite (Seiteneinheiten). Der Stift tippt nie,
    * er schreibt, und ein Handballen zählt nicht. Das gilt auch, wenn die Seite nur zum Ansehen offen ist.
@@ -264,6 +287,11 @@ export class InkSurface {
   // Seite
   private head: Pick<Page, 'kind' | 'key' | 'meta'> = { kind: 'tag', key: '', meta: {} };
   private strokes: Stroke[] = [];
+  /**
+   * Die bestätigten Wörter, wie die Seite sie mitbringt oder `setBestaetigt` sie setzt. Eines, dessen Striche nicht mehr alle da sind,
+   * bleibt hier stehen (Rückgängig kann sie zurückbringen): In die Datei kommt es nicht (`serializePage`).
+   */
+  private bestaetigt: Bestaetigung[] = [];
   private background: HTMLImageElement | null = null;
   private backgroundSvg = '';
   /** Die Nachbarseiten über und unter der Seite, nur zum Ansehen (siehe `setNeighbors`). */
@@ -374,7 +402,8 @@ export class InkSurface {
   /**
    * Zeigt eine Seite. Der Verlauf für Rückgängig beginnt neu, die Ansicht bleibt wie sie ist (die Fläche passt sich beim
    * ersten Mal selbst an die Seitenbreite an). `background` ist fertiges SVG für Papier, Linien und Feldnamen
-   * (dasselbe wie für `serializePage`). Die Felder zeichnet die Fläche nicht selbst, sie stecken im Hintergrund.
+   * (dasselbe wie für `serializePage`). Die Felder zeichnet die Fläche nicht selbst, sie stecken im Hintergrund. Die bestätigten
+   * Wörter der Seite trägt die Fläche mit, `getPage` gibt sie zurück.
    */
   setPage(p: Page, _fields: FieldBox[], background: string): void {
     // Was gerade entsteht, bleibt: Ein Strich kommt am Ende zur neuen Seite dazu. Radiert der Stift gerade, bleiben die
@@ -383,6 +412,7 @@ export class InkSurface {
     const erased = er ? new Set(er.removed.map((r) => r.stroke.id)) : null;
     this.head = { kind: p.kind, key: p.key, meta: { ...p.meta } };
     this.strokes = p.strokes.slice();
+    this.bestaetigt = p.bestaetigt?.slice() ?? [];
     this.history.clear();
     if (er && erased) er.removed = takeOutIds(this.strokes, erased);
     if (er?.mode === 'stueck') {
@@ -449,9 +479,21 @@ export class InkSurface {
     return this.neighbors[side]?.svg ?? null;
   }
 
-  /** Die Seite, wie sie jetzt ist: eine Momentaufnahme, spätere Änderungen verändern sie nicht. */
+  /** Die Seite, wie sie jetzt ist: eine Momentaufnahme, spätere Änderungen verändern sie nicht. `bestaetigt` fehlt ohne Wörter. */
   getPage(): Page {
-    return { ...this.head, meta: { ...this.head.meta }, strokes: this.strokes.slice() };
+    const page: Page = { ...this.head, meta: { ...this.head.meta }, strokes: this.strokes.slice() };
+    if (this.bestaetigt.length) page.bestaetigt = this.bestaetigt.slice();
+    return page;
+  }
+
+  /**
+   * Ersetzt die bestätigten Wörter der Seite und meldet das wie jede Änderung (`onChange`): So speichert die Sitzung sie. Striche,
+   * Verlauf und Ansicht bleiben. Wo nur angesehen wird, ändert sich nichts.
+   */
+  setBestaetigt(liste: Bestaetigung[]): void {
+    if (this.readOnly || this.destroyed) return;
+    this.bestaetigt = liste.slice();
+    this.changed();
   }
 
   /** Stift oder Radierer. Ein anderes Werkzeug blendet die Spitze beim Schweben aus. */
@@ -1224,10 +1266,11 @@ export class InkSurface {
   }
 
   /**
-   * Der Strich wird Teil der Seite, und die Seite meldet die Änderung sofort. Ein Gekritzel über Geschriebenem löscht es
-   * stattdessen. Gespeichert wird der fertige Strich, bei der Füllfeder mit beiden spitzen Enden. `tUp` ist die Zeit des
-   * Abhebens, falls bekannt: Bis dahin klingt bei der Füllfeder das Tempo ab. Der Strich kommt gleich in der Genauigkeit der
-   * Datei auf die Seite (`storedForm`): Was nach dem Abheben zu sehen ist, ist genau das, was nach dem Neuladen zu sehen ist.
+   * Der Strich wird Teil der Seite, und die Seite meldet die Änderung sofort, danach den Strich (`onStrokeDone`). Ein Gekritzel
+   * über Geschriebenem löscht es stattdessen. Gespeichert wird der fertige Strich, bei der Füllfeder mit beiden spitzen Enden. `tUp`
+   * ist die Zeit des Abhebens, falls bekannt: Bis dahin klingt bei der Füllfeder das Tempo ab. Der Strich kommt gleich in der
+   * Genauigkeit der Datei auf die Seite (`storedForm`): Was nach dem Abheben zu sehen ist, ist genau das, was nach dem Neuladen zu
+   * sehen ist.
    */
   private commitStroke(d: Drawing, tUp?: number): void {
     const s = storedForm(d.builder.finish(tUp));
@@ -1238,6 +1281,7 @@ export class InkSurface {
     this.drawStroke(this.bctx, s);
     this.history.push({ type: 'add', stroke: s });
     this.changed();
+    this.opts.onStrokeDone?.(s);
   }
 
   /**

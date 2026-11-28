@@ -89,14 +89,30 @@ export function previewStrokes(text: string | null): Stroke[] {
   return text === null ? [] : readPage(text).strokes;
 }
 
-/** Gleiche Seite, gleiche Striche (die `id` genügt, sie ist über alle Geräte eindeutig). */
+/**
+ * Die bestätigten Wörter, die auf der Seite gelten, als Text zum Vergleichen: nur die, deren Striche alle da sind, so wie sie in
+ * die Datei kommen. Die Fläche merkt sich auch eines, dessen Strich radiert ist (Rückgängig kann ihn zurückbringen).
+ */
+function bestaetigtText(p: Page): string {
+  if (!p.bestaetigt?.length) return '';
+  const ids = new Set(p.strokes.map((s) => s.id));
+  const gelten = p.bestaetigt.filter((b) => b.striche.every((id) => ids.has(id)));
+  return gelten.length ? JSON.stringify(gelten.map((b) => [b.wort, b.zeile, b.striche])) : '';
+}
+
+/**
+ * Gleiche Seite, gleiche Striche (die `id` genügt, sie ist über alle Geräte eindeutig) und dieselben bestätigten Wörter. Ohne den
+ * Vergleich der Wörter bliebe die Fläche nach dem Lesen ohne sie, wenn sie die Striche schon zeigte (die Vorschau beim
+ * Weiterscrollen hat nur Striche), und die nächste Änderung speicherte die Seite ohne sie.
+ */
 function samePage(a: Page, b: Page): boolean {
   return (
     a.kind === b.kind &&
     a.key === b.key &&
     JSON.stringify(a.meta) === JSON.stringify(b.meta) &&
     a.strokes.length === b.strokes.length &&
-    a.strokes.every((s, i) => s.id === b.strokes[i].id)
+    a.strokes.every((s, i) => s.id === b.strokes[i].id) &&
+    bestaetigtText(a) === bestaetigtText(b)
   );
 }
 
