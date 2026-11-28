@@ -49,3 +49,13 @@ test('das Wörterbuch als Text', () => {
   expect(woerterbuchText([])).toBe('Wörterbuch: noch leer');
   expect(woerterbuchText(['Muster', 'Beispiel'])).toBe('Wörterbuch (immer richtig geschrieben):\n- Muster\n- Beispiel');
 });
+
+test('Rechtschreibfehler zählen auch in Stichworten, Grammatik nur in Sätzen', () => {
+  expect(LESE_REGELN).toContain('in jeder Zeile, auch in Stichworten');
+  expect(LESE_REGELN).toContain('Grammatikfehler meldest du nur in ganzen Sätzen');
+  expect(LESE_REGELN).not.toContain('Stichworte, fehlende Satzzeichen und Abkürzungen sind keine Fehler');
+});
+
+test('bei Durchgestrichenem und Zeichnungen bleibt der Text leer und sicher ist ja', () => {
+  expect(LESE_REGELN).toContain('Durchgestrichenes, eine Zeichnung, ein Haken oder ein Pfeil, lass text leer und setze sicher auf ja');
+});

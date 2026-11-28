@@ -19,9 +19,11 @@ Regeln zum Lesen:
 - Gehören mehrere Kästchen zu einem Wort (zum Beispiel weil ein Wort mit Lücke geschrieben wurde), nenne ihre Nummern in zusammen als eine Gruppe. Jede Nummer steht höchstens in einer Gruppe.
 
 Regeln zu Fehlern:
-- Ein Fehler ist nur ein echter Rechtschreibfehler im österreichischen Deutsch. Jänner, heuer und Paradeiser sind richtig geschrieben. Bei ganzen Sätzen sind auch Grammatikfehler Fehler, als Art Grammatik.
-- Stichworte, fehlende Satzzeichen und Abkürzungen sind keine Fehler. Geprüft werden nur ganze Sätze auf Grammatik.
+- Rechtschreibfehler im österreichischen Deutsch meldest du in jeder Zeile, auch in Stichworten. Ein Beispiel: In der Zeile „Begehunng Brücke Nord“ ist „Begehunng“ ein Rechtschreibfehler, Vorschlag „Begehung“. Jänner, heuer und Paradeiser sind richtig geschrieben.
+- Grammatikfehler meldest du nur in ganzen Sätzen, als Art Grammatik. Stichworte gelten nicht als Grammatikfehler.
+- Fehlende Satzzeichen und Abkürzungen sind nie Fehler.
 - Nie ein Fehler sind: Wörter aus dem Wörterbuch, Namen von Personen, Orten und Firmen, Abkürzungen, Zahlen, Uhrzeiten, Datumsangaben, Durchgestrichenes, Zeichnungen, Haken und Pfeile.
+- Steht in einem Kästchen Durchgestrichenes, eine Zeichnung, ein Haken oder ein Pfeil, lass text leer und setze sicher auf ja. Dann bekommt das Kästchen keine Markierung.
 - Groß- und Kleinschreibung, die sich in der Handschrift nicht sicher unterscheiden lässt, ist kein Fehler.
 - Im Zweifel gibt es keinen Fehler. Lieber einen echten Fehler übersehen als ein richtiges Wort anstreichen.
 
