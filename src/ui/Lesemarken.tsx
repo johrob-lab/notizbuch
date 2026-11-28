@@ -2,12 +2,12 @@ import type { Ref } from 'preact';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { View } from '../ink/gestures';
 import type { InkSurface } from '../ink/surface';
-import { PAGE_H, PAGE_W, type Bestaetigung, type Page, type PageKind, type Stroke } from '../ink/types';
+import { MM, PAGE_H, PAGE_W, type Bestaetigung, type Page, type PageKind, type Stroke } from '../ink/types';
 import { pageLabel } from '../ki/pageInfo';
 import { sichtbar, veraltet, wortSchluessel, type Marke } from '../lesen/marken';
 import { stiftRuht, type Mitleser } from '../lesen/mitleser';
 import type { GeleseneZeile, SeitenKontext } from '../lesen/speicher';
-import { leseFelder } from '../lesen/zeilen';
+import { leseFelder, strichBox, ZEILEN } from '../lesen/zeilen';
 import { istTabelle } from '../lib/meetings';
 import type { Layout, Rect } from '../pages/layouts';
 import { placeLayer } from './cardStyle';
@@ -36,6 +36,11 @@ const WELLE = 4;
 const WELLE_HOCH = 2;
 /** Abstand der Karte zum Wort und zum Rand der Bühne (Punkte). */
 const KARTE_ABSTAND = 8;
+/**
+ * So weit neben dem Rahmen eines bestätigten Worts gehört ein neuer Strich noch zu ihm (Seiteneinheiten, an allen Seiten): die Lücke,
+ * ab der die App bei 7 mm Zeilenabstand ein neues Wort beginnt.
+ */
+const NEBEN_WORT = ZEILEN.wortLuecke * 7 * MM;
 
 type Punkt = { x: number; y: number };
 /** Eine Marke, die zu sehen ist, mit dem Text ihrer Zeile, wie Claude ihn las: Er kommt mit „Passt“ in die Bestätigung. */
@@ -94,6 +99,28 @@ export function kartenOrt(box: Rect, view: View, karte: { w: number; h: number }
   const tiefste = buehne.h - KARTE_ABSTAND - karte.h;
   const top = unten <= tiefste ? unten : oben >= KARTE_ABSTAND ? oben : Math.max(KARTE_ABSTAND, Math.min(unten, tiefste));
   return { x: Math.max(KARTE_ABSTAND, Math.min(view.x + x * view.s, buehne.w - KARTE_ABSTAND - karte.w)), y: top };
+}
+
+/**
+ * Die bestätigten Wörter, die der neue Strich `s` ändert: Sein Rahmen liegt im Rahmen ihrer Striche (aus `strokes`, den Strichen der
+ * Seite) oder nicht weiter als `NEBEN_WORT` daneben. Ein Wort, von dessen Strichen keiner auf der Seite ist, hat keinen Rahmen.
+ */
+export function geaenderteWoerter(bestaetigt: readonly Bestaetigung[], strokes: readonly Stroke[], s: Stroke): Bestaetigung[] {
+  if (!bestaetigt.length || !s.pts.length) return [];
+  const nachId = new Map(strokes.map((x) => [x.id, x]));
+  const [sx, sy, sw, sh] = strichBox(s);
+  return bestaetigt.filter((b) => {
+    const boxen = b.striche.flatMap((id) => {
+      const x = nachId.get(id);
+      return x?.pts.length ? [strichBox(x)] : [];
+    });
+    if (!boxen.length) return false;
+    const x0 = Math.min(...boxen.map((r) => r[0])) - NEBEN_WORT;
+    const y0 = Math.min(...boxen.map((r) => r[1])) - NEBEN_WORT;
+    const x1 = Math.max(...boxen.map((r) => r[0] + r[2])) + NEBEN_WORT;
+    const y1 = Math.max(...boxen.map((r) => r[1] + r[3])) + NEBEN_WORT;
+    return sx <= x1 && sx + sw >= x0 && sy <= y1 && sy + sh >= y0;
+  });
 }
 
 /** Die Wellenlinie von `x0` bis `x1` auf der Höhe `y` (Seiteneinheiten): mindestens eine ganze Welle, die erste Hälfte nach oben. */
@@ -211,7 +238,8 @@ export type LeseGriffe = {
   geaendert(page: Page): void;
   /**
    * Ein neuer Strich des Stifts (`onStrokeDone`). Die Seite merkt sich, wann er fertig wurde (so weiß der Mitleser, ob der Stift ruht),
-   * und nur bei „Prüfen“ an geht er an den Mitleser: Mehr läuft hier nicht.
+   * schließt eine offene Karte und nimmt die Bestätigungen der Wörter heraus, die er ändert (`geaenderteWoerter`). Nur bei „Prüfen“ an
+   * geht er an den Mitleser: Mehr läuft hier nicht.
    */
   strich(s: Stroke): void;
   /** Ein Finger oder die Maus hat bei `at` getippt. `true`, wenn eine Marke getroffen ist: Ihre Karte geht auf. Sonst schließt sie. */
@@ -230,6 +258,10 @@ type Stand = {
   ebene: HTMLElement | null;
   /** Wann der letzte Strich des Stifts fertig wurde (`Date.now()`), `null` vor dem ersten: Daraus weiß der Mitleser, ob der Stift ruht. */
   zuletzt: number | null;
+  /** Die Fläche der Seite, sobald es sie gibt. */
+  flaeche: InkSurface | null;
+  /** Ob die Seite `PruefenHooks` hat: Dann nimmt ein Stiftstrich die Bestätigungen der Wörter heraus, die er ändert, auch bei „Prüfen“ aus. */
+  mitPruefen: boolean;
 };
 
 type Seite = {
@@ -246,7 +278,8 @@ type Seite = {
  * Das Mitlesen auf einer offenen Seite. Die Seite meldet sich beim Mitleser an, sobald sie gelesen ist und geschrieben werden darf,
  * auf einer Seite, auf der mitgelesen wird (`seitenKontext`), und ab, wenn sie geht. Mit „Prüfen“ an bekommt er jeden neuen Strich,
  * und die Seite zeigt die Marken seiner Lesungen, die zu sehen sind (`sichtbar`). Ändern sich die gelesenen Zeilen oder zeigt die
- * Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`).
+ * Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`). Dasselbe tut jeder Stiftstrich im oder
+ * neben einem bestätigten Wort, auch bei „Prüfen“ aus (`geaenderteWoerter`), und er schließt eine offene Karte.
  */
 export function useMitlesen(o: Seite) {
   const kontext = seitenKontext(o.layout.kind, o.layout.key, o.meta);
@@ -273,23 +306,46 @@ export function useMitlesen(o: Seite) {
 
   // Was die Griffe der Fläche brauchen, immer der neueste Stand. `leser` bekommt die Striche, nur bei „Prüfen“ an. Der Kontext bleibt
   // der letzte, der galt: Die Abmeldung fragt ihn noch, auch wenn die Seite gerade zur Tabelle wird.
-  const stand = useRef<Stand>({ path: o.path, leser: undefined, marken, kontext: kontext ?? { seite: 'tag', datum: '' }, view: null, ebene: null, zuletzt: null });
+  const stand = useRef<Stand>({
+    path: o.path,
+    leser: undefined,
+    marken,
+    kontext: kontext ?? { seite: 'tag', datum: '' },
+    view: null,
+    ebene: null,
+    zuletzt: null,
+    flaeche: null,
+    mitPruefen: false,
+  });
   stand.current.path = o.path;
   stand.current.leser = zeigt ? mitleser : undefined;
   stand.current.marken = marken;
+  stand.current.mitPruefen = o.pruefen !== undefined;
   if (kontext) stand.current.kontext = kontext;
 
   const griffe = useMemo<LeseGriffe>(
     () => ({
-      flaeche: (view) => setFlaeche(view),
+      flaeche: (view) => {
+        stand.current.flaeche = view;
+        setFlaeche(view);
+      },
       gezeigt: (page) => {
         setSeite(page);
         setGezeigt((n) => n + 1);
       },
       geaendert: (page) => setSeite(page),
       strich: (s) => {
-        stand.current.zuletzt = Date.now();
-        stand.current.leser?.strich(stand.current.path, s);
+        const st = stand.current;
+        st.zuletzt = Date.now();
+        st.leser?.strich(st.path, s);
+        setOffen(null);
+        // Ein Strich im oder neben einem bestätigten Wort hat es geändert: Die Bestätigung fällt weg, sonst nähme die Abendroutine
+        // das alte Wort. Das gilt auch bei „Prüfen“ aus, denn dann liest Claude die Zeile nicht neu.
+        if (!st.mitPruefen || !st.flaeche) return;
+        const page = st.flaeche.getPage();
+        const liste = page.bestaetigt ?? [];
+        const weg = geaenderteWoerter(liste, page.strokes, s);
+        if (weg.length) st.flaeche.setBestaetigt(liste.filter((b) => !weg.includes(b)));
       },
       tippe: (at) => {
         const { marken: jetzt, view } = stand.current;

@@ -450,6 +450,68 @@ test('ein geändertes bestätigtes Wort verliert die Bestätigung', async ({ pag
   await expect(page.locator(MARKE)).toHaveCount(0);
 });
 
+test('ein Strich in ein bestätigtes Wort nimmt die Bestätigung heraus, auch bei „Prüfen“ aus', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  claude.queue.push(
+    lesung('Termin Dienstag', [
+      { nr: 1, text: 'Termin', sicher: true },
+      { nr: 2, text: 'Dienstag', sicher: false },
+    ]),
+  );
+  await pen(page).stroke(TERMIN);
+  await pen(page).stroke(DIENSTAG);
+  await page.clock.runFor(4_000);
+  await expect(page.locator(MARKE)).toHaveCount(1);
+  await touch(page).tap(260, ZEILE + 12);
+  await button(page, 'Passt').click();
+  await expect.poll(() => queuedText(page, TAG)).toContain('data-lesungen');
+
+  // „Prüfen“ aus: Die Zeile wird nicht mehr gelesen. Ein Strich weit weg lässt die Bestätigung stehen.
+  const knopf = pruefenKnopf(page);
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  await pen(page).stroke(wort(600, 680, ZEILE_9));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(3);
+  expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toHaveLength(1);
+
+  // Ein kurzer Strich mitten ins bestätigte Wort: Die Bestätigung ist weg, auch in der gespeicherten Datei.
+  const dienstag = (await currentStrokes(page)).find((s) => s.pts[0].x > 200 && s.pts[0].y < ZEILE_8)!;
+  const hoehen = dienstag.pts.map((p) => p.y);
+  const mitte = (Math.min(...hoehen) + Math.max(...hoehen)) / 2;
+  await pen(page).stroke([
+    [258, mitte],
+    [262, mitte + 1],
+  ]);
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(4);
+  expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toBeUndefined();
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(50);
+      return queuedText(page, TAG);
+    })
+    .not.toContain('data-lesungen');
+  await page.clock.runFor(10_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(1);
+});
+
+test('ein Stiftstrich schließt die offene Karte', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  claude.queue.push(lesung('Dienstag', [{ nr: 1, text: 'Dienstag', sicher: false }]));
+  await pen(page).stroke(DIENSTAG);
+  await page.clock.runFor(4_000);
+  const marke = page.locator(MARKE);
+  await expect(marke).toHaveCount(1);
+  await touch(page).tap(260, ZEILE + 12);
+  await expect(page.locator(KARTE)).toHaveCount(1);
+
+  // Der Stift schreibt weiter, zwei Zeilen tiefer und links vom Wort: Die Karte geht zu, die Marke bleibt.
+  await pen(page).stroke(wort(100, 160, ZEILE_9));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(2);
+  await expect(page.locator(KARTE)).toHaveCount(0);
+  await expect(marke).toHaveCount(1);
+});
+
 test('eine Zeile von vor dem Einschalten wird nicht geprüft', async ({ page }) => {
   const { claude } = await oeffne(page, DAY, { [TAG]: tagMit(alterStrich('alt-1', wort(100, 160, ZEILE))) });
   await expect.poll(async () => (await currentStrokes(page)).length).toBe(1);
