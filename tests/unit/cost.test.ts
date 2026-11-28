@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addUsage, costCents, costLabel } from '../../src/ki/cost';
+import { addUsage, costCents, costLabel, dollarLabel } from '../../src/ki/cost';
 
 test('cost follows the price list', () => {
   expect(costCents('sonnet', { input_tokens: 5000, output_tokens: 100 })).toBeCloseTo(1.1, 6);
@@ -48,4 +48,14 @@ test('addUsage zählt zusammen, null nur ohne Zahlen', () => {
       { input_tokens: 3, output_tokens: 40, cache_creation_input_tokens: 300, cache_read_input_tokens: 2000 },
     ),
   ).toEqual({ input_tokens: 13, output_tokens: 42, cache_creation_input_tokens: 2300, cache_read_input_tokens: 2000 });
+});
+
+test('dollarLabel: unter einem Cent „unter 1 Cent“, sonst etwa Dollar mit zwei Stellen', () => {
+  expect(dollarLabel(94)).toBe('etwa 0,94 $');
+  expect(dollarLabel(0.4)).toBe('unter 1 Cent');
+  expect(dollarLabel(0)).toBe('unter 1 Cent');
+  expect(dollarLabel(0.99)).toBe('unter 1 Cent');
+  expect(dollarLabel(1)).toBe('etwa 0,01 $');
+  expect(dollarLabel(99.6)).toBe('etwa 1,00 $');
+  expect(dollarLabel(1234)).toBe('etwa 12,34 $');
 });

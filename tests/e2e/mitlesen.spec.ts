@@ -2,7 +2,7 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { meetingLayout } from '../../src/pages/layouts';
-import { bringToForeground, changeStoredSettings, networkBack, openSeeded, queued, sendToBackground, shareRepos } from './helpers/app';
+import { bringToForeground, changeStoredSettings, networkBack, openSeeded, queued, savedSettings, sendToBackground, shareRepos } from './helpers/app';
 import { mockClaude, pngSize, type ClaudeMock, type ClaudeToolReply } from './helpers/claude';
 import { pen, touch, wheel } from './helpers/pointer';
 
@@ -57,6 +57,8 @@ const KARTE = '.wortkarte';
 
 /** Oberkante der Wörter in der siebten Zeile des Felds Notizen der Tagesseite (ihre Linien liegen bei 948 und 990). */
 const ZEILE = 956;
+/** Oberkante der Wörter in der achten Zeile (ihre Linien liegen bei 990 und 1032). */
+const ZEILE_8 = 998;
 /** Oberkante der Wörter zwei Zeilen tiefer, in der neunten Zeile (ihre Linien liegen bei 1032 und 1074). */
 const ZEILE_9 = 1040;
 
@@ -86,6 +88,33 @@ const currentStrokes = (page: Page) => page.evaluate(() => window.__notizbuch.cu
 const toClient = (page: Page, x: number, y: number) => page.evaluate(([px, py]) => window.__notizbuch.toClient(px, py), [x, y]);
 const queuedText = async (page: Page, path: string) => (await queued(page))[path] ?? '';
 const button = (page: Page, name: string) => page.locator(KARTE).getByRole('button', { name, exact: true });
+/** Der Knopf „Prüfen“ in der Werkzeugleiste, rechts neben „Frag Claude“. */
+const pruefenKnopf = (page: Page) => page.locator('.leiste').getByRole('button', { name: 'Prüfen', exact: true });
+/** Das Rad im Vollbild öffnet sich mit einem Tipp auf den Schnellwechsel. */
+const QUICK = '[data-testid="quick-switch"]';
+const ringLabels = (page: Page) => page.locator('.ring-knopf').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+/** Der Zähler des Mitlesens für einen Monat (`2026-10`), nur gelesen aus der IndexedDB `notizbuch-lesen`, die die App angelegt hat. */
+const zaehlerIn = (page: Page, monat: string) =>
+  page.evaluate(
+    (m) =>
+      new Promise<{ zeilen: number; cents: number } | null>((resolve, reject) => {
+        const open = indexedDB.open('notizbuch-lesen');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db.transaction('zaehler').objectStore('zaehler').get(m);
+          request.onerror = () => {
+            db.close();
+            reject(request.error);
+          };
+          request.onsuccess = () => {
+            db.close();
+            resolve(request.result ?? null);
+          };
+        };
+      }),
+    monat,
+  );
 /** Was nicht geschehen soll, hätte Zeit dazu: Bild, Speicher und Anfrage laufen in echter Zeit, nicht mit der Uhr der Seite. */
 const nachRuhe = (page: Page) => page.waitForTimeout(300);
 
@@ -485,4 +514,179 @@ test('ohne Netz geht die Zeile, sobald das Netz zurück ist oder die App wieder 
   await bringToForeground(page);
   await expect.poll(() => lesungen(claude).length).toBe(4);
   await expect(page.locator('[data-wort="Termin"]')).toHaveCount(1);
+});
+
+test('„Prüfen“ aus und wieder an', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  claude.queue.push(lesung('Dienstag', [{ nr: 1, text: 'Dienstag', sicher: false }]));
+  const knopf = pruefenKnopf(page);
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+  await expect(knopf).toHaveAttribute('title', 'Prüfen');
+  const marke = page.locator(MARKE);
+  const karte = page.locator(KARTE);
+  await pen(page).stroke(DIENSTAG);
+  await page.clock.runFor(4_000);
+  await expect.poll(() => lesungen(claude).length).toBe(1);
+  await expect(marke).toHaveCount(1);
+  await touch(page).tap(260, ZEILE + 12);
+  await expect(karte).toHaveCount(1);
+
+  // Aus: Marke und Karte sind weg, die Wahl ist gespeichert, und was jetzt geschrieben wird, geht nicht an Claude.
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  await expect(marke).toHaveCount(0);
+  await expect(karte).toHaveCount(0);
+  await expect.poll(async () => (await savedSettings(page))?.pruefen).toBe(false);
+  await pen(page).stroke(wort(100, 200, ZEILE_9));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(2);
+  await page.clock.runFor(5_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(1);
+
+  // Wieder an: Die Marke ist wieder da, die Karte bleibt zu. Die Zeile von eben geht nie, auch nicht mit einem neuen Strich darin.
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+  await expect(marke).toHaveCount(1);
+  await expect(karte).toHaveCount(0);
+  await expect.poll(async () => (await savedSettings(page))?.pruefen).toBe(true);
+  await pen(page).stroke(wort(250, 320, ZEILE_9));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(3);
+  await page.clock.runFor(5_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(1);
+
+  // Eine Zeile, die ganz nach dem Einschalten entstand, geht wie sonst.
+  claude.next = lesung('Termin', [{ nr: 1, text: 'Termin', sicher: true }]);
+  await pen(page).stroke(wort(100, 160, ZEILE_8));
+  await page.clock.runFor(4_000);
+  await expect.poll(() => lesungen(claude).length).toBe(2);
+  expect(kontextOf(lesungen(claude)[1].body)).toContain('mit 1 Kästchen');
+
+  // Aus bleibt aus, auch nach dem Neuladen: Der Knopf ist nicht gedrückt, und die Seite zeigt keine Marken.
+  await knopf.click();
+  await expect.poll(async () => (await savedSettings(page))?.pruefen).toBe(false);
+  await page.clock.resume();
+  await page.reload();
+  await opened(page);
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  await nachRuhe(page); // der Mitleser ist bereit, die Marken der Seite bleiben trotzdem weg
+  await expect(page.locator(EBENE)).toHaveCount(0);
+});
+
+test('pausiert nach 401', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  claude.queue.push({ status: 401, type: 'authentication_error', message: 'invalid x-api-key' });
+  const knopf = pruefenKnopf(page);
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+  await expect(knopf).not.toHaveClass(/pausiert/);
+  await pen(page).stroke(DIENSTAG);
+  await page.clock.runFor(4_000);
+  await expect.poll(() => lesungen(claude).length).toBe(1);
+
+  // Ein Punkt am Knopf zeigt die Pause, sein Text sagt warum, so wie „Frag Claude“ es hier sagt. „Prüfen“ bleibt an.
+  await expect(knopf).toHaveClass(/\bpausiert\b/);
+  await expect(knopf).toHaveAttribute('title', 'Prüfen pausiert: Der KI-Schlüssel passt nicht. Bitte in den Einstellungen prüfen.');
+  await expect(knopf).toHaveAttribute('aria-label', 'Prüfen');
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+
+  // Eine zweite Zeile schickt nichts.
+  await pen(page).stroke(wort(100, 200, ZEILE_9));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(2);
+  await page.clock.runFor(5_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(1);
+
+  // „Frag Claude“ öffnet und fragt wie immer.
+  await touch(page).tapOn('.frag-claude');
+  await expect(page.locator('.frag-fenster')).toBeVisible();
+  await page.locator('#frag-feld').click();
+  await page.keyboard.type('Was steht an?');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.frag-fenster .frag-antwort')).toHaveText(['Hallo.']);
+  expect(claude.requests.filter((r) => r.body?.stream === true)).toHaveLength(1);
+  expect(lesungen(claude)).toHaveLength(1);
+});
+
+test('Rad im Vollbild zeigt „Prüfen“', async ({ page }) => {
+  const claude = await mockClaude(page);
+  await openSeeded(page, DAY, { settings: { kiKey: KI_KEY, vollbild: { an: true, werkzeuge: 'kreis' } } });
+  await mitlesend(page);
+  await touch(page).tapOn(QUICK);
+  const knopf = page.locator('.ring-knopf[aria-label="Prüfen"]');
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+  await expect(knopf).toHaveAttribute('title', 'Prüfen');
+  const labels = await ringLabels(page);
+  const frag = labels.indexOf('Frag Claude');
+  expect(labels.slice(frag, frag + 3)).toEqual(['Frag Claude', 'Prüfen', 'Vollbild aus']);
+
+  // Ein Tipp schaltet aus und schließt das Rad wie jede Wahl. Beim nächsten Öffnen ist der Knopf nicht mehr gedrückt.
+  await touch(page).tapOn('.ring-knopf[aria-label="Prüfen"]');
+  await expect(page.locator('.ring-knopf')).toHaveCount(0);
+  await expect.poll(async () => (await savedSettings(page))?.pruefen).toBe(false);
+  await expect(page.locator(EBENE)).toHaveCount(0);
+  await touch(page).tapOn(QUICK);
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  expect(lesungen(claude)).toHaveLength(0);
+});
+
+test('die Einstellungen zeigen, wie viele Zeilen in diesem Monat gelesen wurden und was sie kosteten', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  const zeile = page.locator('.ki-pruefen');
+  /**
+   * In die Einstellungen bei angehaltener Uhr: Sind sie zu sehen, läuft die Uhr ein Stück weiter, dann laufen ihre Effekte (dort wird
+   * der Zähler gelesen).
+   */
+  const einstellungen = async () => {
+    await page.getByRole('link', { name: 'Einstellungen', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Einstellungen' })).toBeVisible();
+    await page.clock.runFor(100);
+  };
+  await einstellungen();
+  await expect(zeile).toHaveText('Prüfen im Oktober: noch keine Zeilen');
+
+  // Zurück zum Tag: Ist die Seite gelesen, meldet sie sich beim Mitleser an, sobald die Uhr weiterläuft.
+  await page.getByRole('link', { name: 'Tag', exact: true }).click();
+  await opened(page);
+  await page.clock.runFor(100);
+  claude.queue.push(lesung('Dienstag', [{ nr: 1, text: 'Dienstag', sicher: true }]));
+  await pen(page).stroke(DIENSTAG);
+  await page.clock.runFor(4_000);
+  await expect.poll(() => lesungen(claude).length).toBe(1);
+  // Die Antwort des Mocks hat 3000 Token hinein und 50 hinaus: mit Sonnet 0,65 Cent.
+  await expect.poll(async () => (await zaehlerIn(page, '2026-10'))?.zeilen).toBe(1);
+  expect((await zaehlerIn(page, '2026-10'))?.cents).toBeCloseTo(0.65, 6);
+  await einstellungen();
+  await expect(zeile).toHaveText('Prüfen im Oktober: 1 Zeile, unter 1 Cent');
+});
+
+test('„Prüfen“ steht gleich mit „Frag Claude“ da, auch wenn das Mitlesen nie bereit wird', async ({ page }) => {
+  // Der Speicher des Mitlesens geht in diesem Test nie auf: Es entsteht kein Mitleser, und die Seite liest nicht mit.
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (this: IDBFactory, name: string, version?: number) {
+      return name === 'notizbuch-lesen' ? (new EventTarget() as IDBOpenDBRequest) : open.call(this, name, version);
+    };
+  });
+  const claude = await mockClaude(page);
+  await openSeeded(page, DAY, WITH_KEY);
+  const knopf = pruefenKnopf(page);
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+  // Der Knopf steht von Anfang an rechts neben „Frag Claude“: Nichts rückt, wenn das Mitlesen später bereit wird.
+  const frag = (await page.locator('.leiste .frag-claude').boundingBox())!;
+  const check = (await knopf.boundingBox())!;
+  expect(frag.x + frag.width).toBeLessThanOrEqual(check.x);
+  await page.clock.runFor(100);
+  await expect(page.locator(EBENE)).toHaveCount(0);
+
+  // Ohne Mitleser geht nichts an Claude.
+  await pen(page).stroke(DIENSTAG);
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(1);
+  await page.clock.runFor(5_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(0);
+
+  // Der Knopf schaltet trotzdem um und merkt sich die Wahl.
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await savedSettings(page))?.pruefen).toBe(false);
 });

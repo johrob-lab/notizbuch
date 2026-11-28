@@ -21,8 +21,13 @@ import { placeLayer } from './cardStyle';
 /** Feste Werte der Markierungen: ihre Farben und die kleinste Höhe der Tippfläche in Punkten auf dem Bildschirm. */
 export const MARKEN = { unsicher: '#b45309', fehler: '#d32f2f', tippHoehe: 44 };
 
-/** Was die App einer Seite gibt, solange mitgelesen werden kann (wo es „Frag Claude“ gibt): den Mitleser und ob „Prüfen“ an ist. */
-export type PruefenHooks = { mitleser: Mitleser; an: boolean };
+/**
+ * Was die App einer Seite gibt, wo es „Frag Claude“ gibt: den gestarteten Mitleser (`null`, solange er startet oder wenn sein Speicher
+ * nicht aufgeht: Dann liest die Seite nicht mit), ob „Prüfen“ an ist (`pruefenAn` der Einstellungen), warum es pausiert (der Text für
+ * den Knopf, sonst `null`) und den Knopf selbst: `umschalten` schaltet „Prüfen“ um, beim Mitleser, auf allen Seiten und in den
+ * Einstellungen. Werkzeugleiste, Rad und Lasche nehmen dasselbe.
+ */
+export type PruefenHooks = { mitleser: Mitleser | null; an: boolean; pause: string | null; umschalten(): void };
 
 /** So weit unter dem Rahmen des Worts liegt seine Marke (Seiteneinheiten). */
 const UNTER = 3;
@@ -241,8 +246,8 @@ type Seite = {
 export function useMitlesen(o: Seite) {
   const kontext = seitenKontext(o.layout.kind, o.layout.key, o.meta);
   const aktiv = o.pruefen && kontext && o.bereit ? o.pruefen : undefined;
-  const mitleser = aktiv?.mitleser;
-  const zeigt = aktiv?.an === true;
+  const mitleser = aktiv?.mitleser ?? undefined;
+  const zeigt = mitleser !== undefined && aktiv?.an === true;
   const [flaeche, setFlaeche] = useState<InkSurface | null>(null);
   const [seite, setSeite] = useState<Page | null>(null);
   /** Zählt, wie oft die Fläche eine Seite gezeigt hat: Danach werden veraltete Bestätigungen gesucht. */

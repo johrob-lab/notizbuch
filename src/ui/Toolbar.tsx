@@ -53,6 +53,8 @@ export const ICONS = {
   menu: 'M4.8 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0 M10.8 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0 M16.8 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0',
   // „Frag Claude“: ein großer und zwei kleine Funken, nicht das Logo von Claude
   funken: 'M10 6Q10 13 17 13Q10 13 10 20Q10 13 3 13Q10 13 10 6Z M18 2Q18 5 21 5Q18 5 18 8Q18 5 15 5Q18 5 18 2Z M19.5 16Q19.5 18.5 22 18.5Q19.5 18.5 19.5 21Q19.5 18.5 17 18.5Q19.5 18.5 19.5 16Z',
+  // „Prüfen“: ein Haken über einer Wellenlinie, wie die Marke unter einem Schreibfehler
+  pruefen: 'M6 9.5l3.5 3.5L18 4.5 M3 18.5q2.25-3 4.5 0t4.5 0t4.5 0t4.5 0',
 };
 
 export type IconName = keyof typeof ICONS;

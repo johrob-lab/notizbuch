@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { forceCloseDatabase, IDBFactory } from 'fake-indexeddb';
 import { unwrap } from 'idb';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { kiModelOf, loadSettings, saveSettings, updateSettings, vollbildOf, type Settings } from '../../src/lib/settings';
+import { kiModelOf, loadSettings, pruefenAn, saveSettings, updateSettings, vollbildOf, type Settings } from '../../src/lib/settings';
 import { openStore, type Store } from '../../src/sync/store';
 
 // Alles hier ist erfunden, auch der Token.
@@ -147,4 +147,15 @@ test('kiModelOf falls back to sonnet', () => {
   expect(kiModelOf({})).toBe('sonnet');
   expect(kiModelOf({ kiModel: 'opus' })).toBe('sonnet');
   expect(kiModelOf({ kiModel: 'haiku' })).toBe('haiku');
+});
+
+test('pruefenAn is on without a value, with true and with garbage, and off only with false', () => {
+  expect(pruefenAn(undefined)).toBe(true);
+  expect(pruefenAn(null)).toBe(true);
+  expect(pruefenAn({})).toBe(true);
+  expect(pruefenAn({ pruefen: true })).toBe(true);
+  expect(pruefenAn({ pruefen: 'aus' })).toBe(true);
+  expect(pruefenAn({ pruefen: 0 })).toBe(true);
+  expect(pruefenAn({ pruefen: null })).toBe(true);
+  expect(pruefenAn({ pruefen: false })).toBe(false);
 });

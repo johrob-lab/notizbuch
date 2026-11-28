@@ -37,6 +37,12 @@ export function addUsage(a: Usage | null, b: Usage | null): Usage | null {
   return sum;
 }
 
+/** Kosten in Dollar für die Zeile zu „Prüfen“ in den Einstellungen: zum Beispiel `etwa 0,94 $`, unter einem Cent `unter 1 Cent`. */
+export function dollarLabel(cents: number): string {
+  if (cents < 1) return 'unter 1 Cent';
+  return `etwa ${(cents / 100).toFixed(2).replace('.', ',')} $`;
+}
+
 /**
  * Zum Beispiel `≈ 1,1 Cent`. Unter einem Zehntel Cent steht `unter 0,1 Cent`. Mit `partial` fehlten Zahlen, die Kosten sind
  * also höher: `mindestens ≈ 1,2 Cent`, und unter einem Zehntel Cent `Kosten unvollständig`.

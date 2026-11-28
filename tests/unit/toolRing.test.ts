@@ -25,7 +25,7 @@ function rect(left: number, top: number, width: number, height: number): DOMRect
   return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) } as DOMRect;
 }
 
-function mount(o: { canRedo?: boolean; canWrite?: boolean } = {}) {
+function mount(o: { canRedo?: boolean; canWrite?: boolean; canAsk?: boolean; pruefenAn?: boolean; pruefenPause?: string | null } = {}) {
   host = document.createElement('div');
   document.body.append(host);
   const actions = toolActions({
@@ -36,6 +36,9 @@ function mount(o: { canRedo?: boolean; canWrite?: boolean } = {}) {
     canBack: true,
     canForward: true,
     stepLabels: ['Voriger Tag', 'Nächster Tag'],
+    canAsk: o.canAsk,
+    pruefenAn: o.pruefenAn,
+    pruefenPause: o.pruefenPause,
   });
   render(
     h(ToolRing, {
@@ -125,6 +128,31 @@ test('without writing the ring has five buttons, Heute straight below the centre
   expect(knopf('Heute').style.top).toBe(`${ANCHOR.y + RING.outer - HALF}px`);
   expect(centre(knopf('Voriger Tag')).x).toBeLessThan(ANCHOR.x);
   expect(centre(knopf('Nächster Tag')).x).toBeGreaterThan(ANCHOR.x);
+});
+
+test('with Frag Claude and Prüfen the ring has 13 outer buttons, Heute still straight below, and a paused Prüfen shows a dot and says why', () => {
+  mount({ canAsk: true, pruefenAn: true, pruefenPause: 'Der KI-Schlüssel passt nicht.' });
+  expect(buttons()).toHaveLength(7 + 13);
+  expect(buttons().slice(-4).map((b) => b.getAttribute('aria-label'))).toEqual(['Ganze Seite', 'Frag Claude', 'Prüfen', 'Vollbild aus']);
+  expect(knopf('Heute').style.left).toBe(`${ANCHOR.x - HALF}px`);
+  expect(knopf('Heute').style.top).toBe(`${ANCHOR.y + RING.outer - HALF}px`);
+  const check = knopf('Prüfen');
+  expect(check.getAttribute('aria-pressed')).toBe('true');
+  expect(check.classList.contains('pausiert')).toBe(true);
+  expect(check.title).toBe('Prüfen pausiert: Der KI-Schlüssel passt nicht.');
+  expect(check.querySelector('svg')).not.toBeNull();
+  expect(knopf('Frag Claude').classList.contains('pausiert')).toBe(false);
+  expect(knopf('Frag Claude').title).toBe('Frag Claude');
+  tap('Prüfen', 'pen', 1000);
+  expect(done).toEqual([{ kind: 'pruefen' }]);
+  expect(closes).toBe(1);
+
+  render(null, host);
+  host.remove();
+  mount({ canAsk: true, pruefenAn: false });
+  expect(knopf('Prüfen').getAttribute('aria-pressed')).toBe('false');
+  expect(knopf('Prüfen').classList.contains('pausiert')).toBe(false);
+  expect(knopf('Prüfen').title).toBe('Prüfen');
 });
 
 test('a pen on a button acts when it lifts, the ring closes, and the gate hears the pen', () => {

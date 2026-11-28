@@ -8,7 +8,8 @@ import { COLORS, ERASER_MODES, ERASER_SIZES, WIDTHS, mm, type Tool } from './too
 export type ToolAction =
   | { kind: 'tool'; tool: Tool } | { kind: 'pen'; pen: PenKind } | { kind: 'color'; color: InkColor } | { kind: 'width'; width: WidthName }
   | { kind: 'eraserSize'; size: EraserSize } | { kind: 'eraserMode'; mode: EraserMode }
-  | { kind: 'undo' } | { kind: 'redo' } | { kind: 'back' } | { kind: 'today' } | { kind: 'forward' } | { kind: 'fit' } | { kind: 'ask' } | { kind: 'exit' };
+  | { kind: 'undo' } | { kind: 'redo' } | { kind: 'back' } | { kind: 'today' } | { kind: 'forward' } | { kind: 'fit' } | { kind: 'ask' } | { kind: 'pruefen' }
+  | { kind: 'exit' };
 
 export type ActionGroup = 'werkzeug' | 'farbe' | 'breite' | 'radiergroesse' | 'radierart' | 'verlauf' | 'blaettern' | 'ansicht';
 
@@ -22,7 +23,14 @@ export type ActionButton = {
   disabled?: boolean;
   /** Nach dem Tippen bleibt der Ring offen (Rückgängig und Wiederholen lassen sich mehrmals hintereinander tippen). */
   keepsOpen?: boolean;
+  /** Nur „Prüfen“, solange es pausiert: der Text für `title` (siehe `pruefenTitel`). Der Knopf zeigt dann einen kleinen Punkt (Klasse `pausiert`). */
+  pausiert?: string;
 };
+
+/** Was beim Zeigen auf den Knopf „Prüfen“ steht: sein Name, und solange das Prüfen pausiert, warum. */
+export function pruefenTitel(pause: string | null | undefined): string {
+  return pause ? `Prüfen pausiert: ${pause}` : 'Prüfen';
+}
 
 type Options = {
   ink: InkPrefs;
@@ -36,6 +44,10 @@ type Options = {
   stepLabels: [string, string];
   /** „Frag Claude“ gibt es (iPad mit Schlüssel, siehe `App`). Wie die Werkzeuge nur, wo geschrieben werden kann. */
   canAsk?: boolean;
+  /** „Prüfen“ ist an (`pruefenAn`). Den Knopf gibt es nur mit „Frag Claude“ und mit dieser Angabe (die App gibt sie, wo es „Frag Claude“ gibt). */
+  pruefenAn?: boolean;
+  /** Warum das Prüfen pausiert (der Text aus dem Zustand des Mitlesers), sonst nichts. */
+  pruefenPause?: string | null;
 };
 
 export function toolActions(o: Options): { inner: ActionButton[]; outer: ActionButton[] } {
@@ -76,7 +88,14 @@ export function toolActions(o: Options): { inner: ActionButton[]; outer: ActionB
     { key: 'forward', action: { kind: 'forward' }, group: 'blaettern', label: o.stepLabels[1], disabled: !o.canForward },
     { key: 'fit', action: { kind: 'fit' }, group: 'ansicht', label: 'Ganze Seite' },
   );
-  if (o.canWrite && o.canAsk) outer.push({ key: 'ask', action: { kind: 'ask' }, group: 'ansicht', label: 'Frag Claude' });
+  if (o.canWrite && o.canAsk) {
+    outer.push({ key: 'ask', action: { kind: 'ask' }, group: 'ansicht', label: 'Frag Claude' });
+    if (o.pruefenAn !== undefined) {
+      const pruefen: ActionButton = { key: 'pruefen', action: { kind: 'pruefen' }, group: 'ansicht', label: 'Prüfen', pressed: o.pruefenAn };
+      if (o.pruefenPause) pruefen.pausiert = pruefenTitel(o.pruefenPause);
+      outer.push(pruefen);
+    }
+  }
   outer.push({ key: 'exit', action: { kind: 'exit' }, group: 'ansicht', label: 'Vollbild aus' });
   return { inner, outer };
 }

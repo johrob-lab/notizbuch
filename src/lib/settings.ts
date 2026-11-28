@@ -59,6 +59,11 @@ export function kiModelOf(s: { kiModel?: unknown } | null | undefined): KiModel 
   return s?.kiModel === 'haiku' ? 'haiku' : 'sonnet';
 }
 
+/** Ob „Prüfen“ an ist (das Mitlesen): aus nur bei genau `false`, ohne Angabe und bei jedem anderen Wert an. Nach dem Update ist es an. */
+export function pruefenAn(s: { pruefen?: unknown } | null | undefined): boolean {
+  return s?.pruefen !== false;
+}
+
 /** Einstellungen dieses Geräts. Sie liegen nur in der IndexedDB des Geräts, der Token nirgends sonst. */
 export type Settings = {
   token: string;
@@ -82,6 +87,8 @@ export type Settings = {
   kiKey?: string;
   /** Das Modell für „Frag Claude“. Ohne Angabe `sonnet`, siehe `kiModelOf`. */
   kiModel?: KiModel;
+  /** „Prüfen“: Claude liest neu geschriebene Zeilen mit und markiert unsichere Wörter und Schreibfehler. Ohne Angabe an, siehe `pruefenAn`. */
+  pruefen?: boolean;
 };
 
 /** Unter diesem Schlüssel liegen die Einstellungen im Bereich `settings` der IndexedDB. */

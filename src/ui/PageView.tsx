@@ -27,6 +27,7 @@ import { useActivation } from './pointerBits';
 import { QuickSwitch } from './QuickSwitch';
 import { retryCues } from './retryCues';
 import { routeHash, type Route } from './router';
+import { pruefenTitel } from './toolActions';
 import { Icon, Toolbar } from './Toolbar';
 import { checkForUpdate, reloadApp } from '../lib/appUpdate';
 import { ToolTab } from './ToolTab';
@@ -547,6 +548,10 @@ export function PageView(p: Props) {
   }, [ask, phase, askLabel, noteDay, palm]);
   // Der Knopf in der Werkzeugleiste wirkt wie die Knöpfe von Rad und Lasche: Die Hand, die beim Schreiben aufliegt, löst ihn nicht aus.
   const askPress = useActivation(palm, () => ask?.open());
+  // „Prüfen“ steht, wo „Frag Claude“ steht: in der Werkzeugleiste rechts daneben, in Rad und Lasche gleich danach. Ein Tipp schaltet
+  // um (siehe `PruefenHooks`).
+  const pruefen = canWrite && ask ? p.pruefen : undefined;
+  const pruefenPress = useActivation(palm, () => pruefen?.umschalten());
 
   const wheel = p.vollbild === 'kreis';
   const ink = inkTools({
@@ -561,6 +566,7 @@ export function PageView(p: Props) {
     onQuickSwitchMove: p.onQuickSwitchMove,
     filter: palm,
     onAsk: canWrite ? ask?.open : undefined,
+    pruefen,
   });
   const { actions, quick } = ink;
 
@@ -614,6 +620,18 @@ export function PageView(p: Props) {
           {canWrite && ask && (
             <button type="button" class="tb frag-claude" aria-label="Frag Claude" title="Frag Claude" {...askPress({ key: 'frag-claude' })}>
               <Icon name="funken" />
+            </button>
+          )}
+          {pruefen && (
+            <button
+              type="button"
+              class={pruefen.pause ? 'tb pruefen pausiert' : 'tb pruefen'}
+              aria-label="Prüfen"
+              title={pruefenTitel(pruefen.pause)}
+              aria-pressed={pruefen.an}
+              {...pruefenPress({ key: 'pruefen' })}
+            >
+              <Icon name="pruefen" />
             </button>
           )}
         </div>

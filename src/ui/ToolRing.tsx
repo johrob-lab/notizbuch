@@ -57,6 +57,8 @@ export function ActionFace({ action }: { action: ToolAction }) {
       return <span class="wort">Heute</span>;
     case 'ask':
       return <Icon name="funken" />;
+    case 'pruefen':
+      return <Icon name="pruefen" />;
     case 'exit':
       return (
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -179,9 +181,9 @@ export function ToolRing({ anchor, area, actions, filter, onAction, onClose }: P
     <button
       key={b.key}
       type="button"
-      class="ring-knopf"
+      class={b.pausiert ? 'ring-knopf pausiert' : 'ring-knopf'}
       aria-label={b.label}
-      title={b.label}
+      title={b.pausiert ?? b.label}
       aria-pressed={b.pressed}
       disabled={b.disabled}
       style={{ left: `${at.x - RING.item / 2}px`, top: `${at.y - RING.item / 2}px`, width: `${RING.item}px`, height: `${RING.item}px` }}

@@ -4,11 +4,11 @@ import { checkKey, FAILURE_TEXT } from '../ki/claude';
 import { Mitleser } from '../lesen/mitleser';
 import { openLeseSpeicher, type LeseSpeicher } from '../lesen/speicher';
 import { AccessChangedError, accessProblem, PendingChangesError, saveAccess, waitingText } from '../lib/access';
-import { todayVienna, type Day } from '../lib/dates';
+import { MONTHS, monthKey, todayVienna, type Day } from '../lib/dates';
 import { aktuellerSperrenKey, neuerSperrenKey } from '../lib/sperren';
 import { expiryWarning, knownExpiry } from '../lib/expiry';
 import { pageName } from '../lib/filenames';
-import { kiModelOf, loadSettings, updateSettings, vollbildOf, type Settings, type Vollbild } from '../lib/settings';
+import { kiModelOf, loadSettings, pruefenAn, updateSettings, vollbildOf, type Settings, type Vollbild } from '../lib/settings';
 import { initInkPrefs } from './inkPrefs';
 import { SyncEngine } from '../sync/engine';
 import { GitHubClient, type ListDir, type ReadFile } from '../sync/github';
@@ -61,6 +61,15 @@ type Live = {
 
 /** Die Einstellungen als Seite. Solange der Zugang umgestellt wird, zeigt die App nur sie, welche Adresse auch dasteht. */
 const SETTINGS_ROUTE: Route = { view: 'einstellungen', key: '' };
+
+/** Der Speicher des Mitlesens aus `halter`: beim ersten Zugriff geöffnet und dann behalten. Scheitert das Öffnen, öffnet der nächste Zugriff neu. */
+function leseSpeicherVon(halter: { current: Promise<LeseSpeicher> | null }): Promise<LeseSpeicher> {
+  const offen = (halter.current ??= openLeseSpeicher());
+  offen.catch(() => {
+    if (halter.current === offen) halter.current = null;
+  });
+  return offen;
+}
 
 function useHash(): string {
   const [hash, setHash] = useState(window.location.hash);
@@ -492,44 +501,77 @@ export function App() {
   );
 
   // Mitlesen gibt es, wo es „Frag Claude“ gibt. Der Mitleser gehört zu Schlüssel, Modell und Engine: Wechselt eines davon oder fällt
-  // „Frag Claude“ weg, hält er an, und es entsteht wenn nötig ein neuer. Die Seiten bekommen ihn erst, wenn er gestartet ist. Seinen
-  // Speicher öffnet die App beim ersten Mitleser und behält ihn. „Prüfen“ ist an, solange es keinen Knopf dafür gibt.
+  // „Frag Claude“ weg, hält er an, und es entsteht wenn nötig ein neuer, mit „Prüfen“ so, wie es in den Einstellungen steht. Die Seiten
+  // bekommen ihn erst, wenn er gestartet ist, den Knopf „Prüfen“ aber gleich mit „Frag Claude“: So rückt in der Leiste nichts, wenn er
+  // fertig ist. Seinen Speicher öffnet die App beim ersten Zugriff und behält ihn.
   const leseSpeicher = useRef<Promise<LeseSpeicher> | null>(null);
-  const [pruefen, setPruefen] = useState<PruefenHooks | null>(null);
+  /** Der Mitleser, sobald er gebaut ist, auch während er startet: Der Knopf schaltet ihn gleich um. */
+  const leserJetzt = useRef<Mitleser | null>(null);
+  const [mitleser, setMitleser] = useState<Mitleser | null>(null);
   const kiEngine = boot.phase === 'bereit' ? boot.engine : null;
   const kiModel = boot.phase === 'bereit' ? kiModelOf(boot.settings) : null;
   useEffect(() => {
     if (!askKey || !kiEngine || !kiModel) return;
     let weg = false;
-    let mitleser: Mitleser | null = null;
+    let leser: Mitleser | null = null;
     // Ohne Netz wartet eine Zeile. Safari bricht Abrufe auch ab, wenn die App in den Hintergrund geht: Kommt sie zurück, geht es weiter.
-    const online = () => mitleser?.online();
+    const online = () => leser?.online();
     const sichtbar = () => {
-      if (document.visibilityState === 'visible') mitleser?.online();
+      if (document.visibilityState === 'visible') leser?.online();
     };
     window.addEventListener('online', online);
     document.addEventListener('visibilitychange', sichtbar);
     void (async () => {
-      const speicher = (leseSpeicher.current ??= openLeseSpeicher());
       try {
-        const offen = await speicher;
+        const offen = await leseSpeicherVon(leseSpeicher);
         if (weg) return;
-        mitleser = new Mitleser({ engine: kiEngine, speicher: offen, key: askKey, model: kiModel, an: true });
-        await mitleser.start();
-        if (!weg) setPruefen({ mitleser, an: true });
+        const jetzt = bootNow.current;
+        leser = new Mitleser({ engine: kiEngine, speicher: offen, key: askKey, model: kiModel, an: jetzt.phase === 'bereit' && pruefenAn(jetzt.settings) });
+        leserJetzt.current = leser;
+        await leser.start();
+        if (!weg) setMitleser(leser);
       } catch {
         // Ohne Speicher wird nicht mitgelesen. Der nächste Mitleser öffnet ihn neu.
-        if (leseSpeicher.current === speicher) leseSpeicher.current = null;
       }
     })();
     return () => {
       weg = true;
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', sichtbar);
-      mitleser?.stop();
-      setPruefen(null);
+      leser?.stop();
+      if (leserJetzt.current === leser) leserJetzt.current = null;
+      setMitleser(null);
     };
   }, [askKey, kiEngine, kiModel]);
+
+  /**
+   * Der Knopf „Prüfen“: schaltet um, sofort beim Mitleser (aus vergisst gleich, was wartet) und auf den Seiten, dann in den
+   * Einstellungen des Geräts, vom Stand im Speicher aus. Scheitert das Speichern, gilt die Wahl bis zum nächsten Start.
+   */
+  const schaltePruefen = () => {
+    const now = bootNow.current;
+    if (now.phase !== 'bereit' || !now.window.active) return;
+    const an = !pruefenAn(now.settings);
+    leserJetzt.current?.setzeAn(an);
+    setBoot((current) => (current.phase === 'bereit' ? { ...current, settings: { ...current.settings, pruefen: an } } : current));
+    void updateSettings(now.store, (saved) => ({ ...saved, pruefen: an })).catch(() => undefined);
+  };
+
+  // Was die Seiten zum Mitlesen bekommen. An oder aus steht in den Einstellungen (`pruefenAn`), ob es pausiert, sagt der Zustand des
+  // Mitlesers: Die App liest ihn beim Zeichnen, pausiert das Prüfen oder geht es weiter, zeichnet sie neu, und der Knopf zeigt es.
+  const pruefenEin = boot.phase === 'bereit' && pruefenAn(boot.settings);
+  const pruefenPause = mitleser?.zustand.value.pause?.text ?? null;
+  // `schaltePruefen` liest nur, was gerade gilt: Ein älteres davon tut dasselbe.
+  const pruefen = useMemo<PruefenHooks>(() => ({ mitleser, an: pruefenEin, pause: pruefenPause, umschalten: schaltePruefen }), [mitleser, pruefenEin, pruefenPause]);
+  // Der Mitleser folgt der Einstellung, auf welchem Weg sie sich auch ändert (meist ist er schon so: Der Knopf schaltet ihn selbst).
+  useEffect(() => mitleser?.setzeAn(pruefenEin), [mitleser, pruefenEin]);
+
+  // Für die Einstellungen: Zeilen und Kosten von „Prüfen“ im laufenden Monat nach der Uhr in Wien, aus dem Speicher des Mitlesens.
+  const pruefenZaehler = useCallback(async () => {
+    const heute = todayVienna();
+    const { zeilen, cents } = await (await leseSpeicherVon(leseSpeicher)).zaehler(monthKey(heute));
+    return { monat: MONTHS[Number(heute.slice(5, 7)) - 1], zeilen, cents };
+  }, []);
 
   // Was gleich unter der Leiste steht und bleibt: Das zweite Fenster eines Geräts liest nur, oder der Zugang wird umgestellt.
   const banner = boot.phase !== 'bereit' ? null : !boot.window.active ? OTHER_WINDOW : switching ? SWITCHING : null;
@@ -568,6 +610,7 @@ export function App() {
                 onAccess={changeAccess}
                 onKiKey={saveKiKey}
                 onKiRemove={removeKiKey}
+                pruefenZaehler={pruefenZaehler}
               />
             ) : route.view === 'besprechungen' ? (
               <BesprechungenPage key={`${here} ${listRound}`} engine={boot.engine} listDir={boot.listDir} />
@@ -590,7 +633,7 @@ export function App() {
                 nav={nav}
                 onVollbildAus={() => setVollbild({ an: false })}
                 ask={canAsk ? askHooks : undefined}
-                pruefen={canAsk && pruefen ? pruefen : undefined}
+                pruefen={canAsk ? pruefen : undefined}
               />
             )}
             {route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}

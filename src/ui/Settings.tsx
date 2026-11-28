@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { looksLikeKey } from '../ki/claude';
+import { dollarLabel } from '../ki/cost';
 import { formatDay, formatStand } from '../lib/dates';
 import { kiModelOf, vollbildOf, type KiModel, type Settings } from '../lib/settings';
 import { AccessForm, type AccessValues } from './AccessForm';
@@ -10,9 +11,12 @@ import { inkPrefs, setInkPrefs } from './inkPrefs';
 // Die Einstellungen dieses Geräts: Glättung des Stifts, Vorhersage, Gerät und der Zugang zu GitHub. Eine Wahl gilt sofort
 // (der nächste Strich schreibt damit) und wird gespeichert. Der Token steht hier nie: nur, dass er gespeichert ist und bis
 // wann er gilt. „Zugang ändern“ öffnet dasselbe Formular wie die Einrichtung, immer leer. Auf dem iPad kommt der Abschnitt „KI“
-// dazu: Der Schlüssel für Claude steht ebenso nie da, nur ob er gespeichert ist.
+// dazu: Der Schlüssel für Claude steht ebenso nie da, nur ob er gespeichert ist, und wie viele Zeilen „Prüfen“ diesen Monat las.
 
 type Choices = Pick<Settings, 'smoothing' | 'prediction' | 'device' | 'messung' | 'vollbild' | 'kiModel'>;
+
+/** Wie viele Zeilen „Prüfen“ im laufenden Monat gelesen hat und was sie kosteten (US-Cent). `monat` ist der Name, zum Beispiel `November`. */
+type PruefenZaehler = { monat: string; zeilen: number; cents: number };
 
 type Props = {
   settings: Settings;
@@ -28,6 +32,8 @@ type Props = {
   onKiKey(key: string): Promise<string | null>;
   /** Vergisst den KI-Schlüssel. */
   onKiRemove(): Promise<void>;
+  /** Liest Zeilen und Kosten von „Prüfen“ im laufenden Monat. Ohne Angabe steht keine Zeile dazu da. */
+  pruefenZaehler?: () => Promise<PruefenZaehler>;
 };
 
 type Option<T extends string> = { value: T; label: string };
@@ -94,20 +100,29 @@ function Choice<T extends string>({
   );
 }
 
+/** Die Zeile zu „Prüfen“, zum Beispiel `Prüfen im November: 312 Zeilen, etwa 0,94 $`. */
+function pruefenText({ monat, zeilen, cents }: PruefenZaehler): string {
+  if (zeilen === 0) return `Prüfen im ${monat}: noch keine Zeilen`;
+  return `Prüfen im ${monat}: ${zeilen} ${zeilen === 1 ? 'Zeile' : 'Zeilen'}, ${dollarLabel(cents)}`;
+}
+
 /**
  * Der Abschnitt „KI“: Stand des Schlüssels, das Feld dafür, das Modell. Der Schlüssel wird erst auf die Form geprüft, dann bei
  * Claude (kostenlos) und erst danach gespeichert. Er bleibt nur im Feld, solange er nicht gespeichert ist, und steht nie in der Anzeige.
+ * Mit gespeichertem Schlüssel steht am Ende, wie viele Zeilen „Prüfen“ diesen Monat las und was sie etwa kosteten.
  */
 function KiSection({
   settings,
   onKiKey,
   onKiRemove,
   onPick,
+  pruefenZaehler,
 }: {
   settings: Settings;
   onKiKey(key: string): Promise<string | null>;
   onKiRemove(): Promise<void>;
   onPick(patch: Partial<Choices>): void;
+  pruefenZaehler?: () => Promise<PruefenZaehler>;
 }) {
   const [key, setKey] = useState('');
   const [message, setMessage] = useState('');
@@ -120,6 +135,23 @@ function KiSection({
       mounted.current = false;
     };
   }, []);
+
+  // Der Zähler wird gelesen, sobald ein Schlüssel gespeichert ist. Lässt er sich nicht lesen, fehlt nur die Zeile.
+  const withKey = Boolean(settings.kiKey);
+  const [zaehler, setZaehler] = useState<PruefenZaehler | null>(null);
+  useEffect(() => {
+    if (!withKey || !pruefenZaehler) return;
+    let current = true;
+    pruefenZaehler().then(
+      (z) => {
+        if (current) setZaehler(z);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [withKey, pruefenZaehler]);
 
   const submit = async (event: Event) => {
     event.preventDefault();
@@ -193,11 +225,12 @@ function KiSection({
       </form>
       <Choice title="Modell" name="modell" value={kiModelOf(settings)} options={KI_MODELS} onPick={(kiModel) => onPick({ kiModel })} />
       <p class="wahl-hinweis">Der Schlüssel bleibt auf diesem iPad, bezahlt wird aus dem API-Guthaben, das Limit steht in der Claude Console.</p>
+      {withKey && zaehler && <p class="wahl-hinweis ki-pruefen">{pruefenText(zaehler)}</p>}
     </section>
   );
 }
 
-export function SettingsPage({ settings, warning, passive, onChange, onAccess, onKiKey, onKiRemove }: Props) {
+export function SettingsPage({ settings, warning, passive, onChange, onAccess, onKiKey, onKiRemove, pruefenZaehler }: Props) {
   const [changing, setChanging] = useState(false);
   const [problem, setProblem] = useState('');
 
@@ -275,7 +308,7 @@ export function SettingsPage({ settings, warning, passive, onChange, onAccess, o
           )}
         </section>
 
-        {settings.device === 'iPad' && <KiSection settings={settings} onKiKey={onKiKey} onKiRemove={onKiRemove} onPick={pick} />}
+        {settings.device === 'iPad' && <KiSection settings={settings} onKiKey={onKiKey} onKiRemove={onKiRemove} onPick={pick} pruefenZaehler={pruefenZaehler} />}
       </fieldset>
       {/* Woran man am Gerät sieht, ob die neue Version schon läuft. */}
       <p class="version">Version vom {formatStand(__STAND__)}</p>

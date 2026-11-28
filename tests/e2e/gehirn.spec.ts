@@ -69,10 +69,10 @@ const field = (page: Page) => page.locator('#frag-feld');
 const treeRequests = (repo: RepoMock) => repo.requests.filter((request) => request.includes('/git/trees/'));
 const blobRequests = (repo: RepoMock) => repo.requests.filter((request) => request.includes('/git/blobs/'));
 
-/** Die App am 26.11. mit Schlüssel, Claude gespielt, das Repo aus den Dateien oben. */
+/** Die App am 26.11. mit Schlüssel und „Prüfen“ aus (es liest nichts mit), Claude gespielt, das Repo aus den Dateien oben. */
 async function start(page: Page): Promise<{ claude: ClaudeMock; repo: RepoMock }> {
   const claude = await mockClaude(page);
-  const repo = await openSeeded(page, DAY, { settings: { kiKey: KI_KEY }, files: { ...ERLAUBT, ...GESPERRT, ...BILD }, omit: OMIT });
+  const repo = await openSeeded(page, DAY, { settings: { kiKey: KI_KEY, pruefen: false }, files: { ...ERLAUBT, ...GESPERRT, ...BILD }, omit: OMIT });
   return { claude, repo };
 }
 

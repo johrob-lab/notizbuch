@@ -179,17 +179,18 @@ body {
   background: var(--linie);
 }
 
-/* „Frag Claude“ steht rechts außen in der Zeile der Werkzeuge. */
+/* „Frag Claude“ und gleich rechts daneben „Prüfen“ stehen rechts außen in der Zeile der Werkzeuge. */
 .leiste > .frag-claude {
   margin-left: auto;
 }
 
 /*
- * Mit „Frag Claude“ braucht die Zeile der Werkzeuge 56 Punkte mehr, mit dem Radierer (Wörter statt Zeichen) bis etwa 810 Punkte
- * Breite. Bis 819 Punkte (iPad mini und das 10,2-Zoll-iPad im Hochformat) rücken darum Rand und Abstände zusammen, damit alles in
- * einer Zeile bleibt. Die Knöpfe bleiben 44 x 44.
+ * Mit „Frag Claude“ und „Prüfen“ braucht die Zeile der Werkzeuge 112 Punkte mehr, mit dem Radierer (Wörter statt Zeichen) bis etwa
+ * 866 Punkte Breite (am 28.11. gemessen). Bis 899 Punkte (iPad mini, die iPads mit 10,2 bis 11 Zoll im Hochformat) rücken darum
+ * Rand und Abstände zusammen, bis 799 Punkte (iPad mini) mit „Prüfen“ dazu die Trennlinien und die Wortknöpfe des Radierers, damit
+ * alles in einer Zeile bleibt. Die Knöpfe bleiben 44 x 44.
  */
-@media (max-width: 819px) {
+@media (max-width: 899px) {
   .leiste:has(> .frag-claude) {
     column-gap: 8px;
     padding-right: max(8px, env(safe-area-inset-right));
@@ -207,6 +208,48 @@ body {
   .leiste:has(> .frag-claude) .sep {
     margin: 0 2px;
   }
+}
+
+@media (max-width: 799px) {
+  .leiste:has(> .pruefen) {
+    column-gap: 4px;
+  }
+
+  .leiste:has(> .pruefen) .werkzeuge {
+    gap: 0;
+  }
+
+  .leiste:has(> .pruefen) .sep {
+    margin: 0;
+  }
+
+  .leiste:has(> .pruefen) .tb.text {
+    padding: 0 6px;
+  }
+}
+
+/*
+ * „Prüfen“ pausiert (Schlüssel falsch, Guthaben aufgebraucht, Stunde voll): ein kleiner Punkt oben rechts am Symbol, in der
+ * Werkzeugleiste, im Rad und in der Lasche. Warum, sagt `title`. Der helle Rand hält ihn auf jedem Grund sichtbar.
+ */
+.tb.pausiert,
+.lasche-knopf.pausiert {
+  position: relative;
+}
+
+.tb.pausiert::after,
+.ring-knopf.pausiert::after,
+.lasche-knopf.pausiert::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b45309;
+  box-shadow: 0 0 0 2px var(--leiste);
+  pointer-events: none;
 }
 
 .tb {

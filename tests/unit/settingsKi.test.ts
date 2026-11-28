@@ -20,7 +20,10 @@ type Fakes = {
   onChange: Mock<(patch: Partial<Settings>) => Promise<void>>;
 };
 
-function mount(settings: Settings = BASE, fakes: Partial<Fakes> = {}): { host: HTMLElement } & Fakes {
+/** Was der Zähler von „Prüfen“ für den laufenden Monat liefert. */
+type Zaehler = { monat: string; zeilen: number; cents: number };
+
+function mount(settings: Settings = BASE, fakes: Partial<Fakes> = {}, pruefenZaehler?: () => Promise<Zaehler>): { host: HTMLElement } & Fakes {
   const all: Fakes = {
     onKiKey: fakes.onKiKey ?? vi.fn(async (_key: string) => null),
     onKiRemove: fakes.onKiRemove ?? vi.fn(async () => undefined),
@@ -29,7 +32,7 @@ function mount(settings: Settings = BASE, fakes: Partial<Fakes> = {}): { host: H
   const host = document.createElement('div');
   document.body.append(host);
   hosts.push(host);
-  render(h(SettingsPage, { settings, warning: null, passive: false, onAccess: async () => null, ...all }), host);
+  render(h(SettingsPage, { settings, warning: null, passive: false, onAccess: async () => null, pruefenZaehler, ...all }), host);
   return { host, ...all };
 }
 
@@ -142,4 +145,40 @@ test('no KI section on the Firmen-PC', () => {
   expect(headings).not.toContain('KI');
   expect(host.querySelector('section.ki')).toBeNull();
   expect([...mount().host.querySelectorAll('h2')].map((e) => e.textContent)).toContain('KI');
+});
+
+// ---------- Die Zeile zu „Prüfen“ ----------
+
+const WITH_KEY: Settings = { ...BASE, kiKey: 'sk-ant-test-0000' };
+const pruefenLine = (host: HTMLElement) => host.querySelector('section.ki .ki-pruefen')?.textContent ?? null;
+const counter = (zeilen: number, cents: number) => vi.fn(async (): Promise<Zaehler> => ({ monat: 'November', zeilen, cents }));
+
+test('the section names the lines Prüfen read this month and about what they cost', async () => {
+  const many = mount(WITH_KEY, {}, counter(312, 94));
+  await vi.waitFor(() => expect(pruefenLine(many.host)).toBe('Prüfen im November: 312 Zeilen, etwa 0,94 $'));
+  const cheap = mount(WITH_KEY, {}, counter(312, 0.4));
+  await vi.waitFor(() => expect(pruefenLine(cheap.host)).toBe('Prüfen im November: 312 Zeilen, unter 1 Cent'));
+  const one = mount(WITH_KEY, {}, counter(1, 0.65));
+  await vi.waitFor(() => expect(pruefenLine(one.host)).toBe('Prüfen im November: 1 Zeile, unter 1 Cent'));
+  const none = mount(WITH_KEY, {}, counter(0, 0));
+  await vi.waitFor(() => expect(pruefenLine(none.host)).toBe('Prüfen im November: noch keine Zeilen'));
+});
+
+test('without a key there is no line about Prüfen, and the counter is not asked', async () => {
+  const ask = counter(312, 94);
+  const { host } = mount(BASE, {}, ask);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(pruefenLine(host)).toBeNull();
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test('a counter that can not be read leaves the line out', async () => {
+  const broken = vi.fn(async (): Promise<Zaehler> => {
+    throw new Error('Speicher geht nicht');
+  });
+  const { host } = mount(WITH_KEY, {}, broken);
+  await vi.waitFor(() => expect(broken).toHaveBeenCalledTimes(1));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(pruefenLine(host)).toBeNull();
+  expect(section(host).textContent).toContain('Schlüssel: gespeichert');
 });
