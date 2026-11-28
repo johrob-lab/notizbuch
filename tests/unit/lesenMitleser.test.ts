@@ -7,7 +7,7 @@ import { FAILURE_TEXT, type Usage } from '../../src/ki/claude';
 import { costCents } from '../../src/ki/cost';
 import type { LeseAntwort, leseZeile } from '../../src/lesen/anfrage';
 import type { Marke } from '../../src/lesen/marken';
-import { LESEN, Mitleser, type SeitenQuelle } from '../../src/lesen/mitleser';
+import { LESEN, Mitleser, stiftRuht, type SeitenQuelle } from '../../src/lesen/mitleser';
 import { openLeseSpeicher, type GeleseneZeile, type LeseSpeicher } from '../../src/lesen/speicher';
 import { WOERTERBUCH_PFAD } from '../../src/lesen/woerterbuch';
 import type { LeseFeld } from '../../src/lesen/zeilen';
@@ -95,11 +95,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Ein gestarteter Mitleser. `antwort` gibt die Antwort auf die `nr`-te Anfrage, ohne Angabe liest es jede Zeile. */
+/**
+ * Ein gestarteter Mitleser. `antwort` gibt die Antwort auf die `nr`-te Anfrage, ohne Angabe liest es jede Zeile. `bilder` sind die
+ * Zeilen, deren Bild entstand (ihre Striche).
+ */
 async function mitleser(
   o: { an?: boolean; engine?: ReturnType<typeof falscheEngine>; antwort?: (a: Aufruf, nr: number) => LeseAntwort | Promise<LeseAntwort> } = {},
 ) {
   const aufrufe: Aufruf[] = [];
+  const bilder: string[] = [];
   const engine = o.engine ?? falscheEngine();
   const antwort = o.antwort ?? ((a: Aufruf) => ok(a.n));
   const m = new Mitleser({
@@ -112,21 +116,32 @@ async function mitleser(
       aufrufe.push(a);
       return antwort(a, aufrufe.length);
     },
-    bild: async (zeile) => zeile.striche.join(' '),
+    bild: async (zeile) => {
+      bilder.push(zeile.striche.join(' '));
+      return zeile.striche.join(' ');
+    },
   });
   laufend.push(m);
   await m.start();
-  return { m, aufrufe, engine };
+  return { m, aufrufe, bilder, engine };
 }
 
-/** Eine offene Tagesseite, angemeldet beim Mitleser. `schreibe` legt einen Strich auf die Seite und meldet ihn wie `onStrokeDone`. */
-function seite(m: Mitleser, felder: LeseFeld[] = [FELD]) {
+/**
+ * Eine offene Tagesseite, angemeldet beim Mitleser. `schreibe` legt einen Strich auf die Seite und meldet ihn wie `onStrokeDone`.
+ * `ruht` sagt, ob der Stift auf ihr ruht (ohne Angabe immer). `gelesen` zählt, wie oft der Mitleser ihre Striche holte.
+ */
+function seite(m: Mitleser, felder: LeseFeld[] = [FELD], ruht?: () => boolean) {
   const striche: Stroke[] = [];
+  let gelesen = 0;
   const quelle: SeitenQuelle = {
-    page: () => ({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [...striche] }),
+    page: () => {
+      gelesen++;
+      return { kind: 'tag', key: '2026-11-28', meta: {}, strokes: [...striche] };
+    },
     felder,
     kontext: () => ({ seite: 'tag', datum: '2026-11-28' }),
   };
+  if (ruht) quelle.ruht = ruht;
   const abmelden = m.anmelden(PFAD, quelle);
   return {
     striche,
@@ -134,6 +149,27 @@ function seite(m: Mitleser, felder: LeseFeld[] = [FELD]) {
     schreibe(s: Stroke) {
       striche.push(s);
       m.strich(PFAD, s);
+    },
+    get gelesen() {
+      return gelesen;
+    },
+  };
+}
+
+/** Der Stift einer Seite für `ruht`: ob ein Strich im Gang ist und wann der letzte endete. */
+function stift() {
+  const st = { imGang: false, zuletzt: null as number | null };
+  return {
+    st,
+    ruht: () => stiftRuht(st.imGang, st.zuletzt, Date.now()),
+    /** Der Stift setzt auf. */
+    auf() {
+      st.imGang = true;
+    },
+    /** Der Stift hebt ab, sein Strich ist fertig. */
+    ab() {
+      st.imGang = false;
+      st.zuletzt = Date.now();
     },
   };
 }
@@ -144,7 +180,7 @@ const wartendIst = async (ids: string[]) => {
 };
 
 test('schickt eine Zeile 4 s nach dem letzten Strich', async () => {
-  expect(LESEN).toEqual({ andereZeileMs: 1000, ruheMs: 4000, nochmalMs: 60000, jeStunde: 200 });
+  expect(LESEN).toEqual({ andereZeileMs: 1000, ruheMs: 4000, nochmalMs: 60000, jeStunde: 200, stiftRuhtMs: 500, stiftWarteMs: 250 });
   const { m, aufrufe } = await mitleser();
   const s = seite(m);
   s.schreibe(strich('a', 0, 10));
@@ -465,6 +501,103 @@ test('eine Anfrage zur selben Zeit', async () => {
   freigeben();
   await bis(() => aufrufe.length === 2);
   expect(aufrufe.map(linie)).toEqual(['a', 'b']);
+});
+
+test('der Stift ruht ohne Strich im Gang, wenn der letzte mindestens 500 ms her ist', () => {
+  expect(stiftRuht(false, null, 0)).toBe(true);
+  expect(stiftRuht(true, null, 0)).toBe(false);
+  expect(stiftRuht(false, 1000, 1499)).toBe(false);
+  expect(stiftRuht(false, 1000, 1500)).toBe(true);
+  expect(stiftRuht(true, 1000, 9000)).toBe(false);
+});
+
+test('Zeilen entstehen erst, wenn der Stift auf der Seite ruht', async () => {
+  const { m, aufrufe, bilder } = await mitleser();
+  const p = stift();
+  const s = seite(m, [FELD], p.ruht);
+  s.schreibe(strich('a', 0));
+  p.ab();
+  // Der Stift setzt in der nächsten Zeile auf und schreibt lange: Die Zeile mit a wird fällig, aber aus ihren Strichen wird nichts.
+  await vi.advanceTimersByTimeAsync(2000);
+  p.auf();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await ruhig();
+  expect(s.gelesen).toBe(0);
+  expect(bilder).toEqual([]);
+  expect(aufrufe).toHaveLength(0);
+  // Er hebt ab: Erst wenn er 500 ms ruht (und höchstens 250 ms danach), entstehen Zeile, Bild und Anfrage.
+  s.schreibe(strich('b', 1));
+  p.ab();
+  await vi.advanceTimersByTimeAsync(LESEN.stiftRuhtMs - 1);
+  await ruhig();
+  expect(s.gelesen).toBe(0);
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(LESEN.stiftWarteMs);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+  expect(bilder).toEqual(['a']);
+  // Die Zeile mit b geht wie sonst 4 s nach ihrem Strich.
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 2);
+  expect(linie(aufrufe[1])).toBe('b');
+});
+
+test('das Bild der nächsten Zeile entsteht erst, wenn der Stift ruht', async () => {
+  let freigeben!: () => void;
+  const ersteHaengt = new Promise<void>((resolve) => (freigeben = resolve));
+  const { m, aufrufe, bilder } = await mitleser({
+    antwort: async (a, nr) => {
+      if (nr === 1) await ersteHaengt;
+      return ok(a.n);
+    },
+  });
+  const p = stift();
+  const s = seite(m, [FELD], p.ruht);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 2));
+  p.ab();
+  // a geht 1 s nach b, b 4 s nach sich selbst: Beide Zeilen sind gebaut, während die erste Antwort aussteht.
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(bilder).toEqual(['a']);
+  // Der Stift setzt auf, dann kommt die erste Antwort: Das Bild von b wartet, bis der Stift wieder ruht.
+  p.auf();
+  freigeben();
+  await bis(() => m.zeilen(PFAD).value.length >= 1);
+  await vi.advanceTimersByTimeAsync(5000);
+  await ruhig();
+  expect(bilder).toEqual(['a']);
+  expect(aufrufe).toHaveLength(1);
+  p.ab();
+  await vi.advanceTimersByTimeAsync(LESEN.stiftRuhtMs + LESEN.stiftWarteMs);
+  await bis(() => aufrufe.length === 2);
+  expect(bilder).toEqual(['a', 'b']);
+  expect(linie(aufrufe[1])).toBe('b');
+});
+
+test('ruht der Stift auf einer angemeldeten Seite nicht, warten auch die Zeilen einer anderen', async () => {
+  const { m, aufrufe } = await mitleser();
+  const p = stift();
+  // Auf einer anderen Seite schreibt der Stift gerade.
+  const andere = '07 Anhänge/Notizbuch/2026/2026-11-29 Tag.svg';
+  m.anmelden(andere, {
+    page: () => ({ kind: 'tag', key: '2026-11-29', meta: {}, strokes: [] }),
+    felder: [FELD],
+    kontext: () => ({ seite: 'tag', datum: '2026-11-29' }),
+    ruht: p.ruht,
+  });
+  p.auf();
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.abmelden(); // ihre Zeile ist sofort fällig
+  await vi.advanceTimersByTimeAsync(5000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  p.ab();
+  await vi.advanceTimersByTimeAsync(LESEN.stiftRuhtMs + LESEN.stiftWarteMs);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
 });
 
 test('Antwort in falscher Form gibt keine Marken und kommt nicht wieder', async () => {

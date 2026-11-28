@@ -573,6 +573,11 @@ export class InkSurface {
     return this.touches.size > 0;
   }
 
+  /** Ein Strich im Gang: Der Stift schreibt oder radiert gerade, er liegt auf und hat noch nicht abgehoben. Das Mitlesen wartet so lange. */
+  get strichImGang(): boolean {
+    return this.drawing !== null || this.erasing !== null;
+  }
+
   /**
    * Übernimmt einen Finger, der auf etwas aufgesetzt hat, das über der Fläche liegt (eine Karte): Von jetzt an bewegt er die Seite
    * wie ein Finger auf der Fläche, zwei Finger zoomen sie (auch wenn nur einer auf der Karte liegt), und ein Zwei-Finger-Tipp

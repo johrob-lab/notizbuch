@@ -20,8 +20,8 @@ import { zeilenVon, zeitplanSchluessel, type LeseFeld, type Zeile } from './zeil
 // Der Mitleser entscheidet, wann eine Zeile an Claude geht, schickt eine Anfrage nach der anderen, behält Wartendes über einen
 // Neustart, legt die Lesungen je Seite ab und zählt die Kosten. Er hat keine Oberfläche: Eine offene Seite meldet sich an und gibt ihm
 // jeden neuen Strich, und sie zeigt, was er gelesen hat. Ein Strich stellt nur Zeitgeber. Zeilen, Bilder und Anfragen entstehen erst,
-// wenn sie fällig sind, nie während geschrieben wird. Was er weiß, hält er im Speicher des Programms und schreibt es nebenher in den
-// `LeseSpeicher`, einen Zugriff nach dem anderen. Auf das Schreiben wartet nur `ignorieren`.
+// wenn sie fällig sind und der Stift ruht (`SeitenQuelle.ruht`), nie während geschrieben wird. Was er weiß, hält er im Speicher des
+// Programms und schreibt es nebenher in den `LeseSpeicher`, einen Zugriff nach dem anderen. Auf das Schreiben wartet nur `ignorieren`.
 
 /** Feste Werte des Mitlesens. */
 export const LESEN = {
@@ -33,14 +33,30 @@ export const LESEN = {
   nochmalMs: 60000,
   /** Höchstens so viele Anfragen in einer Stunde, die Sicherung gegen Kosten. */
   jeStunde: 200,
+  /** Der Stift ruht, wenn kein Strich im Gang ist und der letzte mindestens so lange her ist. Erst dann entstehen Zeilen und Bilder. */
+  stiftRuhtMs: 500,
+  /** Ruht der Stift nicht, sieht der Mitleser nach so langer Zeit wieder nach. */
+  stiftWarteMs: 250,
 };
 
 const STUNDE_MS = 3_600_000;
 
 /** Ob „Prüfen“ an ist und ob es pausiert (falscher Schlüssel, Guthaben aufgebraucht, Stunde voll), mit dem Text für den Knopf. */
 export type PruefenZustand = { an: boolean; pause: { grund: KiFailure | 'stunde'; text: string } | null };
-/** Was eine offene Seite dem Mitleser gibt: ihre Striche, wie sie gerade sind, ihre Felder und die Angaben zur Seite. */
-export type SeitenQuelle = { page: () => Page; felder: LeseFeld[]; kontext: () => SeitenKontext };
+/**
+ * Was eine offene Seite dem Mitleser gibt: ihre Striche, wie sie gerade sind, ihre Felder und die Angaben zur Seite. `ruht` sagt, ob
+ * der Stift auf ihr ruht (siehe `stiftRuht`): Solange er auf einer angemeldeten Seite nicht ruht, entstehen keine Zeilen und keine
+ * Bilder, auch nicht für andere Seiten. Ohne `ruht` ruht er immer.
+ */
+export type SeitenQuelle = { page: () => Page; felder: LeseFeld[]; kontext: () => SeitenKontext; ruht?: () => boolean };
+
+/**
+ * Ob der Stift auf einer Seite ruht: Kein Strich ist im Gang (`imGang`), und der letzte endete vor mindestens `stiftRuhtMs`
+ * (`zuletzt`, `null`, wenn es noch keinen gab). `jetzt` und `zuletzt` in Millisekunden derselben Uhr.
+ */
+export function stiftRuht(imGang: boolean, zuletzt: number | null, jetzt: number): boolean {
+  return !imGang && (zuletzt === null || jetzt - zuletzt >= LESEN.stiftRuhtMs);
+}
 
 /** Eine Seite, aus der Zeilen werden: ihre Striche, Felder und Angaben. */
 type Stand = { strokes: readonly Stroke[]; felder: readonly LeseFeld[]; kontext: SeitenKontext };
@@ -330,6 +346,16 @@ export class Mitleser {
     return this.#zeitraeume.some((z) => z.von <= t && t <= z.bis);
   }
 
+  /**
+   * Wartet, bis der Stift auf allen angemeldeten Seiten ruht (`SeitenQuelle.ruht`), und sieht dazu alle `stiftWarteMs` nach. So
+   * entstehen Zeilen und Bilder nie, während geschrieben wird. `false`, wenn der Mitleser inzwischen gestoppt ist.
+   */
+  async #stiftRuhig(): Promise<boolean> {
+    const ruht = () => [...this.#quellen.values()].every((q) => q.ruht?.() ?? true);
+    while (!this.#gestoppt && !ruht()) await new Promise<void>((resolve) => setTimeout(resolve, LESEN.stiftWarteMs));
+    return !this.#gestoppt;
+  }
+
   #stelle(path: string, schluessel: string, plan: Plan, faellig: number): void {
     clearTimeout(plan.timer);
     plan.faellig = faellig;
@@ -418,9 +444,10 @@ export class Mitleser {
   // ---------- Fällig: aus Strichen werden Zeilen ----------
 
   /**
-   * Macht aus fälligen Strichen Zeilen in der Warteschlange, eine Seite nach der anderen, in der Reihenfolge, in der sie fällig wurden.
-   * Lässt sich der Eintrag einer Seite nicht laden, bleibt alles fällig und vorgemerkt und kommt beim nächsten Fälligen dran, spätestens
-   * nach `nochmalMs`: Ohne Eintrag ließe sich weder prüfen, ob eine Zeile schon gelesen ist, noch etwas speichern.
+   * Macht aus fälligen Strichen Zeilen in der Warteschlange, eine Seite nach der anderen, in der Reihenfolge, in der sie fällig wurden,
+   * und erst, wenn der Stift ruht. Lässt sich der Eintrag einer Seite nicht laden, bleibt alles fällig und vorgemerkt und kommt beim
+   * nächsten Fälligen dran, spätestens nach `nochmalMs`: Ohne Eintrag ließe sich weder prüfen, ob eine Zeile schon gelesen ist, noch
+   * etwas speichern.
    */
   async #wandle(): Promise<void> {
     if (this.#wandelt) return;
@@ -435,6 +462,9 @@ export class Mitleser {
           if (this.#faellig.includes(f)) this.#wandleSpaeter();
           return;
         }
+        // Die Striche der Seite werden erst jetzt geholt: So gehört auch ein Strich dazu, der während des Wartens fertig wurde.
+        if (!(await this.#stiftRuhig())) return;
+        if (!this.#faellig.includes(f)) continue; // inzwischen ausgeschaltet
         let auftraege: Auftrag[] = [];
         try {
           auftraege = await this.#auftraegeVon(f, eintrag);
@@ -521,12 +551,15 @@ export class Mitleser {
     return !this.#gestoppt && z.an && z.pause === null && this.#warten === null;
   }
 
-  /** Schickt die Zeilen der Warteschlange nacheinander, höchstens eine Anfrage zur selben Zeit. */
+  /** Schickt die Zeilen der Warteschlange nacheinander, höchstens eine Anfrage zur selben Zeit. Ein Bild entsteht erst, wenn der Stift ruht. */
   async #weiter(): Promise<void> {
     if (this.#laeuft) return;
     this.#laeuft = true;
     try {
       for (let a = this.#schlange[0]; a && this.#darfSenden(); a = this.#schlange[0]) {
+        if (!(await this.#stiftRuhig())) return;
+        // Während des Wartens kann die Zeile ersetzt oder „Prüfen“ ausgeschaltet worden sein.
+        if (this.#schlange[0] !== a || !this.#darfSenden()) continue;
         if (this.#stundeVoll()) return;
         let body: Record<string, unknown> | null = null;
         try {

@@ -274,6 +274,29 @@ test('Seite verlassen schickt sofort', async ({ page }) => {
   expect(kontext).toContain('mit 2 Kästchen');
 });
 
+test('solange der Stift schreibt, wird keine Zeile gelesen', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  claude.queue.push(lesung('Termin', [{ nr: 1, text: 'Termin', sicher: true }]));
+  await pen(page).stroke(TERMIN);
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(1);
+
+  // Der Stift setzt in der neunten Zeile auf und hebt nicht ab: Die Zeile mit „Termin“ wäre nach 4 Sekunden dran, sie wartet.
+  await pen(page).stroke(wort(100, 160, ZEILE_9), { lift: false });
+  await page.clock.runFor(6_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(0);
+
+  // Er hebt ab. Erst wenn er eine halbe Sekunde ruht, geht die Zeile.
+  await pen(page).up(160, ZEILE_9 + 24);
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(2);
+  await page.clock.runFor(300);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(0);
+  await page.clock.runFor(500);
+  await expect.poll(() => lesungen(claude).length).toBe(1);
+  expect(kontextOf(lesungen(claude)[0].body)).toContain('mit 1 Kästchen');
+});
+
 test('der Stift schreibt durch die Marke, ein Tipp daneben öffnet den Tag', async ({ page }) => {
   const { claude } = await oeffne(page, WEEK);
   claude.queue.push(lesung('Probe', [{ nr: 1, text: 'Probe', sicher: false }]));

@@ -5,7 +5,7 @@ import type { InkSurface } from '../ink/surface';
 import { PAGE_H, PAGE_W, type Bestaetigung, type Page, type PageKind, type Stroke } from '../ink/types';
 import { pageLabel } from '../ki/pageInfo';
 import { sichtbar, veraltet, wortSchluessel, type Marke } from '../lesen/marken';
-import type { Mitleser } from '../lesen/mitleser';
+import { stiftRuht, type Mitleser } from '../lesen/mitleser';
 import type { GeleseneZeile, SeitenKontext } from '../lesen/speicher';
 import { leseFelder } from '../lesen/zeilen';
 import { istTabelle } from '../lib/meetings';
@@ -209,7 +209,10 @@ export type LeseGriffe = {
   gezeigt(page: Page): void;
   /** Auf der Fläche hat sich etwas geändert (`onChange`). */
   geaendert(page: Page): void;
-  /** Ein neuer Strich des Stifts (`onStrokeDone`). Nur bei „Prüfen“ an geht er an den Mitleser, und nur er: Mehr läuft hier nicht. */
+  /**
+   * Ein neuer Strich des Stifts (`onStrokeDone`). Die Seite merkt sich, wann er fertig wurde (so weiß der Mitleser, ob der Stift ruht),
+   * und nur bei „Prüfen“ an geht er an den Mitleser: Mehr läuft hier nicht.
+   */
   strich(s: Stroke): void;
   /** Ein Finger oder die Maus hat bei `at` getippt. `true`, wenn eine Marke getroffen ist: Ihre Karte geht auf. Sonst schließt sie. */
   tippe(at: Punkt): boolean;
@@ -225,6 +228,8 @@ type Stand = {
   kontext: SeitenKontext;
   view: View | null;
   ebene: HTMLElement | null;
+  /** Wann der letzte Strich des Stifts fertig wurde (`Date.now()`), `null` vor dem ersten: Daraus weiß der Mitleser, ob der Stift ruht. */
+  zuletzt: number | null;
 };
 
 type Seite = {
@@ -268,7 +273,7 @@ export function useMitlesen(o: Seite) {
 
   // Was die Griffe der Fläche brauchen, immer der neueste Stand. `leser` bekommt die Striche, nur bei „Prüfen“ an. Der Kontext bleibt
   // der letzte, der galt: Die Abmeldung fragt ihn noch, auch wenn die Seite gerade zur Tabelle wird.
-  const stand = useRef<Stand>({ path: o.path, leser: undefined, marken, kontext: kontext ?? { seite: 'tag', datum: '' }, view: null, ebene: null });
+  const stand = useRef<Stand>({ path: o.path, leser: undefined, marken, kontext: kontext ?? { seite: 'tag', datum: '' }, view: null, ebene: null, zuletzt: null });
   stand.current.path = o.path;
   stand.current.leser = zeigt ? mitleser : undefined;
   stand.current.marken = marken;
@@ -282,7 +287,10 @@ export function useMitlesen(o: Seite) {
         setGezeigt((n) => n + 1);
       },
       geaendert: (page) => setSeite(page),
-      strich: (s) => stand.current.leser?.strich(stand.current.path, s),
+      strich: (s) => {
+        stand.current.zuletzt = Date.now();
+        stand.current.leser?.strich(stand.current.path, s);
+      },
       tippe: (at) => {
         const { marken: jetzt, view } = stand.current;
         const m = markeBei(jetzt, at, MARKEN.tippHoehe / (view?.s ?? 1));
@@ -303,9 +311,16 @@ export function useMitlesen(o: Seite) {
     if (el && stand.current.view) placeLayer(el, stand.current.view);
   }, []);
 
+  // Der Stift ruht, wenn auf der Fläche kein Strich im Gang ist und der letzte lange genug her ist: Erst dann baut der Mitleser
+  // Zeilen und Bilder.
   useEffect(() => {
     if (!mitleser || !flaeche) return;
-    return mitleser.anmelden(o.path, { page: () => flaeche.getPage(), felder: leseFelder(o.layout), kontext: () => stand.current.kontext });
+    return mitleser.anmelden(o.path, {
+      page: () => flaeche.getPage(),
+      felder: leseFelder(o.layout),
+      kontext: () => stand.current.kontext,
+      ruht: () => stiftRuht(flaeche.strichImGang, stand.current.zuletzt, Date.now()),
+    });
   }, [mitleser, flaeche, o.path, o.layout]);
 
   useEffect(() => {
