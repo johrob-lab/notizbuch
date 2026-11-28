@@ -8,7 +8,7 @@ import { costCents } from '../../src/ki/cost';
 import type { LeseAntwort, leseZeile } from '../../src/lesen/anfrage';
 import type { Marke } from '../../src/lesen/marken';
 import { LESEN, Mitleser, type SeitenQuelle } from '../../src/lesen/mitleser';
-import { openLeseSpeicher, type LeseSpeicher } from '../../src/lesen/speicher';
+import { openLeseSpeicher, type GeleseneZeile, type LeseSpeicher } from '../../src/lesen/speicher';
 import { WOERTERBUCH_PFAD } from '../../src/lesen/woerterbuch';
 import type { LeseFeld } from '../../src/lesen/zeilen';
 
@@ -709,6 +709,65 @@ test('„Ins Wörterbuch“ nimmt das Wort sofort auf, vor jeder Anfrage kommt d
   await bis(() => aufrufe.length === 1);
   expect((aufrufe[0].body as any).system[1].text).toBe('Wörterbuch (immer richtig geschrieben):\n- Musterweg\n- Talblick\n- Bergau');
   expect(m.woerterbuch.value).toEqual(['Musterweg', 'Talblick', 'Bergau']);
+});
+
+/** Eine Zeile, die schon im Speicher liegt, als wäre sie früher gelesen worden. Ihr Strich `alt` liegt in Zeile 2 des Feldes. */
+const ALT: GeleseneZeile = { schluessel: 'alt', feld: 'notizen', box: [9.5, 193.5, 21, 21], text: 'Alte Zeile', striche: ['alt'], woerter: ['alt'], marken: [] };
+
+test('lässt sich der Eintrag einer Seite nicht laden, überschreibt nichts und schickt nichts doppelt', async () => {
+  await speicher.setzeSeite(PFAD, { zeilen: [ALT], ignoriert: ['x'] });
+  vi.spyOn(speicher, 'seite').mockRejectedValueOnce(new Error('kaputt'));
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.schreibe(strich('alt', 2)); // gemeldet, obwohl die Zeile schon gelesen ist: Sie darf nicht noch einmal gehen
+  s.schreibe(strich('neu', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 2);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['neu']);
+  const gespeichert = await speicher.seite(PFAD);
+  expect(gespeichert.zeilen.map((z) => z.schluessel)).toEqual(['alt', 'neu']);
+  expect(gespeichert.ignoriert).toEqual(['x']);
+});
+
+test('ohne weiteren Anlass lädt der Mitleser den Eintrag nach 60 s noch einmal', async () => {
+  vi.spyOn(speicher, 'seite').mockRejectedValueOnce(new Error('kaputt'));
+  const { m, aufrufe } = await mitleser();
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await ruhig();
+  // Ohne geladenen Eintrag wird nichts verglichen und nichts geschickt, die Striche bleiben fällig und vorgemerkt.
+  expect(aufrufe).toHaveLength(0);
+  expect(await wartendIst(['a'])).toBe(true);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+});
+
+test('zeilen(), ignoriert() und ignorieren laden nach einem Fehler beim nächsten Zugriff noch einmal', async () => {
+  await speicher.setzeSeite(PFAD, { zeilen: [ALT], ignoriert: ['x'] });
+  const laden = vi.spyOn(speicher, 'seite').mockRejectedValueOnce(new Error('kaputt'));
+  const { m } = await mitleser();
+  const zeilen = m.zeilen(PFAD);
+  await ruhig();
+  expect(zeilen.value).toEqual([]);
+  // Der nächste Zugriff lädt noch einmal und füllt dasselbe Signal.
+  expect(m.zeilen(PFAD)).toBe(zeilen);
+  await bis(() => zeilen.value.length === 1);
+  expect(m.ignoriert(PFAD).value).toEqual(new Set(['x']));
+  // „Ignorieren“ auf einer Seite, deren Eintrag sich nicht laden lässt, wirft und ändert nichts.
+  const andere = '07 Anhänge/Notizbuch/2026/2026-11-29 Tag.svg';
+  await speicher.setzeSeite(andere, { zeilen: [ALT], ignoriert: ['x'] });
+  const marke: Marke = { striche: ['y'], box: [0, 0, 10, 10], text: 'Musterweg', art: 'unsicher' };
+  laden.mockRejectedValueOnce(new Error('kaputt'));
+  await expect(m.ignorieren(andere, marke)).rejects.toThrow('kaputt');
+  expect(await speicher.seite(andere)).toEqual({ zeilen: [ALT], ignoriert: ['x'] });
+  await m.ignorieren(andere, marke);
+  expect(await speicher.seite(andere)).toEqual({ zeilen: [ALT], ignoriert: ['x', 'y'] });
 });
 
 test('lässt sich der Speicher beim Start nicht lesen, bleiben die alten Zeiträume, wie sie sind', async () => {

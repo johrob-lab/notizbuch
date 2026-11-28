@@ -29,7 +29,7 @@ export const LESEN = {
   andereZeileMs: 1000,
   /** So lange Ruhe nach dem letzten Strich einer Zeile, dann geht sie. */
   ruheMs: 4000,
-  /** Nach einer Störung oder Überlastung bei Claude so lange bis zum nächsten Versuch. */
+  /** So lange bis zum nächsten Versuch: ohne Netz, nach einer Störung oder Überlastung bei Claude und wenn der Speicher nicht lädt. */
   nochmalMs: 60000,
   /** Höchstens so viele Anfragen in einer Stunde, die Sicherung gegen Kosten. */
   jeStunde: 200,
@@ -49,12 +49,21 @@ type Plan = { ids: Set<string>; faellig: number; timer?: ReturnType<typeof setTi
 /** Fällig gewordene Striche einer Seite, die noch zu Zeilen werden. `stand` hat nur, was beim Abmelden fällig wurde. */
 type Faellig = { path: string; ids: Set<string>; stand?: Stand };
 /**
- * Eine Zeile in der Warteschlange mit allem für die Anfrage, `label` ist der Name ihres Feldes. `epoche` zählt das Ausschalten: Was
- * davor kam, gilt danach nicht mehr.
+ * Eine Zeile in der Warteschlange mit allem für die Anfrage, `label` ist der Name ihres Feldes. `eintrag` ist der geladene Eintrag ihrer
+ * Seite: Eine Zeile kommt erst in die Schlange, wenn er sich laden ließ, so beruhen Text darüber und Speichern nie auf einem leeren
+ * Ersatz. `epoche` zählt das Ausschalten: Was davor kam, gilt danach nicht mehr.
  */
-type Auftrag = { path: string; zeile: Zeile; schluessel: string; striche: Stroke[]; label: string; kontext: SeitenKontext; epoche: number };
+type Auftrag = {
+  path: string;
+  zeile: Zeile;
+  schluessel: string;
+  striche: Stroke[];
+  label: string;
+  kontext: SeitenKontext;
+  eintrag: SeitenEintrag;
+  epoche: number;
+};
 
-const LEER = (): SeitenEintrag => ({ zeilen: [], ignoriert: [] });
 const gleich = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
 const teilen = (a: Zeile, b: Zeile) => {
   const ids = new Set(a.striche);
@@ -91,6 +100,8 @@ export class Mitleser {
   readonly #plaene = new Map<string, Map<string, Plan>>();
   #faellig: Faellig[] = [];
   #wandelt = false;
+  /** Ließ sich ein Eintrag nicht laden, versucht es dieser Zeitgeber noch einmal, falls bis dahin nichts anderes fällig wird. */
+  #wandelTimer?: ReturnType<typeof setTimeout>;
   #schlange: Auftrag[] = [];
   #imFlug: { auftrag: Auftrag; abbruch: AbortController } | null = null;
   #laeuft = false;
@@ -103,7 +114,13 @@ export class Mitleser {
   /** Die Anfragen der laufenden Stunde, `nr` ist `Math.floor(jetzt / STUNDE_MS)`. Nur im Programm: Ein Neustart beginnt bei null. */
   #stunde = { nr: -1, zahl: 0 };
 
-  readonly #eintraege = new Map<string, Promise<SeitenEintrag>>();
+  /**
+   * Die geladenen Einträge der Seiten, im Programm geändert und von hier gespeichert. Hier steht nur, was sich laden ließ: Ein leerer
+   * Ersatz überschriebe beim nächsten Speichern alle Lesungen und ignorierten Wörter der Seite.
+   */
+  readonly #eintraege = new Map<string, SeitenEintrag>();
+  /** Ladevorgänge, die gerade laufen: Gleichzeitige Zugriffe teilen sich einen. Ein gescheiterter fällt heraus, der nächste lädt neu. */
+  readonly #laden = new Map<string, Promise<SeitenEintrag>>();
   readonly #zeilenSignale = new Map<string, Signal<GeleseneZeile[]>>();
   readonly #ignoriertSignale = new Map<string, Signal<ReadonlySet<string>>>();
   /** Zählt „Ins Wörterbuch“: Ein Lesen der Datei, das davor begann, kennt das neue Wort vielleicht nicht und ändert die Liste nicht. */
@@ -171,6 +188,7 @@ export class Mitleser {
     this.#epoche++;
     for (const plaene of this.#plaene.values()) for (const p of plaene.values()) clearTimeout(p.timer);
     clearTimeout(this.#warten?.timer);
+    clearTimeout(this.#wandelTimer);
     clearTimeout(this.#stundenTimer);
     this.#imFlug?.abbruch.abort();
   }
@@ -224,33 +242,29 @@ export class Mitleser {
     this.#merkeWartend(path);
   }
 
-  /** Die gelesenen Zeilen der Seite. Beginnt leer und füllt sich aus dem Speicher, derselbe Pfad gibt immer dasselbe Signal. */
+  /**
+   * Die gelesenen Zeilen der Seite. Beginnt leer und füllt sich, sobald der Eintrag aus dem Speicher geladen ist. Ließ er sich nicht
+   * laden, versucht es der nächste Aufruf noch einmal. Derselbe Pfad gibt immer dasselbe Signal.
+   */
   zeilen(path: string): Signal<GeleseneZeile[]> {
     let s = this.#zeilenSignale.get(path);
-    if (!s) {
-      const neu = signal<GeleseneZeile[]>([]);
-      this.#zeilenSignale.set(path, (s = neu));
-      void this.#eintrag(path).then((e) => {
-        if (e.zeilen.length) neu.value = e.zeilen;
-      });
-    }
+    if (!s) this.#zeilenSignale.set(path, (s = signal(this.#eintraege.get(path)?.zeilen ?? [])));
+    this.#ladeFuerAnzeige(path);
     return s;
   }
 
   /** Die Schlüssel der ignorierten Wörter der Seite, wie `zeilen` aus dem Speicher. */
   ignoriert(path: string): Signal<ReadonlySet<string>> {
     let s = this.#ignoriertSignale.get(path);
-    if (!s) {
-      const neu = signal<ReadonlySet<string>>(new Set());
-      this.#ignoriertSignale.set(path, (s = neu));
-      void this.#eintrag(path).then((e) => {
-        if (e.ignoriert.length) neu.value = new Set(e.ignoriert);
-      });
-    }
+    if (!s) this.#ignoriertSignale.set(path, (s = signal<ReadonlySet<string>>(new Set(this.#eintraege.get(path)?.ignoriert))));
+    this.#ladeFuerAnzeige(path);
     return s;
   }
 
-  /** Merkt das Wort der Marke an genau dieser Stelle (seine Striche) als ignoriert, im Speicher der Seite. */
+  /**
+   * Merkt das Wort der Marke an genau dieser Stelle (seine Striche) als ignoriert, im Speicher der Seite. Lässt sich der Eintrag der
+   * Seite nicht laden, wirft es, und nichts ändert sich.
+   */
   async ignorieren(path: string, m: Marke): Promise<void> {
     const e = await this.#eintrag(path);
     const schluessel = wortSchluessel(m);
@@ -289,6 +303,8 @@ export class Mitleser {
     this.#schlange = [];
     clearTimeout(this.#warten?.timer);
     this.#warten = null;
+    clearTimeout(this.#wandelTimer);
+    this.#wandelTimer = undefined;
     for (const path of pfade) this.#merkeWartend(path);
   }
 
@@ -354,6 +370,7 @@ export class Mitleser {
     void this.#schreibe(() => this.#speicher.setzeZeitraeume(liste));
   }
 
+  /** Speichert den Eintrag der Seite ganz. Nur mit einem geladenen Eintrag (`#eintrag`): Er ersetzt im Speicher alles zur Seite. */
   #merkeSeite(path: string, e: SeitenEintrag): Promise<void> {
     const kopie: SeitenEintrag = { zeilen: e.zeilen, ignoriert: e.ignoriert };
     return this.#schreibe(() => this.#speicher.setzeSeite(path, kopie));
@@ -364,28 +381,63 @@ export class Mitleser {
     return this.#schreiben(arbeit).catch(() => undefined);
   }
 
-  /** Was zur Seite gehört, einmal aus dem Speicher geladen und danach hier geändert. */
+  /**
+   * Was zur Seite gehört, einmal aus dem Speicher geladen und danach hier geändert. Scheitert das Laden, wirft es, und nichts wird
+   * gemerkt: Der nächste Zugriff lädt neu.
+   */
   #eintrag(path: string): Promise<SeitenEintrag> {
-    let e = this.#eintraege.get(path);
-    if (!e) {
-      e = this.#speicher.seite(path).catch(LEER);
-      this.#eintraege.set(path, e);
+    const geladen = this.#eintraege.get(path);
+    if (geladen) return Promise.resolve(geladen);
+    let laden = this.#laden.get(path);
+    if (!laden) {
+      laden = this.#speicher.seite(path).then((e) => {
+        this.#eintraege.set(path, e);
+        this.#zeige(path, e);
+        return e;
+      });
+      this.#laden.set(path, laden);
+      const fertig = () => void this.#laden.delete(path);
+      laden.then(fertig, fertig);
     }
-    return e;
+    return laden;
+  }
+
+  /** Lädt den Eintrag für die Signale der Seite, solange er fehlt. Scheitert das Laden, bleiben sie, wie sie sind, bis zum nächsten Aufruf. */
+  #ladeFuerAnzeige(path: string): void {
+    if (!this.#eintraege.has(path)) this.#eintrag(path).catch(() => undefined);
+  }
+
+  /** Füllt die Signale, die es für die Seite schon gibt, mit dem gerade geladenen Eintrag. */
+  #zeige(path: string, e: SeitenEintrag): void {
+    const zeilen = this.#zeilenSignale.get(path);
+    if (zeilen && e.zeilen.length) zeilen.value = e.zeilen;
+    const ignoriert = this.#ignoriertSignale.get(path);
+    if (ignoriert && e.ignoriert.length) ignoriert.value = new Set(e.ignoriert);
   }
 
   // ---------- Fällig: aus Strichen werden Zeilen ----------
 
-  /** Macht aus fälligen Strichen Zeilen in der Warteschlange, eine Seite nach der anderen, in der Reihenfolge, in der sie fällig wurden. */
+  /**
+   * Macht aus fälligen Strichen Zeilen in der Warteschlange, eine Seite nach der anderen, in der Reihenfolge, in der sie fällig wurden.
+   * Lässt sich der Eintrag einer Seite nicht laden, bleibt alles fällig und vorgemerkt und kommt beim nächsten Fälligen dran, spätestens
+   * nach `nochmalMs`: Ohne Eintrag ließe sich weder prüfen, ob eine Zeile schon gelesen ist, noch etwas speichern.
+   */
   async #wandle(): Promise<void> {
     if (this.#wandelt) return;
     this.#wandelt = true;
     try {
       while (this.#faellig.length && !this.#gestoppt) {
         const f = this.#faellig[0];
+        let eintrag: SeitenEintrag;
+        try {
+          eintrag = await this.#eintrag(f.path);
+        } catch {
+          if (this.#faellig.includes(f)) this.#wandleSpaeter();
+          return;
+        }
         let auftraege: Auftrag[] = [];
         try {
-          auftraege = await this.#auftraegeVon(f);
+          auftraege = await this.#auftraegeVon(f, eintrag);
         } catch {
           // Die Seite lässt sich nicht lesen: Es gibt nichts zu prüfen.
         }
@@ -402,14 +454,23 @@ export class Mitleser {
     }
   }
 
+  /** Ein neuer Versuch nach `nochmalMs`, falls bis dahin nichts anderes fällig wird. Es läuft höchstens einer. */
+  #wandleSpaeter(): void {
+    if (this.#gestoppt || this.#wandelTimer !== undefined) return;
+    this.#wandelTimer = setTimeout(() => {
+      this.#wandelTimer = undefined;
+      void this.#wandle();
+    }, LESEN.nochmalMs);
+  }
+
   /**
    * Die Zeilen, die einen der fälligen Striche enthalten. Die Seite kommt von der angemeldeten Quelle, sonst aus der Abmeldung, sonst aus
    * der Engine. Weg fällt eine Zeile, die schon gelesen ist oder schon wartet, und eine mit einem Strich, der nicht freigegeben ist.
+   * `eintrag` ist der geladene Eintrag der Seite.
    */
-  async #auftraegeVon(f: Faellig): Promise<Auftrag[]> {
+  async #auftraegeVon(f: Faellig, eintrag: SeitenEintrag): Promise<Auftrag[]> {
     const stand = this.#offeneSeite(f.path) ?? f.stand ?? (await this.#gespeicherteSeite(f.path));
     if (!stand) return [];
-    const eintrag = await this.#eintrag(f.path);
     const gelesen = new Set(eintrag.zeilen.map((z) => z.schluessel));
     const nachId = new Map(stand.strokes.map((s) => [s.id, s]));
     const auftraege: Auftrag[] = [];
@@ -421,7 +482,7 @@ export class Mitleser {
       // Ein einziger Strich von vorher (bei „Prüfen“ aus, vor dem Update) sperrt die ganze Zeile, auch später.
       if (!striche.every((s) => this.#freigegeben(s.t))) continue;
       const label = stand.felder.find((x) => x.id === zeile.feld)?.label ?? '';
-      auftraege.push({ path: f.path, zeile, schluessel, striche, label, kontext: stand.kontext, epoche: this.#epoche });
+      auftraege.push({ path: f.path, zeile, schluessel, striche, label, kontext: stand.kontext, eintrag, epoche: this.#epoche });
     }
     return auftraege;
   }
@@ -490,7 +551,7 @@ export class Mitleser {
           antwort = { ok: false, grund: 'unavailable', usage: null };
         }
         if (abbruch.signal.aborted) return; // `stop()`: Die Antwort zählt nicht.
-        await this.#nimmAntwort(a, antwort);
+        this.#nimmAntwort(a, antwort);
         this.#imFlug = null;
         this.#merkeWartend(a.path);
       }
@@ -521,9 +582,9 @@ export class Mitleser {
   async #anfrage(a: Auftrag): Promise<Record<string, unknown> | null> {
     const bild = await this.#bild(a.zeile, a.striche);
     if (bild === null) return null;
-    const [woerterbuch, eintrag] = await Promise.all([this.#frischesWoerterbuch(), this.#eintrag(a.path)]);
+    const woerterbuch = await this.#frischesWoerterbuch();
     // Die Zeilen darüber im selben Feld, von oben nach unten. Eine ältere Lesung derselben Zeile gehört nicht dazu.
-    const darueber = eintrag.zeilen
+    const darueber = a.eintrag.zeilen
       .filter((z) => z.feld === a.zeile.feld && z.box[1] < a.zeile.box[1] && z.text.trim() !== '' && !z.striche.some((id) => a.zeile.striche.includes(id)))
       .sort((x, y) => x.box[1] - y.box[1])
       .map((z) => z.text);
@@ -537,14 +598,14 @@ export class Mitleser {
    * oder eine neuere Fassung wartet schon. Ohne Netz und bei einer Störung wartet die Schlange danach `nochmalMs` (ohne Netz bis
    * höchstens `online()`), auch wenn der nächste Versuch wieder scheitert: So entsteht nie eine Schleife von Anfragen.
    */
-  async #nimmAntwort(a: Auftrag, antwort: LeseAntwort): Promise<void> {
+  #nimmAntwort(a: Auftrag, antwort: LeseAntwort): void {
     if (antwort.ok || antwort.grund === 'form') {
       const basis = { schluessel: a.schluessel, feld: a.zeile.feld, box: a.zeile.box, striche: a.zeile.striche };
       const gelesen: GeleseneZeile = antwort.ok
         ? { ...basis, text: antwort.lesung.zeile, woerter: woerterDerLesung(a.zeile, antwort.lesung), marken: markenAus(a.zeile, antwort.lesung) }
         : // Ohne Lesung gelten die Wörter, wie die App sie schneidet: So bleibt eine Bestätigung eines Worts, das sich nicht änderte.
           { ...basis, text: '', woerter: a.zeile.woerter.map((w) => wortSchluessel(w)), marken: [] };
-      await this.#legeAb(a.path, gelesen);
+      this.#legeAb(a, gelesen);
       this.#zaehle(antwort.usage);
       return;
     }
@@ -562,14 +623,17 @@ export class Mitleser {
     }
   }
 
-  /** Legt die neue Lesung ab. Ältere Lesungen der Seite, die einen Strich mit ihr teilen, gehören zu einer früheren Fassung und fallen weg. */
-  async #legeAb(path: string, gelesen: GeleseneZeile): Promise<void> {
-    const e = await this.#eintrag(path);
+  /**
+   * Legt die neue Lesung im geladenen Eintrag der Seite ab und speichert ihn ganz. Ältere Lesungen der Seite, die einen Strich mit ihr
+   * teilen, gehören zu einer früheren Fassung und fallen weg.
+   */
+  #legeAb(a: Auftrag, gelesen: GeleseneZeile): void {
+    const e = a.eintrag;
     const neu = new Set(gelesen.striche);
     e.zeilen = [...e.zeilen.filter((z) => !z.striche.some((id) => neu.has(id))), gelesen];
-    const s = this.#zeilenSignale.get(path);
+    const s = this.#zeilenSignale.get(a.path);
     if (s) s.value = e.zeilen;
-    void this.#merkeSeite(path, e);
+    void this.#merkeSeite(a.path, e);
   }
 
   #zaehle(usage: Usage | null): void {
