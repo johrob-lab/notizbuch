@@ -56,11 +56,13 @@ function loaded(img: HTMLImageElement, src: string): Promise<boolean> {
   });
 }
 
-/** Die Seite als PNG, Base64 ohne `data:`-Präfix. `null` heißt: kein Bild (Fehler oder Zeitgrenze). */
-export async function pageImage(svg: string, timeoutMs = 8000): Promise<string | null> {
+/**
+ * Ein SVG als PNG in der Größe `size`, Base64 ohne `data:`-Präfix. `null` heißt: kein Bild (Fehler oder Zeitgrenze). Die Seite und
+ * die Zeile beim Mitlesen gehen beide diesen Weg.
+ */
+export async function svgImage(svg: string, size: { w: number; h: number }, timeoutMs = 8000): Promise<string | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const size = imageSize(PAGE_W, PAGE_H);
     const img = new Image();
     const done = loaded(img, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sizedSvg(svg, size))}`);
     const timeout = new Promise<false>((resolve) => {
@@ -88,4 +90,9 @@ export async function pageImage(svg: string, timeoutMs = 8000): Promise<string |
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
+}
+
+/** Die Seite als PNG, Base64 ohne `data:`-Präfix. `null` heißt: kein Bild (Fehler oder Zeitgrenze). */
+export function pageImage(svg: string, timeoutMs = 8000): Promise<string | null> {
+  return svgImage(svg, imageSize(PAGE_W, PAGE_H), timeoutMs);
 }

@@ -125,7 +125,7 @@ export function storedForm(s: Stroke): Stroke {
  * Ein <path> je Strich. Orte (x und y in `data-linie`, alle Zahlen in `d`) und die Breiten in `data-linie` mit höchstens zwei
  * Nachkommastellen, Nennbreite (`data-breite`), Zeit (`data-t`) und `stroke-width` mit höchstens einer.
  */
-function strokeMarkup(s: Stroke): string {
+export function strokeMarkup(s: Stroke): string {
   if (isShape(s.tool)) {
     const list: Attr[] = [
       ['data-id', s.id],
