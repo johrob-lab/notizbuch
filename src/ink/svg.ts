@@ -216,7 +216,7 @@ function writeSvg(
   const lines = [`<svg${attrs(root)}>`];
   if (tools.has('bleistift')) lines.push(`  <defs>${PENCIL_FILTER}</defs>`);
   lines.push(`  <g data-hintergrund="1">${background}</g>`);
-  // Direkt unter <svg>: Das Render-Skript im Vault geht nur durch die Feldgruppen und lässt den Block unbeachtet.
+  // Direkt unter <svg>: Dort liest das Render-Skript im Vault den Block (nur mit data-lesungen="1") und gibt die Wörter je Feld aus.
   if (bestaetigt.length) lines.push(`  <metadata data-lesungen="1">${escText(JSON.stringify(bestaetigt))}</metadata>`);
   for (const g of groups) {
     if (!g.paths.length) continue;

@@ -65,6 +65,14 @@ test('pruefeLesung lehnt Ungültiges ab', () => {
   expect(mit((l) => (l.woerter[2].fehler.art = 'Stil'))).toBeNull();
 });
 
+test('pruefeLesung nimmt in zusammen nur Kästchen, die nebeneinander liegen', () => {
+  const mit = (zusammen: number[][]) => pruefeLesung({ ...gueltig(), zusammen }, 3);
+  // 1 und 3 liegen nicht nebeneinander: Die Marke ginge auch über das Wort dazwischen.
+  expect(mit([[1, 3]])).toBeNull();
+  expect(mit([[1, 2, 3]])?.zusammen).toEqual([[1, 2, 3]]);
+  expect(mit([[3, 2]])?.zusammen).toEqual([[3, 2]]);
+});
+
 test('pruefeLesung nimmt einen Fehler bei einem unsicheren Wort an', () => {
   const l: any = gueltig();
   l.woerter[1].fehler = { vorschlag: 'Beispiel', art: 'Grammatik' };

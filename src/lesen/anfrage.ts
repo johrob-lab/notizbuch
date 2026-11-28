@@ -27,7 +27,10 @@ export type Lesung = {
 
 const istObjekt = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Die Eingabe des Werkzeugs als `Lesung`, wenn sie ganz in der festen Form ist (`n` Kästchen), sonst `null`. */
+/**
+ * Die Eingabe des Werkzeugs als `Lesung`, wenn sie ganz in der festen Form ist (`n` Kästchen), sonst `null`. Eine Gruppe in `zusammen`
+ * hat mindestens zwei Nummern, die nebeneinander liegen (in beliebiger Reihenfolge), und keine Nummer steht in zwei Gruppen.
+ */
 export function pruefeLesung(input: unknown, n: number): Lesung | null {
   if (!istObjekt(input)) return null;
   const { zeile, woerter, zusammen } = input;
@@ -60,6 +63,9 @@ export function pruefeLesung(input: unknown, n: number): Lesung | null {
         if (typeof nr !== 'number' || !nummern.has(nr) || vergeben.has(nr)) return null;
         vergeben.add(nr);
       }
+      // Nur Kästchen nebeneinander: Sonst ginge die Marke auch über die Wörter dazwischen.
+      const sortiert = [...g].sort((x, y) => x - y);
+      if (sortiert.some((nr, i) => i > 0 && nr !== sortiert[i - 1] + 1)) return null;
       gruppen.push([...g]);
     }
   }
