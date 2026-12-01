@@ -624,13 +624,26 @@ test('an answer goes under its point, shows grey and can be changed until the ev
   await page.getByLabel('Antwort', { exact: true }).fill('Muster folgt');
   await page.keyboard.press('Enter');
   await settled(page);
-  const expected = NOTE_TEXT.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
-  await expect.poll(() => queuedText(page, NOTE)).toBe(expected);
+  const answered = NOTE_TEXT.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
+  await expect.poll(() => queuedText(page, NOTE)).toBe(answered);
   await expect(briefing(page).locator('li.antwort')).toHaveText(/Antwort \(29\.10\.\): Muster folgt/);
-  await expect(pencil(page, 'Antwort (29.10.): Muster folgt')).toBeVisible();
+
+  // Ändern mit dem Stift: Der Text ändert sich, Einrückung und Marker %%antwort%% bleiben, die Zeile bleibt grau mit Stift.
+  await pencil(page, 'Antwort (29.10.): Muster folgt').click();
+  await expect(editField(page)).toHaveValue('Antwort (29.10.): Muster folgt');
+  await editField(page).fill('Antwort (29.10.): Muster folgt am Freitag');
+  await editField(page).press('Enter');
+  await expect(editField(page)).toHaveCount(0);
+  await settled(page);
+  const changed = answered.replace('Muster folgt %%antwort%%', 'Muster folgt am Freitag %%antwort%%');
+  await expect.poll(() => queuedText(page, NOTE)).toBe(changed);
+  await expect(briefing(page).locator('li.antwort')).toHaveText(/Antwort \(29\.10\.\): Muster folgt am Freitag/);
+  await expect(pencil(page, 'Antwort (29.10.): Muster folgt am Freitag')).toBeVisible();
+
+  // Was auf GitHub ankommt, ist die geänderte Fassung (die Engine kann zwischendurch schon einmal hochgeladen haben).
   await sendToBackground(page);
-  await expect.poll(() => repo.puts.length).toBe(1);
-  expect(repo.puts[0]).toMatchObject({ path: NOTE, text: expected });
+  await expect.poll(() => repo.puts.at(-1)?.text).toBe(changed);
+  expect(repo.puts.every((put) => put.path === NOTE)).toBe(true);
   expect(repo.unhandled).toEqual([]);
 });
 
