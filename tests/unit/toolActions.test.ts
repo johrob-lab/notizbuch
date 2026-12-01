@@ -54,3 +54,29 @@ test('Frag Claude sits right after Ganze Seite', () => {
   expect(hasAsk(base)).toBe(false);
   expect(hasAsk({ ...base, canWrite: false, canAsk: true })).toBe(false);
 });
+
+test('Prüfen sits right after Frag Claude, pressed when it is on, and only with Frag Claude and writing', () => {
+  const on = toolActions({ ...base, canAsk: true, pruefenAn: true }).outer;
+  const ask = on.findIndex((b) => b.key === 'ask');
+  expect(on[ask + 1]).toEqual({ key: 'pruefen', action: { kind: 'pruefen' }, group: 'ansicht', label: 'Prüfen', pressed: true });
+  expect(on[ask + 2].key).toBe('exit');
+  const check = (o: Parameters<typeof toolActions>[0]) => toolActions(o).outer.find((b) => b.key === 'pruefen');
+  expect(check({ ...base, canAsk: true, pruefenAn: false })?.pressed).toBe(false);
+  expect(check({ ...base, canAsk: false, pruefenAn: true })).toBeUndefined();
+  expect(check({ ...base, pruefenAn: true })).toBeUndefined();
+  expect(check({ ...base, canWrite: false, canAsk: true, pruefenAn: true })).toBeUndefined();
+  // Ohne Mitleser (keine Angabe zu „Prüfen“) gibt es den Knopf auch nicht.
+  expect(check({ ...base, canAsk: true })).toBeUndefined();
+});
+
+test('a paused Prüfen says why in its title', () => {
+  const check = (pause: string | null) => toolActions({ ...base, canAsk: true, pruefenAn: true, pruefenPause: pause }).outer.find((b) => b.key === 'pruefen')!;
+  expect(check('Der KI-Schlüssel passt nicht.').pausiert).toBe('Prüfen pausiert: Der KI-Schlüssel passt nicht.');
+  expect(check('Der KI-Schlüssel passt nicht.').label).toBe('Prüfen');
+  expect(check(null).pausiert).toBeUndefined();
+  // Ist „Prüfen“ aus, zeigt der Knopf die Pause nicht.
+  expect(toolActions({ ...base, canAsk: true, pruefenAn: false, pruefenPause: 'Der KI-Schlüssel passt nicht.' }).outer.find((b) => b.key === 'pruefen')!.pausiert).toBeUndefined();
+  const all = toolActions({ ...base, canAsk: true, pruefenAn: true, pruefenPause: 'Pause' });
+  const keys = [...all.inner, ...all.outer].map((b) => b.key);
+  expect(new Set(keys).size).toBe(keys.length);
+});

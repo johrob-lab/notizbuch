@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SIDES, viewFor, type Side } from '../ink/chain';
-import { GestureFilter, type View } from '../ink/gestures';
+import { GestureFilter } from '../ink/gestures';
 import { meterLabel } from '../ink/meter';
 import { effect } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
@@ -18,13 +18,16 @@ import type { SyncEngine } from '../sync/engine';
 import { normalizePath } from '../sync/paths';
 import type { AskHooks } from './ask';
 import { watchCards } from './cardGestures';
+import { placeLayer } from './cardStyle';
 import { offerHandoff, takeHandoff, updateHandoff, type Handoff } from './handoff';
+import { useMitlesen, type PruefenHooks } from './Lesemarken';
 import type { Neighbors, NeighborSpec } from './neighbors';
 import { PageSession, previewStrokes, type Phase } from './pageSession';
 import { useActivation } from './pointerBits';
 import { QuickSwitch } from './QuickSwitch';
 import { retryCues } from './retryCues';
 import { routeHash, type Route } from './router';
+import { pruefenTitel } from './toolActions';
 import { Icon, Toolbar } from './Toolbar';
 import { checkForUpdate, reloadApp } from '../lib/appUpdate';
 import { ToolTab } from './ToolTab';
@@ -58,6 +61,11 @@ export type PageProps = {
    * Werkzeugleiste, Rad und Lasche öffnet das Fenster. Ohne diese Angabe gibt es den Knopf nicht.
    */
   ask?: AskHooks;
+  /**
+   * Mitlesen, nur wo es „Frag Claude“ gibt (siehe `App`): Auf Tag, Woche, Monat und Besprechung ohne Tabelle meldet sich die Seite
+   * beim Mitleser an, sobald sie gelesen ist, gibt ihm jeden neuen Strich und zeigt seine Marken (siehe `useMitlesen`).
+   */
+  pruefen?: PruefenHooks;
 };
 
 /** Was das Formular über einer Seite mit Kopfdaten von der Seite bekommt. */
@@ -165,16 +173,6 @@ type TestAccess = {
 };
 const testAccessHolder = (): { __notizbuch?: TestAccess } => window as unknown as { __notizbuch?: TestAccess };
 
-/**
- * Legt die Ebene mit den Karten auf die Seite: Punkte der Seite werden mit demselben Maßstab und Versatz wie die Schreibfläche
- * auf den Bildschirm gerechnet. Direkt am Element statt über den Zustand, denn das geschieht bei jedem Bild einer Geste.
- */
-function placeCards(layer: HTMLElement | null, view: View): void {
-  if (!layer) return;
-  layer.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
-  layer.dataset.bereit = ''; // erst jetzt sichtbar: vorher läge sie an der falschen Stelle
-}
-
 export function PageView(p: Props) {
   const { engine, layout, path, sigma, prediction, kopf, overlay, marks = '' } = p;
   // Das zweite Fenster eines Geräts (die Engine liest nur) schreibt nichts, auch keine Kopfdaten.
@@ -227,6 +225,11 @@ export function PageView(p: Props) {
   const [saveFailed, setSaveFailed] = useState(false);
   const [meterText, setMeterText] = useState('');
   const [kopfMeta, setKopfMeta] = useState<Record<string, string>>(() => kopf?.complete({ kind: layout.kind, key: layout.key, meta: {}, strokes: [] }).meta ?? {});
+  const meta = kopf ? kopfMeta : NO_META;
+  // Mitlesen: Die Fläche meldet über `griffe` ihre Seite, jeden neuen Strich, jeden Tipp und jede Ansicht. `griffe` bleibt dasselbe
+  // Objekt, darum steht es nicht im Effekt der Fläche.
+  const lesen = useMitlesen({ pruefen: p.pruefen, path, layout, meta, bereit: phase === 'bereit' && !readOnly });
+  const { griffe } = lesen;
 
   // Die Fläche entsteht, bevor der Browser die neue Seite zum ersten Mal zeigt (darum `useLayoutEffect`): Ein Effekt danach käme
   // erst nach diesem Bild, und nach jedem Wechsel stünde ein Bild lang die leere Bühne da. Beim Weiterscrollen, wo die Seite an
@@ -271,14 +274,22 @@ export function PageView(p: Props) {
         setMeterText(meterLabel(view.meter.summary()));
         session.changed(page);
         strokesRef.current?.(page);
+        griffe.geaendert(page);
       },
-      // Ein Finger oder die Maus auf einer Tageszahl öffnet den Tag. Der Stift tippt nie, er schreibt.
-      onTap: ({ x, y }) => {
-        const hit = tapTargetAt(days, x, y) ?? tapTargetAt(calendar, x, y);
+      onStrokeDone: (s) => griffe.strich(s),
+      // Ein Finger oder die Maus auf einer Marke des Mitlesens öffnet ihre Karte, sonst auf einer Tageszahl den Tag. Der Stift tippt
+      // nie, er schreibt.
+      onTap: (at) => {
+        if (griffe.tippe(at)) return;
+        const hit = tapTargetAt(days, at.x, at.y) ?? tapTargetAt(calendar, at.x, at.y);
         if (hit) window.location.hash = routeHash({ view: 'tag', key: hit.day });
       },
-      // Die Karten über der Fläche liegen im Maßstab der Seite und wandern mit ihr. Der Stift schreibt nicht unter sie.
-      onView: (now) => placeCards(cards.current, now),
+      // Die Karten und die Marken über der Fläche liegen im Maßstab der Seite und wandern mit ihr. Der Stift schreibt nicht unter
+      // die Karten, durch die Marken hindurch schon.
+      onView: (now) => {
+        placeLayer(cards.current, now);
+        griffe.ansicht(now);
+      },
       noInk: layout.cards.map((card) => card.rect),
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
       // im Verlauf, die App baut dann die Seite neu auf wie bei jeder anderen Adresse. Damit dabei nichts springt, legt diese
@@ -303,10 +314,12 @@ export function PageView(p: Props) {
       initialView: handoff?.view,
     });
     // Zeigt eine Seite auf der Fläche. Die Fläche meldet das nicht (`onChange` gilt nur für Änderungen auf ihr), darum meldet
-    // diese Seite die Striche selbst (`onStrokes`).
+    // diese Seite die Striche selbst (`onStrokes`), auch dem Mitlesen.
     const showPage = (page: Page, shownBackground: string) => {
       view.setPage(page, layout.fields, shownBackground);
-      strokesRef.current?.(view.getPage());
+      const shownPage = view.getPage();
+      strokesRef.current?.(shownPage);
+      griffe.gezeigt(shownPage);
     };
     const first = emptyPage();
     if (handoff) {
@@ -342,6 +355,7 @@ export function PageView(p: Props) {
       view.setFueller(chosen.fueller);
     });
     surface.current = view;
+    griffe.flaeche(view);
 
     const access: TestAccess = {
       currentPage: () => view.getPage(),
@@ -478,8 +492,9 @@ export function PageView(p: Props) {
   }, [engine, abovePath, belowPath]);
 
   // Die Karten liegen über der Fläche und fangen Berührungen und Rad ab, die auf ihnen beginnen. `watchCards` gibt der Seite, was
-  // die Karte nicht selbst braucht: Finger, die ziehen oder zoomen, und das Rad. Auch das Tor gegen Handballen gilt auf den Karten.
-  const hasCards = overlay !== undefined;
+  // die Karte nicht selbst braucht: Finger, die ziehen oder zoomen, und das Rad. Auch das Tor gegen Handballen gilt auf den Karten,
+  // ebenso auf der Karte zu einer Marke des Mitlesens: Sie liegt im selben Rahmen.
+  const hasCards = overlay !== undefined || lesen.zeigt;
   useEffect(() => {
     const around = frame.current;
     const surfaceHost = host.current;
@@ -505,7 +520,6 @@ export function PageView(p: Props) {
   const ask = p.ask;
   const askExtra = useRef(p.askExtra);
   askExtra.current = p.askExtra;
-  const meta = kopf ? kopfMeta : NO_META;
   const metaNow = useRef(meta);
   metaNow.current = meta;
   const askLabel = pageLabel(layout.kind, layout.key, meta);
@@ -534,6 +548,11 @@ export function PageView(p: Props) {
   }, [ask, phase, askLabel, noteDay, palm]);
   // Der Knopf in der Werkzeugleiste wirkt wie die Knöpfe von Rad und Lasche: Die Hand, die beim Schreiben aufliegt, löst ihn nicht aus.
   const askPress = useActivation(palm, () => ask?.open());
+  // „Prüfen“ steht, wo „Frag Claude“ steht: in der Werkzeugleiste rechts daneben, in Rad und Lasche gleich danach. Ein Tipp schaltet
+  // um (siehe `PruefenHooks`). Eine Pause zeigt der Knopf nur, solange „Prüfen“ an ist.
+  const pruefen = canWrite && ask ? p.pruefen : undefined;
+  const pruefenPause = pruefen?.an ? pruefen.pause : null;
+  const pruefenPress = useActivation(palm, () => pruefen?.umschalten());
 
   const wheel = p.vollbild === 'kreis';
   const ink = inkTools({
@@ -548,6 +567,7 @@ export function PageView(p: Props) {
     onQuickSwitchMove: p.onQuickSwitchMove,
     filter: palm,
     onAsk: canWrite ? ask?.open : undefined,
+    pruefen,
   });
   const { actions, quick } = ink;
 
@@ -603,19 +623,37 @@ export function PageView(p: Props) {
               <Icon name="funken" />
             </button>
           )}
+          {pruefen && (
+            <button
+              type="button"
+              class={pruefenPause ? 'tb pruefen pausiert' : 'tb pruefen'}
+              aria-label="Prüfen"
+              title={pruefenTitel(pruefenPause)}
+              aria-pressed={pruefen.an}
+              {...pruefenPress({ key: 'pruefen' })}
+            >
+              <Icon name="pruefen" />
+            </button>
+          )}
         </div>
       )}
       {kopf && tools && !full && <div class="kopf">{kopf.form(tools)}</div>}
       <div class="buehne" ref={stage}>
         <div class="flaeche" data-testid="surface" ref={host} />
-        {/* Die Karten gehören nicht zur Schreibfläche: Sie liegen daneben und sind echte Bedienelemente (Kästchen, Knöpfe, Felder). */}
-        {overlay && (
+        {/* Die Karten gehören nicht zur Schreibfläche: Sie liegen daneben und sind echte Bedienelemente (Kästchen, Knöpfe, Felder).
+            Unter ihnen liegen die Marken des Mitlesens, über ihnen die Karte zu einer Marke. */}
+        {hasCards && (
           <div class="karten-rahmen" ref={frame}>
-            <div class="karten" ref={cards}>
-              {overlay}
-            </div>
+            {lesen.ebene}
+            {overlay && (
+              <div class="karten" ref={cards}>
+                {overlay}
+              </div>
+            )}
+            {lesen.karte}
           </div>
         )}
+        {lesen.liste}
         {/* Die Tageszahlen sind auf der Seite gezeichnet. Als Links sind sie auch mit der Tastatur und für Sprachausgabe da. */}
         {days.length > 0 && (
           <nav class="tage" aria-label="Tage dieser Seite">

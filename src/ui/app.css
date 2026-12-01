@@ -179,17 +179,18 @@ body {
   background: var(--linie);
 }
 
-/* „Frag Claude“ steht rechts außen in der Zeile der Werkzeuge. */
+/* „Frag Claude“ und gleich rechts daneben „Prüfen“ stehen rechts außen in der Zeile der Werkzeuge. */
 .leiste > .frag-claude {
   margin-left: auto;
 }
 
 /*
- * Mit „Frag Claude“ braucht die Zeile der Werkzeuge 56 Punkte mehr, mit dem Radierer (Wörter statt Zeichen) bis etwa 810 Punkte
- * Breite. Bis 819 Punkte (iPad mini und das 10,2-Zoll-iPad im Hochformat) rücken darum Rand und Abstände zusammen, damit alles in
- * einer Zeile bleibt. Die Knöpfe bleiben 44 x 44.
+ * Mit „Frag Claude“ und „Prüfen“ braucht die Zeile der Werkzeuge 112 Punkte mehr, mit dem Radierer (Wörter statt Zeichen) bis etwa
+ * 866 Punkte Breite (am 28.11. gemessen). Bis 899 Punkte (iPad mini, die iPads mit 10,2 bis 11 Zoll im Hochformat) rücken darum
+ * Rand und Abstände zusammen, bis 799 Punkte (iPad mini) mit „Prüfen“ dazu die Trennlinien und die Wortknöpfe des Radierers, damit
+ * alles in einer Zeile bleibt. Die Knöpfe bleiben 44 x 44.
  */
-@media (max-width: 819px) {
+@media (max-width: 899px) {
   .leiste:has(> .frag-claude) {
     column-gap: 8px;
     padding-right: max(8px, env(safe-area-inset-right));
@@ -207,6 +208,48 @@ body {
   .leiste:has(> .frag-claude) .sep {
     margin: 0 2px;
   }
+}
+
+@media (max-width: 799px) {
+  .leiste:has(> .pruefen) {
+    column-gap: 4px;
+  }
+
+  .leiste:has(> .pruefen) .werkzeuge {
+    gap: 0;
+  }
+
+  .leiste:has(> .pruefen) .sep {
+    margin: 0;
+  }
+
+  .leiste:has(> .pruefen) .tb.text {
+    padding: 0 6px;
+  }
+}
+
+/*
+ * „Prüfen“ pausiert (Schlüssel falsch, Guthaben aufgebraucht, Stunde voll): ein kleiner Punkt oben rechts am Symbol, in der
+ * Werkzeugleiste, im Rad und in der Lasche. Warum, sagt `title`. Der helle Rand hält ihn auf jedem Grund sichtbar.
+ */
+.tb.pausiert,
+.lasche-knopf.pausiert {
+  position: relative;
+}
+
+.tb.pausiert::after,
+.ring-knopf.pausiert::after,
+.lasche-knopf.pausiert::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b45309;
+  box-shadow: 0 0 0 2px var(--leiste);
+  pointer-events: none;
 }
 
 .tb {
@@ -780,6 +823,11 @@ body {
   font-size: 16px;
 }
 
+/* Pausiert das Prüfen, steht der Grund im Abschnitt „KI“, in der Farbe des Punkts am Knopf (am iPad zeigt der Knopf keinen Titel). */
+.ki-pruefen-pause {
+  color: #b45309;
+}
+
 /* Wie die Meldung des Zugangs: leer nimmt sie keinen Platz, bleibt aber im Baum. */
 .ki-meldung {
   margin: 0;
@@ -894,8 +942,9 @@ body {
   color: #fff;
 }
 
-/* Die Tageszahlen als Links: unsichtbar, solange niemand mit der Tastatur hineinspringt. */
-.tage {
+/* Die Tageszahlen als Links und die markierten Wörter des Mitlesens: unsichtbar, solange niemand mit der Tastatur hineinspringt. */
+.tage,
+.markenliste {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -904,7 +953,8 @@ body {
   white-space: nowrap;
 }
 
-.tage:focus-within {
+.tage:focus-within,
+.markenliste:focus-within {
   top: 8px;
   left: 8px;
   z-index: 3;
@@ -928,6 +978,23 @@ body {
 }
 
 .tage a:focus-visible {
+  outline: 2px solid var(--gruen);
+  outline-offset: -2px;
+}
+
+.markenliste button {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+
+.markenliste button:focus-visible {
   outline: 2px solid var(--gruen);
   outline-offset: -2px;
 }
@@ -1442,6 +1509,85 @@ body {
 /* Bis die Fläche Maßstab und Versatz gemeldet hat, läge die Ebene an der falschen Stelle. */
 .karten:not([data-bereit]) {
   visibility: hidden;
+}
+
+/*
+ * Die Marken des Mitlesens (Lesemarken.tsx): eine Ebene in Seiteneinheiten wie die Karten, im Rahmen der Karten unter ihnen. Sie
+ * nimmt keine Berührung an, der Stift schreibt durch sie hindurch. Unsicher gelesen ist gepunktet, ein Fehler gewellt. Die Farben
+ * setzt Lesemarken.tsx (`MARKEN`).
+ */
+.lesemarken {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1192px;
+  height: 1590px;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.lesemarken:not([data-bereit]) {
+  visibility: hidden;
+}
+
+.lesemarken svg {
+  display: block;
+  overflow: visible;
+}
+
+.lesemarken path {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.lesemarken path[data-art='unsicher'] {
+  stroke-width: 2.4;
+  stroke-dasharray: 0 4.5;
+}
+
+.lesemarken path[data-art='fehler'] {
+  stroke-width: 1.6;
+}
+
+/*
+ * Die Karte zu einer Marke, in Punkten auf dem Bildschirm unter dem Wort (den Ort setzt Lesemarken.tsx). Bis sie gemessen ist, ist
+ * sie unsichtbar. Ihre Breite hängt nicht an ihrem Ort, sonst bräche sie nach dem Messen anders um. Ein Finger, der auf ihr zieht,
+ * gehört der Seite (cardGestures.ts): Sie selbst blättert nichts.
+ */
+.wortkarte {
+  position: absolute;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(340px, calc(100% - 16px));
+  padding: 10px 14px 12px;
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+  background: #fff;
+  color: #2e3630;
+  font-size: 17px;
+  line-height: 1.35;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.wortkarte:not([data-ort]) {
+  visibility: hidden;
+}
+
+.wortkarte p {
+  margin: 0 0 2px;
+}
+
+.wortkarte p + p {
+  color: #5f6862;
+}
+
+.wortkarte-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .karte {

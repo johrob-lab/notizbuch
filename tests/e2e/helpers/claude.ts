@@ -2,7 +2,8 @@ import type { Page, Route } from '@playwright/test';
 
 // Die Schnittstelle von Claude, gespielt über page.route: Es geht keine Anfrage ins Netz. `requests` hält jede POST-Anfrage
 // (Köpfe kleingeschrieben, Körper als JSON). Die Antworten kommen der Reihe nach aus `queue`, danach immer `next`. `count` ist die
-// Antwort auf die Probe des Schlüssels.
+// Antwort auf die Probe des Schlüssels. Eine Anfrage mit `stream: true` („Frag Claude“) bekommt einen Strom, jede andere (das
+// Mitlesen) die Antwort als Ganzes mit denselben Blöcken.
 
 export type ClaudeRequest = { url: string; headers: Record<string, string>; body: any };
 
@@ -83,6 +84,22 @@ function toolStream(reply: ClaudeToolReply, nextId: () => number): string {
   return parts.join('');
 }
 
+/**
+ * Die Antwort als Ganzes, wie die Schnittstelle sie ohne `stream` schickt: dieselben Blöcke und Zahlen wie im Strom, ein
+ * Werkzeugschritt also mit Denkblock, wahlweise Text und je Werkzeug einem `tool_use`.
+ */
+function message(reply: ClaudeTextReply | ClaudeToolReply, nextId: () => number): string {
+  const base = { id: 'msg_test', type: 'message', role: 'assistant' };
+  if (!('tools' in reply)) {
+    const usage = { input_tokens: reply.input ?? 5000, output_tokens: reply.output ?? 100 };
+    return JSON.stringify({ ...base, content: [{ type: 'text', text: reply.text }], stop_reason: reply.stop ?? 'end_turn', usage });
+  }
+  const content: unknown[] = [{ type: 'thinking', thinking: reply.thinking ?? 'Ich suche im Vault.', signature: 'sig-test' }];
+  if (reply.text !== undefined) content.push({ type: 'text', text: reply.text });
+  for (const tool of reply.tools) content.push({ type: 'tool_use', id: `toolu_test_${nextId()}`, name: tool.name, input: tool.input });
+  return JSON.stringify({ ...base, content, stop_reason: 'tool_use', usage: { input_tokens: 3000, output_tokens: 50 } });
+}
+
 const errorBody = (type: string, message: string) => JSON.stringify({ type: 'error', error: { type, message } });
 
 /** Spielt die Schnittstelle. Vor `openSeeded` aufrufen, damit die Route steht, bevor die App etwas fragt. */
@@ -101,7 +118,8 @@ export async function mockClaude(page: Page): Promise<ClaudeMock> {
       return;
     }
     const url = request.url();
-    mock.requests.push({ url, headers: request.headers(), body: request.postDataJSON() });
+    const body = request.postDataJSON();
+    mock.requests.push({ url, headers: request.headers(), body });
 
     if (url.endsWith('/count_tokens')) {
       const count = mock.count;
@@ -115,8 +133,9 @@ export async function mockClaude(page: Page): Promise<ClaudeMock> {
     const answer = async (): Promise<void> => {
       if (reply === 'offline') return route.abort('internetdisconnected');
       if ('status' in reply) return route.fulfill({ status: reply.status, headers: CORS, contentType: 'application/json', body: errorBody(reply.type, reply.message) });
-      const body = 'tools' in reply ? toolStream(reply, () => ++toolIds) : stream(reply);
-      return route.fulfill({ status: 200, headers: { ...CORS, 'cache-control': 'no-cache' }, contentType: 'text/event-stream', body });
+      if (body?.stream !== true) return route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: message(reply, () => ++toolIds) });
+      const events = 'tools' in reply ? toolStream(reply, () => ++toolIds) : stream(reply);
+      return route.fulfill({ status: 200, headers: { ...CORS, 'cache-control': 'no-cache' }, contentType: 'text/event-stream', body: events });
     };
     const gate = queued === undefined ? mock.gate : null;
     if (gate === null) return answer();

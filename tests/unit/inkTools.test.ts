@@ -60,6 +60,18 @@ test('Frag Claude is in the ring only with onAsk, and its button runs it', () =>
   expect(onAsk).toHaveBeenCalledTimes(1);
 });
 
+test('Prüfen is in the ring only with Frag Claude and the hooks for it, and its button switches', () => {
+  const umschalten = vi.fn();
+  const pruefen = { an: true, pause: null, umschalten };
+  const check = (t: ReturnType<typeof inkTools>) => t.actions!.outer.find((b) => b.key === 'pruefen');
+  expect(check(inkTools(setup({ full: true, pruefen }).o))).toBeUndefined();
+  expect(check(inkTools(setup({ full: true, onAsk: vi.fn() }).o))).toBeUndefined();
+  const t = inkTools(setup({ full: true, onAsk: vi.fn(), pruefen: { ...pruefen, pause: 'Der KI-Schlüssel passt nicht.' } }).o);
+  expect(check(t)).toMatchObject({ pressed: true, pausiert: 'Prüfen pausiert: Der KI-Schlüssel passt nicht.' });
+  t.runAction({ kind: 'pruefen' });
+  expect(umschalten).toHaveBeenCalledTimes(1);
+});
+
 test('the quick switch toggles between pen and eraser', () => {
   const { o } = setup();
   inkTools(o).quick.onToggle();

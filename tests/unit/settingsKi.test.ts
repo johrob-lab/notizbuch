@@ -20,7 +20,12 @@ type Fakes = {
   onChange: Mock<(patch: Partial<Settings>) => Promise<void>>;
 };
 
-function mount(settings: Settings = BASE, fakes: Partial<Fakes> = {}): { host: HTMLElement } & Fakes {
+/** Was der Zähler von „Prüfen“ für den laufenden Monat liefert. */
+type Zaehler = { monat: string; zeilen: number; cents: number };
+/** Was zu „Prüfen“ in die Einstellungen kommt: der Zähler und, solange es pausiert, warum. */
+type Pruefen = { pruefenZaehler?: () => Promise<Zaehler>; pruefenPause?: string | null };
+
+function mount(settings: Settings = BASE, fakes: Partial<Fakes> = {}, pruefen: Pruefen = {}): { host: HTMLElement; rerender(pruefen: Pruefen): void } & Fakes {
   const all: Fakes = {
     onKiKey: fakes.onKiKey ?? vi.fn(async (_key: string) => null),
     onKiRemove: fakes.onKiRemove ?? vi.fn(async () => undefined),
@@ -29,8 +34,9 @@ function mount(settings: Settings = BASE, fakes: Partial<Fakes> = {}): { host: H
   const host = document.createElement('div');
   document.body.append(host);
   hosts.push(host);
-  render(h(SettingsPage, { settings, warning: null, passive: false, onAccess: async () => null, ...all }), host);
-  return { host, ...all };
+  const show = (more: Pruefen) => render(h(SettingsPage, { settings, warning: null, passive: false, onAccess: async () => null, ...more, ...all }), host);
+  show(pruefen);
+  return { host, rerender: show, ...all };
 }
 
 beforeEach(() => {
@@ -142,4 +148,55 @@ test('no KI section on the Firmen-PC', () => {
   expect(headings).not.toContain('KI');
   expect(host.querySelector('section.ki')).toBeNull();
   expect([...mount().host.querySelectorAll('h2')].map((e) => e.textContent)).toContain('KI');
+});
+
+// ---------- Die Zeile zu „Prüfen“ ----------
+
+const WITH_KEY: Settings = { ...BASE, kiKey: 'sk-ant-test-0000' };
+const pruefenLine = (host: HTMLElement) => host.querySelector('section.ki .ki-pruefen')?.textContent ?? null;
+const counter = (zeilen: number, cents: number) => vi.fn(async (): Promise<Zaehler> => ({ monat: 'November', zeilen, cents }));
+
+test('the section names the lines Prüfen read this month and about what they cost', async () => {
+  const many = mount(WITH_KEY, {}, { pruefenZaehler: counter(312, 94) });
+  await vi.waitFor(() => expect(pruefenLine(many.host)).toBe('Prüfen im November: 312 Zeilen, etwa 0,94 $'));
+  const cheap = mount(WITH_KEY, {}, { pruefenZaehler: counter(312, 0.4) });
+  await vi.waitFor(() => expect(pruefenLine(cheap.host)).toBe('Prüfen im November: 312 Zeilen, unter 1 Cent'));
+  const one = mount(WITH_KEY, {}, { pruefenZaehler: counter(1, 0.65) });
+  await vi.waitFor(() => expect(pruefenLine(one.host)).toBe('Prüfen im November: 1 Zeile, unter 1 Cent'));
+  const none = mount(WITH_KEY, {}, { pruefenZaehler: counter(0, 0) });
+  await vi.waitFor(() => expect(pruefenLine(none.host)).toBe('Prüfen im November: noch keine Zeilen'));
+});
+
+test('without a key there is no line about Prüfen, and the counter is not asked', async () => {
+  const ask = counter(312, 94);
+  const { host } = mount(BASE, {}, { pruefenZaehler: ask });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(pruefenLine(host)).toBeNull();
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test('a counter that can not be read leaves the line out', async () => {
+  const broken = vi.fn(async (): Promise<Zaehler> => {
+    throw new Error('Speicher geht nicht');
+  });
+  const { host } = mount(WITH_KEY, {}, { pruefenZaehler: broken });
+  await vi.waitFor(() => expect(broken).toHaveBeenCalledTimes(1));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(pruefenLine(host)).toBeNull();
+  expect(section(host).textContent).toContain('Schlüssel: gespeichert');
+});
+
+test('while Prüfen is paused, the section says why right before the cost line, and the line goes with the pause', async () => {
+  const why = 'Der KI-Schlüssel passt nicht. Bitte in den Einstellungen prüfen.';
+  const pauseLine = (host: HTMLElement) => host.querySelector('section.ki .ki-pruefen-pause');
+  const view = mount(WITH_KEY, {}, { pruefenZaehler: counter(3, 1.2), pruefenPause: why });
+  await vi.waitFor(() => expect(pruefenLine(view.host)).toBe('Prüfen im November: 3 Zeilen, etwa 0,01 $'));
+  expect(pauseLine(view.host)?.textContent).toBe(`Prüfen pausiert: ${why}`);
+  expect(pauseLine(view.host)?.nextElementSibling).toBe(view.host.querySelector('section.ki .ki-pruefen'));
+
+  // Ist die Pause vorbei, ist die Zeile weg. Die Zeile mit den Kosten bleibt.
+  await act(() => view.rerender({ pruefenZaehler: counter(3, 1.2), pruefenPause: null }));
+  expect(pauseLine(view.host)).toBeNull();
+  await vi.waitFor(() => expect(pruefenLine(view.host)).toBe('Prüfen im November: 3 Zeilen, etwa 0,01 $'));
+  expect(pauseLine(mount(WITH_KEY).host)).toBeNull();
 });

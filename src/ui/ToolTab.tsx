@@ -52,10 +52,10 @@ export function ToolTab({ actions, filter, onAction }: Props) {
                 <button
                   key={b.key}
                   type="button"
-                  class="lasche-knopf"
+                  class={b.pausiert ? 'lasche-knopf pausiert' : 'lasche-knopf'}
                   data-gruppe={b.group}
                   aria-label={b.label}
-                  title={b.label}
+                  title={b.pausiert ?? b.label}
                   aria-pressed={b.pressed}
                   disabled={b.disabled}
                   {...choose(b)}

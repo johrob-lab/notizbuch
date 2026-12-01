@@ -35,7 +35,11 @@ const test = base.extend<{ browserErrors: void; fixedToday: void }>({
 test.use({ serviceWorkers: 'block', viewport: { width: 1200, height: 1700 } });
 
 const KI_KEY = 'sk-ant-test-0000';
-const WITH_KEY = { settings: { kiKey: KI_KEY } };
+/**
+ * Mit Schlüssel und „Prüfen“ aus: Den Knopf „Prüfen“ gibt es dann auch, aber es liest nichts mit. So nimmt keine Lesung einer Frage
+ * die Antwort des Mocks weg (das Mitlesen prüft tests/e2e/mitlesen.spec.ts).
+ */
+const WITH_KEY = { settings: { kiKey: KI_KEY, pruefen: false } };
 const DAY = '#/tag/2026-10-29';
 const BASE = '2026-10-29 0800 Abstimmung Beispiel 2027';
 const MEETING = `#/besprechung/${encodeURIComponent(BASE)}/1`;
@@ -54,6 +58,8 @@ const LINE: [number, number][] = [
 const PALM_RADIUS = 100;
 
 const askButton = (page: Page) => page.getByRole('button', { name: 'Frag Claude', exact: true });
+/** Der Knopf „Prüfen“ rechts neben „Frag Claude“: Es gibt ihn, wo es „Frag Claude“ gibt. */
+const checkButton = (page: Page) => page.locator('.leiste').getByRole('button', { name: 'Prüfen', exact: true });
 const askWindow = (page: Page) => page.locator(FENSTER);
 const fragen = (page: Page) => askWindow(page).getByRole('button', { name: 'Fragen', exact: true });
 const answers = (page: Page) => askWindow(page).locator('.frag-antwort');
@@ -82,16 +88,21 @@ test('Frag Claude is only there on the iPad with a key', async ({ page }) => {
   await expect(askButton(page)).toHaveCount(0);
   await expect(askWindow(page)).toHaveCount(0);
 
-  await changeStoredSettings(page, { kiKey: KI_KEY });
+  await changeStoredSettings(page, { kiKey: KI_KEY, pruefen: false });
   await page.reload();
   await opened(page);
   const inBar = page.locator('.leiste').getByRole('button', { name: 'Frag Claude', exact: true });
   await expect(inBar).toHaveCount(1);
   await expect(askButton(page)).toHaveCount(1);
   await expect(inBar).toHaveAttribute('title', 'Frag Claude');
+  // Rechts außen steht „Prüfen“, gleich links daneben „Frag Claude“.
+  await expect(checkButton(page)).toHaveCount(1);
   const bar = await box(page, '.leiste');
   const button = (await inBar.boundingBox())!;
-  expect(button.x + button.width).toBeGreaterThanOrEqual(bar.x + bar.width - 13);
+  const check = (await checkButton(page).boundingBox())!;
+  expect(check.x + check.width).toBeGreaterThanOrEqual(bar.x + bar.width - 13);
+  expect(button.x + button.width).toBeLessThanOrEqual(check.x);
+  expect(check.x - (button.x + button.width)).toBeLessThanOrEqual(12);
 
   await changeStoredSettings(page, { device: 'Firmen-PC' });
   await page.reload();
@@ -114,11 +125,13 @@ test('the second window has no Frag Claude', async ({ context, page }) => {
   await expect(second.locator(FENSTER)).toHaveCount(0);
 });
 
-test('the toolbar stays one row with Frag Claude', async ({ page }) => {
+test('the toolbar stays one row with Frag Claude and Prüfen', async ({ page }) => {
   await mockClaude(page);
   await page.setViewportSize({ width: 744, height: 1133 });
   await openSeeded(page, DAY, WITH_KEY);
-  for (const width of [744, 768, 810, 820, 834, 1180]) {
+  await expect(checkButton(page)).toHaveCount(1);
+  // Die iPads im Hochformat und quer, dazu die Grenzen, an denen die Leiste zusammenrückt (799 und 800, 899 und 900 Punkte).
+  for (const width of [744, 768, 799, 800, 810, 820, 834, 899, 900, 1180]) {
     await page.setViewportSize({ width, height: 1133 });
     for (const tool of ['Radierer', 'Kugelschreiber']) {
       const chosen = page.locator('.werkzeuge').getByRole('button', { name: tool, exact: true });
@@ -127,13 +140,17 @@ test('the toolbar stays one row with Frag Claude', async ({ page }) => {
       const at = `${width} Punkte, ${tool}`;
       expect((await box(page, '.leiste')).height, at).toBe(61);
       const ask = (await askButton(page).boundingBox())!;
+      const check = (await checkButton(page).boundingBox())!;
       const undo = (await page.getByRole('button', { name: 'Rückgängig', exact: true }).boundingBox())!;
-      expect(ask.x, at).toBeGreaterThanOrEqual(0);
-      expect(ask.y, at).toBeGreaterThanOrEqual(0);
-      expect(ask.x + ask.width, at).toBeLessThanOrEqual(width);
-      expect(ask.y + ask.height, at).toBeLessThanOrEqual(1133);
-      expect([ask.width, ask.height], at).toEqual([44, 44]);
-      expect(ask.y, at).toBe(undo.y);
+      for (const shown of [ask, check]) {
+        expect(shown.x, at).toBeGreaterThanOrEqual(0);
+        expect(shown.y, at).toBeGreaterThanOrEqual(0);
+        expect(shown.x + shown.width, at).toBeLessThanOrEqual(width);
+        expect(shown.y + shown.height, at).toBeLessThanOrEqual(1133);
+        expect([shown.width, shown.height], at).toEqual([44, 44]);
+        expect(shown.y, at).toBe(undo.y);
+      }
+      expect(ask.x + ask.width, at).toBeLessThanOrEqual(check.x);
     }
   }
 });
@@ -320,9 +337,11 @@ test.describe('with a touch screen', () => {
 
 test('Vollbild offers Frag Claude in the ring and the Lasche', async ({ page }) => {
   await mockClaude(page);
-  await openSeeded(page, DAY, { settings: { kiKey: KI_KEY, vollbild: { an: true, werkzeuge: 'kreis' } } });
+  await openSeeded(page, DAY, { settings: { kiKey: KI_KEY, pruefen: false, vollbild: { an: true, werkzeuge: 'kreis' } } });
   await touch(page).tapOn(QUICK);
   await expect(page.locator('.ring-knopf').first()).toBeVisible();
+  // Im Ring steht auch „Prüfen“.
+  await expect(page.locator('.ring-knopf[aria-label="Prüfen"]')).toHaveCount(1);
   await touch(page).tapOn('.ring-knopf[aria-label="Frag Claude"]');
   await expect(page.locator('.ring-knopf')).toHaveCount(0);
   await expect(askWindow(page)).toBeVisible();
@@ -334,7 +353,9 @@ test('Vollbild offers Frag Claude in the ring and the Lasche', async ({ page }) 
   await opened(page);
   await touch(page).tapOn('button.lasche');
   const view = page.locator('.lasche-knopf[data-gruppe="ansicht"]');
-  expect(await view.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(['Ganze Seite', 'Frag Claude', 'Vollbild aus']);
+  // „Prüfen“ steht gleich nach „Frag Claude“.
+  await expect(view).toHaveCount(4);
+  expect(await view.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(['Ganze Seite', 'Frag Claude', 'Prüfen', 'Vollbild aus']);
   await touch(page).tapOn('.lasche-knopf[aria-label="Frag Claude"]');
   await expect(askWindow(page)).toBeVisible();
 });
@@ -399,7 +420,7 @@ test('a question about the day page goes out with picture, note and meetings', a
 
 test('Haiku answers when chosen', async ({ page }) => {
   const claude = await mockClaude(page);
-  await openSeeded(page, DAY, { settings: { kiKey: KI_KEY, kiModel: 'haiku' } });
+  await openSeeded(page, DAY, { settings: { kiKey: KI_KEY, pruefen: false, kiModel: 'haiku' } });
   await openAsk(page, 'Do 29.10.2026');
   await askWithEnter(page, 'Was steht an?');
   await expect(answers(page)).toHaveText(['Hallo.']);

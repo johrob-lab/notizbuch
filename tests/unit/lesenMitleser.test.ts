@@ -1,0 +1,988 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { serializePage } from '../../src/ink/svg';
+import type { Stroke } from '../../src/ink/types';
+import { FAILURE_TEXT, type Usage } from '../../src/ki/claude';
+import { costCents } from '../../src/ki/cost';
+import type { LeseAntwort, leseZeile } from '../../src/lesen/anfrage';
+import type { Marke } from '../../src/lesen/marken';
+import { LESEN, Mitleser, stiftRuht, type SeitenQuelle } from '../../src/lesen/mitleser';
+import { openLeseSpeicher, type GeleseneZeile, type LeseSpeicher } from '../../src/lesen/speicher';
+import { WOERTERBUCH_PFAD } from '../../src/lesen/woerterbuch';
+import type { LeseFeld } from '../../src/lesen/zeilen';
+
+// Der Mitleser mit falscher Engine (Dateien in einer Map), falschem Lesen und falschem Bild. Alles erfunden. Die Datenbank liegt im
+// Speicher (fake-indexeddb), pro Test eine frische. Falsch sind nur setTimeout und Date: fake-indexeddb arbeitet mit setImmediate
+// weiter, `ruhig` und `bis` geben ihm echte Runden.
+
+const KEY = 'sk-ant-test-0000';
+const PFAD = '07 Anhänge/Notizbuch/2026/2026-11-28 Tag.svg';
+/** 10:00 Uhr in Wien. */
+const START = new Date('2026-11-28T09:00:00Z');
+const FELD: LeseFeld = { id: 'notizen', rect: [0, 100, 600, 420], label: 'Notizen', linien: { start: 100, abstand: 42 } };
+const USAGE: Usage = { input_tokens: 600, output_tokens: 90, cache_read_input_tokens: 2000 };
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+async function ruhig(runden = 60): Promise<void> {
+  for (let i = 0; i < runden; i++) await tick();
+}
+async function bis(bedingung: () => boolean | Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 5000; i++) {
+    if (await bedingung()) return;
+    await tick();
+  }
+  throw new Error('Die Bedingung wurde nie erfüllt.');
+}
+
+/** Ein Strich in Zeile `zeile` des Feldes, ab `x` 20 Einheiten breit. Er beginnt jetzt, außer `t` sagt anderes. */
+function strich(id: string, zeile: number, x = 10, t = Date.now()): Stroke {
+  const y = FELD.rect[1] + zeile * 42;
+  return {
+    id,
+    tool: 'kugel',
+    color: 'schwarz',
+    widthMm: 0.2,
+    t,
+    w: 1,
+    pts: [
+      { x, y: y + 10, w: 1 },
+      { x: x + 10, y: y + 30, w: 1 },
+      { x: x + 20, y: y + 12, w: 1 },
+    ],
+  };
+}
+
+type Aufruf = Parameters<typeof leseZeile>[0];
+/** Das falsche Bild enthält die `id`s der Striche seiner Zeile, so sagt jede Anfrage, welche Zeile sie schickt. */
+const linie = (a: Aufruf): string => (a.body as any).messages[0].content[1].source.data;
+const kontext = (a: Aufruf): string => (a.body as any).messages[0].content[0].text;
+/** Liest jedes der `n` Kästchen sicher als „Wort<nr>“. */
+const ok = (n: number, zeile = 'Text'): LeseAntwort => ({
+  ok: true,
+  lesung: { zeile, woerter: Array.from({ length: n }, (_, i) => ({ nr: i + 1, text: `Wort${i + 1}`, sicher: true })), zusammen: [] },
+  usage: USAGE,
+});
+
+/** Eine falsche Engine ohne `read`: Der Mitleser liest nur mit `peek`, das die Seite dieses Fensters nicht bindet. */
+function falscheEngine(dateien: Record<string, string> = {}) {
+  const map = new Map(Object.entries(dateien));
+  return {
+    map,
+    async peek(path: string) {
+      return map.get(path) ?? null;
+    },
+    async lookupFresh(path: string) {
+      return { text: map.get(path) ?? null, unknown: false };
+    },
+    async write(path: string, text: string) {
+      map.set(path, text);
+    },
+  };
+}
+
+let speicher: LeseSpeicher;
+const laufend: Mitleser[] = [];
+
+beforeEach(async () => {
+  (globalThis as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.setSystemTime(START);
+  speicher = await openLeseSpeicher();
+});
+afterEach(() => {
+  for (const m of laufend.splice(0)) m.stop();
+  vi.useRealTimers();
+});
+
+/**
+ * Ein gestarteter Mitleser. `antwort` gibt die Antwort auf die `nr`-te Anfrage, ohne Angabe liest es jede Zeile. `bilder` sind die
+ * Zeilen, deren Bild entstand (ihre Striche).
+ */
+async function mitleser(
+  o: { an?: boolean; engine?: ReturnType<typeof falscheEngine>; antwort?: (a: Aufruf, nr: number) => LeseAntwort | Promise<LeseAntwort> } = {},
+) {
+  const aufrufe: Aufruf[] = [];
+  const bilder: string[] = [];
+  const engine = o.engine ?? falscheEngine();
+  const antwort = o.antwort ?? ((a: Aufruf) => ok(a.n));
+  const m = new Mitleser({
+    engine,
+    speicher,
+    key: KEY,
+    model: 'sonnet',
+    an: o.an ?? true,
+    lesen: async (a) => {
+      aufrufe.push(a);
+      return antwort(a, aufrufe.length);
+    },
+    bild: async (zeile) => {
+      bilder.push(zeile.striche.join(' '));
+      return zeile.striche.join(' ');
+    },
+  });
+  laufend.push(m);
+  await m.start();
+  return { m, aufrufe, bilder, engine };
+}
+
+/**
+ * Eine offene Tagesseite, angemeldet beim Mitleser. `schreibe` legt einen Strich auf die Seite und meldet ihn wie `onStrokeDone`.
+ * `ruht` sagt, ob der Stift auf ihr ruht (ohne Angabe immer). `gelesen` zählt, wie oft der Mitleser ihre Striche holte.
+ */
+function seite(m: Mitleser, felder: LeseFeld[] = [FELD], ruht?: () => boolean) {
+  const striche: Stroke[] = [];
+  let gelesen = 0;
+  const quelle: SeitenQuelle = {
+    page: () => {
+      gelesen++;
+      return { kind: 'tag', key: '2026-11-28', meta: {}, strokes: [...striche] };
+    },
+    felder,
+    kontext: () => ({ seite: 'tag', datum: '2026-11-28' }),
+  };
+  if (ruht) quelle.ruht = ruht;
+  const abmelden = m.anmelden(PFAD, quelle);
+  return {
+    striche,
+    abmelden,
+    schreibe(s: Stroke) {
+      striche.push(s);
+      m.strich(PFAD, s);
+    },
+    get gelesen() {
+      return gelesen;
+    },
+  };
+}
+
+/** Der Stift einer Seite für `ruht`: ob ein Strich im Gang ist und wann der letzte endete. */
+function stift() {
+  const st = { imGang: false, zuletzt: null as number | null };
+  return {
+    st,
+    ruht: () => stiftRuht(st.imGang, st.zuletzt, Date.now()),
+    /** Der Stift setzt auf. */
+    auf() {
+      st.imGang = true;
+    },
+    /** Der Stift hebt ab, sein Strich ist fertig. */
+    ab() {
+      st.imGang = false;
+      st.zuletzt = Date.now();
+    },
+  };
+}
+
+const wartendIst = async (ids: string[]) => {
+  const e = (await speicher.wartend()).get(PFAD);
+  return JSON.stringify([...(e?.striche ?? [])].sort()) === JSON.stringify([...ids].sort());
+};
+
+test('schickt eine Zeile 4 s nach dem letzten Strich', async () => {
+  expect(LESEN).toEqual({ andereZeileMs: 1000, ruheMs: 4000, nochmalMs: 60000, jeStunde: 200, stiftRuhtMs: 500, stiftWarteMs: 250, versuche: 5 });
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.schreibe(strich('a', 0, 10));
+  await vi.advanceTimersByTimeAsync(1000);
+  s.schreibe(strich('b', 0, 40));
+  await vi.advanceTimersByTimeAsync(3999);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a b');
+  expect(aufrufe[0].key).toBe(KEY);
+  expect(aufrufe[0].n).toBe(1); // a und b liegen nah beieinander: ein Wort, ein Kästchen
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zeilen(PFAD).value[0]).toMatchObject({ schluessel: 'a b', feld: 'notizen', text: 'Text', striche: ['a', 'b'], woerter: ['a b'], marken: [] });
+});
+
+test('schickt die vorige Zeile 1 s nach einem Strich auf einer anderen Zeile', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(2000);
+  s.schreibe(strich('b', 1));
+  await vi.advanceTimersByTimeAsync(999);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+  // Die Zeile mit b geht erst nach 4 s Ruhe.
+  await vi.advanceTimersByTimeAsync(2999);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 2);
+  expect(linie(aufrufe[1])).toBe('b');
+});
+
+test('schickt beim Abmelden sofort', async () => {
+  const { m, aufrufe, engine } = await mitleser();
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 2));
+  s.abmelden();
+  // Was danach auf der Seite landet, gehört nicht mehr dazu.
+  s.striche.push(strich('c', 0, 40));
+  await bis(() => aufrufe.length === 2);
+  expect(aufrufe.map(linie)).toEqual(['a', 'b']);
+  expect(engine.map.has(PFAD)).toBe(false); // die Engine hat die Seite noch gar nicht
+  // Die Zeitgeber der Seite sind weg, und nach dem Abmelden zählt kein Strich mehr.
+  m.strich(PFAD, strich('d', 4));
+  await vi.advanceTimersByTimeAsync(10_000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(2);
+  await bis(() => wartendIst([]));
+});
+
+test('schickt dieselben Striche nie zweimal', async () => {
+  let freigeben!: () => void;
+  const haengt = new Promise<void>((resolve) => (freigeben = resolve));
+  const { m, aufrufe } = await mitleser({
+    antwort: async (a) => {
+      await haengt;
+      return ok(a.n);
+    },
+  });
+  const s = seite(m);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  // Während die Antwort aussteht, wird derselbe Strich noch einmal gemeldet und fällig.
+  m.strich(PFAD, a);
+  await vi.advanceTimersByTimeAsync(4000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  freigeben();
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 1);
+  // Und nach der Antwort noch einmal.
+  m.strich(PFAD, a);
+  await vi.advanceTimersByTimeAsync(4000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  // Ein Neustart mit demselben Strich als vorgemerkt (die App ging zwischen Speichern und Aufräumen zu): Die Zeile ist gelesen.
+  m.stop();
+  await bis(() => wartendIst([]));
+  await speicher.setzeWartend(PFAD, { striche: ['a'], felder: [FELD], kontext: { seite: 'tag', datum: '2026-11-28' } });
+  const engine = falscheEngine({ [PFAD]: serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [a] }, [], '') });
+  const zweite = await mitleser({ engine });
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(zweite.aufrufe).toHaveLength(0);
+});
+
+test('aus schickt nichts, nach dem Einschalten nichts von früher', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(500);
+  m.setzeAn(false);
+  expect(m.zustand.value).toEqual({ an: false, pause: null });
+  await vi.advanceTimersByTimeAsync(500);
+  s.schreibe(strich('b', 1)); // bei „Prüfen“ aus geschrieben
+  await vi.advanceTimersByTimeAsync(10_000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  await bis(async () => (await speicher.wartend()).size === 0);
+  m.setzeAn(true);
+  expect(m.zustand.value.an).toBe(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  // Neu Geschriebenes geht, die Zeile mit dem Strich von vorhin (b) nicht.
+  s.schreibe(strich('c', 2));
+  s.schreibe(strich('d', 1, 40));
+  await vi.advanceTimersByTimeAsync(5000);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['c']);
+});
+
+test('ein Mitleser mit „Prüfen“ aus schickt nichts und vergisst Vorgemerktes', async () => {
+  await speicher.setzeWartend(PFAD, { striche: ['a'], felder: [FELD], kontext: { seite: 'tag', datum: '2026-11-28' } });
+  const engine = falscheEngine({ [PFAD]: serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [strich('a', 0)] }, [], '') });
+  const { m, aufrufe } = await mitleser({ an: false, engine });
+  const s = seite(m);
+  s.schreibe(strich('b', 1));
+  await vi.advanceTimersByTimeAsync(10_000);
+  await bis(async () => (await speicher.wartend()).size === 0);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+});
+
+test('eine Zeile mit einem Strich von vorher geht nicht', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.striche.push(strich('alt', 0, 10, START.getTime() - 60_000)); // aus der Datei, vor dem Einschalten geschrieben
+  s.schreibe(strich('neu', 0, 40));
+  await vi.advanceTimersByTimeAsync(5000);
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  expect(m.zeilen(PFAD).value).toEqual([]);
+  expect((await speicher.seite(PFAD)).zeilen).toEqual([]);
+});
+
+test('ein Stück aus dem Teil-Radieren bleibt freigegeben', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  const original = strich('a', 0, 10);
+  s.schreibe(original);
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  // Teil-Radieren: Ein Stück mit neuer id und dem Beginn des Originals ersetzt es. Gemeldet wird es nicht.
+  s.striche.splice(0, 1, { ...original, id: 'a-stueck', pts: original.pts.slice(0, 2) });
+  await vi.advanceTimersByTimeAsync(10_000);
+  s.schreibe(strich('b', 0, 60));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 2);
+  expect(linie(aufrufe[1])).toBe('a-stueck b');
+});
+
+test('Zeiträume bleiben nach Neustart', async () => {
+  const erste = await mitleser();
+  const a = strich('a', 0, 10);
+  seite(erste.m).schreibe(a);
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => erste.aufrufe.length === 1);
+  await bis(() => wartendIst([]));
+  erste.m.stop();
+  // Zwischen den Zeiträumen (App zu oder „Prüfen“ aus) entsteht ein Strich in Zeile 1.
+  await vi.advanceTimersByTimeAsync(600_000);
+  const dazwischen = strich('c', 1, 10);
+  await vi.advanceTimersByTimeAsync(600_000);
+  const zweite = await mitleser();
+  const s = seite(zweite.m);
+  s.striche.push(a, dazwischen);
+  s.schreibe(strich('b', 0, 40)); // zusammen mit a aus dem alten Zeitraum: geht
+  s.schreibe(strich('d', 1, 40)); // zusammen mit c von dazwischen: geht nicht
+  await vi.advanceTimersByTimeAsync(5000);
+  await bis(() => zweite.aufrufe.length === 1);
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(zweite.aufrufe.map(linie)).toEqual(['a b']);
+});
+
+test('ohne Netz vorgemerkt und nach Neustart geschickt', async () => {
+  const erste = await mitleser({ antwort: () => ({ ok: false, grund: 'offline', usage: null }) });
+  const a = strich('a', 0);
+  seite(erste.m).schreibe(a);
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => erste.aufrufe.length === 1);
+  // Ohne Netz ist das keine Pause, die Zeile bleibt vorgemerkt.
+  expect(erste.m.zustand.value.pause).toBeNull();
+  await bis(() => wartendIst(['a']));
+  erste.m.stop();
+  // Neustart: Die Seite ist nicht offen, die Engine hat sie.
+  const engine = falscheEngine({ [PFAD]: serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [a] }, [], '') });
+  const zweite = await mitleser({ engine });
+  zweite.m.online();
+  await bis(() => zweite.aufrufe.length === 1);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 1);
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(zweite.aufrufe).toHaveLength(1);
+  expect(linie(zweite.aufrufe[0])).toBe('a');
+  // Felder und Angaben zur Seite kommen aus dem Speicher.
+  expect(kontext(zweite.aufrufe[0])).toContain('Seite: Tagesseite');
+  expect(kontext(zweite.aufrufe[0])).toContain('Feld: Notizen');
+});
+
+test('Überlastung: nach 60 s noch einmal', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 1 ? { ok: false, grund: 'unavailable', usage: null } : ok(a.n)) });
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  m.online(); // am Netz liegt es nicht: Die Minute gilt trotzdem
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 2);
+  expect(linie(aufrufe[1])).toBe('a');
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zustand.value.pause).toBeNull();
+  // Gezählt wird nur die Antwort, nicht der Fehlversuch.
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 1, cents: costCents('sonnet', USAGE) });
+});
+
+test('nach einer Störung kommt die Zeile ans Ende der Schlange', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 1 ? { ok: false, grund: 'unavailable', usage: null } : ok(a.n)) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 2));
+  s.abmelden(); // beide Zeilen sind sofort fällig, a zuerst
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+  // Nach der Minute geht zuerst b, dann a noch einmal.
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  await bis(() => aufrufe.length === 3);
+  expect(aufrufe.map(linie)).toEqual(['a', 'b', 'a']);
+  await bis(() => m.zeilen(PFAD).value.length === 2);
+});
+
+test('nach fünf Störungen derselben Zeile bleibt sie ungeprüft und kommt nicht wieder', async () => {
+  const gestoert: LeseAntwort = { ok: false, grund: 'unavailable', usage: null };
+  const { m, aufrufe } = await mitleser({ antwort: (a) => (linie(a) === 'a' ? gestoert : ok(a.n)) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.abmelden();
+  for (let i = 1; i <= 5; i++) {
+    await bis(() => aufrufe.length === i);
+    await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  }
+  // Abgelegt wie eine Antwort in falscher Form: ohne Text und Marken, nicht mehr vorgemerkt. Gezählt wird sie nicht, gelesen ist sie nicht.
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zeilen(PFAD).value[0]).toMatchObject({ schluessel: 'a', text: '', woerter: ['a'], marken: [] });
+  await bis(() => wartendIst([]));
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs * 10);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['a', 'a', 'a', 'a', 'a']);
+  expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 0, cents: 0 });
+  // Eine neue Zeile geht wie sonst.
+  const neu = seite(m);
+  neu.schreibe(strich('b', 2));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 6);
+  expect(linie(aufrufe[5])).toBe('b');
+});
+
+test('Versuche ohne Netz zählen nicht zu den fünf Störungen', async () => {
+  // Abwechselnd gestört und ohne Netz: vier Störungen, drei ohne Netz, dann die Lesung.
+  const { m, aufrufe } = await mitleser({
+    antwort: (a, nr) => (nr === 8 ? ok(a.n, 'Gelesen') : { ok: false, grund: nr % 2 ? 'unavailable' : 'offline', usage: null }),
+  });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.abmelden();
+  for (let i = 1; i <= 7; i++) {
+    await bis(() => aufrufe.length === i);
+    await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  }
+  await bis(() => aufrufe.length === 8);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zeilen(PFAD).value[0].text).toBe('Gelesen');
+});
+
+test('ohne Netz: noch einmal nach 60 s oder mit online(), was zuerst kommt, ohne Schleife', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr <= 2 ? { ok: false, grund: 'offline', usage: null } : ok(a.n)) });
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  // Kein online() (Safari bricht im Hintergrund ab, ohne dass später online kommt): Nach 60 s geht der zweite Versuch.
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 2);
+  // Auch der zweite ohne Netz: wieder 60 s, keine Schleife.
+  await ruhig();
+  expect(aufrufe).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(2);
+  // online() wartet nicht auf den Rest der Minute.
+  m.online();
+  await bis(() => aufrufe.length === 3);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(aufrufe.map(linie)).toEqual(['a', 'a', 'a']);
+  expect(m.zustand.value.pause).toBeNull();
+});
+
+test('Schlüssel falsch: Pause mit Text, kein zweiter Versuch', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: () => ({ ok: false, grund: 'key', usage: null }) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zustand.value.pause !== null);
+  expect(m.zustand.value).toEqual({ an: true, pause: { grund: 'key', text: FAILURE_TEXT.key } });
+  s.schreibe(strich('b', 1));
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  m.online();
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  // Vorgemerkt bleibt alles, ein neuer Mitleser (mit neuem Schlüssel) schickt es.
+  await bis(() => wartendIst(['a', 'b']));
+});
+
+test('höchstens 200 in der Stunde', async () => {
+  // Ein Kästchen ohne Linien mit 201 Zeilen übereinander, alle auf einmal fällig.
+  const kasten: LeseFeld = { id: 'kasten', rect: [0, 0, 600, 4100], label: 'Kasten', linien: null };
+  const kastenStrich = (id: string, i: number): Stroke => ({
+    ...strich(id, 0),
+    pts: [
+      { x: 10, y: 20 * i + 2, w: 1 },
+      { x: 20, y: 20 * i + 12, w: 1 },
+      { x: 30, y: 20 * i + 3, w: 1 },
+    ],
+  });
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m, [kasten]);
+  for (let i = 0; i <= LESEN.jeStunde; i++) s.schreibe(kastenStrich(`s${i}`, i));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zustand.value.pause !== null);
+  expect(aufrufe).toHaveLength(200);
+  expect(m.zustand.value.pause).toEqual({ grund: 'stunde', text: 'Mehr als 200 Zeilen in dieser Stunde, weiter um 11:00' });
+  // Die 201. Zeile wartet bis zur vollen Stunde (11:00 in Wien) und geht dann von selbst.
+  await vi.advanceTimersByTimeAsync(new Date('2026-11-28T10:00:00Z').getTime() - Date.now() - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(200);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 201);
+  expect(linie(aufrufe[200])).toBe('s200');
+  expect(m.zustand.value.pause).toBeNull();
+});
+
+test('eine Anfrage zur selben Zeit', async () => {
+  let freigeben!: () => void;
+  const ersteHaengt = new Promise<void>((resolve) => (freigeben = resolve));
+  const { m, aufrufe } = await mitleser({
+    antwort: async (a, nr) => {
+      if (nr === 1) await ersteHaengt;
+      return ok(a.n);
+    },
+  });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 2));
+  s.abmelden(); // beide Zeilen sind sofort fällig
+  await bis(() => aufrufe.length === 1);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  freigeben();
+  await bis(() => aufrufe.length === 2);
+  expect(aufrufe.map(linie)).toEqual(['a', 'b']);
+});
+
+test('der Stift ruht ohne Strich im Gang, wenn der letzte mindestens 500 ms her ist', () => {
+  expect(stiftRuht(false, null, 0)).toBe(true);
+  expect(stiftRuht(true, null, 0)).toBe(false);
+  expect(stiftRuht(false, 1000, 1499)).toBe(false);
+  expect(stiftRuht(false, 1000, 1500)).toBe(true);
+  expect(stiftRuht(true, 1000, 9000)).toBe(false);
+});
+
+test('Zeilen entstehen erst, wenn der Stift auf der Seite ruht', async () => {
+  const { m, aufrufe, bilder } = await mitleser();
+  const p = stift();
+  const s = seite(m, [FELD], p.ruht);
+  s.schreibe(strich('a', 0));
+  p.ab();
+  // Der Stift setzt in der nächsten Zeile auf und schreibt lange: Die Zeile mit a wird fällig, aber aus ihren Strichen wird nichts.
+  await vi.advanceTimersByTimeAsync(2000);
+  p.auf();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await ruhig();
+  expect(s.gelesen).toBe(0);
+  expect(bilder).toEqual([]);
+  expect(aufrufe).toHaveLength(0);
+  // Er hebt ab: Erst wenn er 500 ms ruht (und höchstens 250 ms danach), entstehen Zeile, Bild und Anfrage.
+  s.schreibe(strich('b', 1));
+  p.ab();
+  await vi.advanceTimersByTimeAsync(LESEN.stiftRuhtMs - 1);
+  await ruhig();
+  expect(s.gelesen).toBe(0);
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(LESEN.stiftWarteMs);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+  expect(bilder).toEqual(['a']);
+  // Die Zeile mit b geht wie sonst 4 s nach ihrem Strich.
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 2);
+  expect(linie(aufrufe[1])).toBe('b');
+});
+
+test('das Bild der nächsten Zeile entsteht erst, wenn der Stift ruht', async () => {
+  let freigeben!: () => void;
+  const ersteHaengt = new Promise<void>((resolve) => (freigeben = resolve));
+  const { m, aufrufe, bilder } = await mitleser({
+    antwort: async (a, nr) => {
+      if (nr === 1) await ersteHaengt;
+      return ok(a.n);
+    },
+  });
+  const p = stift();
+  const s = seite(m, [FELD], p.ruht);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 2));
+  p.ab();
+  // a geht 1 s nach b, b 4 s nach sich selbst: Beide Zeilen sind gebaut, während die erste Antwort aussteht.
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(bilder).toEqual(['a']);
+  // Der Stift setzt auf, dann kommt die erste Antwort: Das Bild von b wartet, bis der Stift wieder ruht.
+  p.auf();
+  freigeben();
+  await bis(() => m.zeilen(PFAD).value.length >= 1);
+  await vi.advanceTimersByTimeAsync(5000);
+  await ruhig();
+  expect(bilder).toEqual(['a']);
+  expect(aufrufe).toHaveLength(1);
+  p.ab();
+  await vi.advanceTimersByTimeAsync(LESEN.stiftRuhtMs + LESEN.stiftWarteMs);
+  await bis(() => aufrufe.length === 2);
+  expect(bilder).toEqual(['a', 'b']);
+  expect(linie(aufrufe[1])).toBe('b');
+});
+
+test('ruht der Stift auf einer angemeldeten Seite nicht, warten auch die Zeilen einer anderen', async () => {
+  const { m, aufrufe } = await mitleser();
+  const p = stift();
+  // Auf einer anderen Seite schreibt der Stift gerade.
+  const andere = '07 Anhänge/Notizbuch/2026/2026-11-29 Tag.svg';
+  m.anmelden(andere, {
+    page: () => ({ kind: 'tag', key: '2026-11-29', meta: {}, strokes: [] }),
+    felder: [FELD],
+    kontext: () => ({ seite: 'tag', datum: '2026-11-29' }),
+    ruht: p.ruht,
+  });
+  p.auf();
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.abmelden(); // ihre Zeile ist sofort fällig
+  await vi.advanceTimersByTimeAsync(5000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  p.ab();
+  await vi.advanceTimersByTimeAsync(LESEN.stiftRuhtMs + LESEN.stiftWarteMs);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+});
+
+test('Antwort in falscher Form gibt keine Marken und kommt nicht wieder', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: () => ({ ok: false, grund: 'form', usage: USAGE }) });
+  const a = strich('a', 0, 10);
+  const s = seite(m);
+  s.schreibe(a);
+  s.schreibe(strich('b', 0, 60));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  // Ohne Lesung: kein Text, keine Marken, die Wörter so, wie die App sie schneidet.
+  expect(m.zeilen(PFAD).value[0]).toEqual({ schluessel: 'a b', feld: 'notizen', box: expect.any(Array), text: '', striche: ['a', 'b'], woerter: ['a', 'b'], marken: [] });
+  m.strich(PFAD, a);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs * 2);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1);
+  expect(m.zustand.value.pause).toBeNull();
+  await bis(async () => (await speicher.zaehler('2026-11')).zeilen === 1);
+});
+
+test('neue Lesung einer geänderten Zeile ersetzt die alte', async () => {
+  const { m, aufrufe } = await mitleser({
+    antwort: (a, nr) => ({
+      ok: true,
+      lesung: { zeile: `Lesung ${nr}`, woerter: [{ nr: 1, text: 'Mustr', sicher: false }], zusammen: [] },
+      usage: USAGE,
+    }),
+  });
+  const s = seite(m);
+  s.schreibe(strich('a', 0, 10));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zeilen(PFAD).value[0].marken).toEqual([{ striche: ['a'], box: expect.any(Array), text: 'Mustr', art: 'unsicher' }]);
+  s.schreibe(strich('c', 3));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 2);
+  // Ein Strich kommt ins Wort: Die Zeile wird neu gelesen, die alte Lesung fällt weg, die andere Zeile bleibt.
+  s.schreibe(strich('b', 0, 40));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 3);
+  await bis(() => m.zeilen(PFAD).value.some((z) => z.schluessel === 'a b'));
+  expect(m.zeilen(PFAD).value.map((z) => [z.schluessel, z.text])).toEqual([
+    ['c', 'Lesung 2'],
+    ['a b', 'Lesung 3'],
+  ]);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 2 && (await speicher.seite(PFAD)).zeilen[1].schluessel === 'a b');
+});
+
+test('Zeilen darüber gehen als Text mit', async () => {
+  const ziele: LeseFeld = { id: 'ziele', rect: [700, 100, 400, 420], label: 'Ziele', linien: { start: 100, abstand: 42 } };
+  const { m, aufrufe } = await mitleser({ antwort: (a) => ok(a.n, `Text ${linie(a)}`) });
+  const s = seite(m, [FELD, ziele]);
+  // Zeile 2 zuerst: Gelesen wird in der Reihenfolge des Schreibens, mit geht der Text von oben nach unten.
+  for (const zeile of [2, 0, 1, 3, 6]) s.schreibe(strich(`z${zeile}`, zeile));
+  s.schreibe(strich('y3', 3, 710)); // im anderen Feld, auf der Höhe von z3
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 6);
+  await bis(() => m.zeilen(PFAD).value.length === 6);
+  expect(aufrufe.map(linie)).toEqual(['z2', 'z0', 'z1', 'z3', 'z6', 'y3']);
+  expect(kontext(aufrufe[1])).not.toContain('Zeilen darüber');
+  expect(kontext(aufrufe[2])).toContain('Zeilen darüber im selben Feld:\n„Text z0“\n');
+  expect(kontext(aufrufe[5])).not.toContain('Zeilen darüber');
+  s.schreibe(strich('z4', 4));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 7);
+  // Höchstens drei, von oben nach unten, nur aus demselben Feld und nur von oben.
+  const text = kontext(aufrufe[6]);
+  expect(text).toContain('Feld: Notizen\nZeilen darüber im selben Feld:\n„Text z1“\n„Text z2“\n„Text z3“\n');
+  expect(text).not.toContain('Text z0');
+  expect(text).not.toContain('Text z6');
+  expect(text).not.toContain('Text y3');
+});
+
+test('zählt Zeilen und Kosten je Monat', async () => {
+  // 30.11. 23:30 UTC ist in Wien schon der 1. Dezember.
+  vi.setSystemTime(new Date('2026-11-30T23:30:00Z'));
+  const zweite: Usage = { input_tokens: 300, output_tokens: 40, cache_creation_input_tokens: 1500 };
+  const { m, aufrufe } = await mitleser({
+    antwort: (a, nr) => (nr === 1 ? ok(a.n) : { ok: false, grund: 'form', usage: zweite }),
+  });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 1));
+  s.abmelden();
+  await bis(() => aufrufe.length === 2);
+  await bis(async () => (await speicher.zaehler('2026-12')).zeilen === 2);
+  expect(await speicher.zaehler('2026-12')).toEqual({ zeilen: 2, cents: costCents('sonnet', USAGE) + costCents('sonnet', zweite) });
+  expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 0, cents: 0 });
+});
+
+test('Ignorieren bleibt nach Neustart', async () => {
+  const erste = await mitleser({
+    antwort: () => ({
+      ok: true,
+      lesung: { zeile: 'Begehunng', woerter: [{ nr: 1, text: 'Begehunng', sicher: true, fehler: { vorschlag: 'Begehung', art: 'Rechtschreibung' } }], zusammen: [] },
+      usage: USAGE,
+    }),
+  });
+  seite(erste.m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => erste.m.zeilen(PFAD).value.length === 1);
+  const marke = erste.m.zeilen(PFAD).value[0].marken[0];
+  expect(marke).toMatchObject({ art: 'fehler', text: 'Begehunng', vorschlag: 'Begehung', fehlerArt: 'Rechtschreibung' });
+  const vorher = erste.m.ignoriert(PFAD); // die offene Seite hat das Signal schon
+  await erste.m.ignorieren(PFAD, marke);
+  expect(vorher.value).toEqual(new Set(['a']));
+  erste.m.stop();
+  const zweite = await mitleser();
+  const ignoriert = zweite.m.ignoriert(PFAD);
+  expect(ignoriert.value.size).toBe(0); // beginnt leer und füllt sich aus dem Speicher
+  await bis(() => ignoriert.value.has('a'));
+  expect(zweite.m.ignoriert(PFAD)).toBe(ignoriert);
+  const zeilen = zweite.m.zeilen(PFAD);
+  await bis(() => zeilen.value.length === 1);
+  expect(zweite.m.zeilen(PFAD)).toBe(zeilen);
+  expect(zeilen.value[0].marken).toEqual([marke]);
+});
+
+test('eine wartende Zeile, die sich ändert, geht nur in der neuen Fassung', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 1 ? { ok: false, grund: 'offline', usage: null } : ok(a.n)) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0, 10));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange.
+  s.schreibe(strich('b', 0, 40));
+  await vi.advanceTimersByTimeAsync(4000);
+  await ruhig();
+  m.online();
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['a', 'a b']);
+});
+
+test('eine laufende Anfrage darf nach dem Ausschalten fertig werden', async () => {
+  const antworten: ((a: LeseAntwort) => void)[] = [];
+  const { m, aufrufe } = await mitleser({ antwort: () => new Promise((resolve) => antworten.push(resolve)) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 2));
+  await vi.advanceTimersByTimeAsync(1000);
+  await bis(() => aufrufe.length === 1); // a ist unterwegs, b wartet noch
+  m.setzeAn(false);
+  antworten[0](ok(1));
+  // Die Lesung zählt wie jede andere, b ist vergessen.
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  await bis(async () => (await speicher.zaehler('2026-11')).zeilen === 1);
+  await bis(() => wartendIst([]));
+  // Kommt nach dem Ausschalten „ohne Netz“ zurück, ist auch diese Zeile vergessen.
+  m.setzeAn(true);
+  s.schreibe(strich('c', 4));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 2);
+  m.setzeAn(false);
+  antworten[1]({ ok: false, grund: 'offline', usage: null });
+  await ruhig();
+  m.setzeAn(true);
+  m.online();
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['a', 'c']);
+  expect(await wartendIst([])).toBe(true);
+});
+
+test('„Ins Wörterbuch“, während das Wörterbuch für eine Anfrage gelesen wird: Das Wort bleibt in der Liste', async () => {
+  const engine = falscheEngine({ [WOERTERBUCH_PFAD]: '- Musterweg\n' });
+  const { m, aufrufe } = await mitleser({ engine });
+  // Ab jetzt hängt das Lesen des Wörterbuchs mit dem alten Text, bis der Test es freigibt.
+  let freigeben!: () => void;
+  const haengt = new Promise<void>((resolve) => (freigeben = resolve));
+  const lesen = engine.peek;
+  engine.peek = async (path: string) => {
+    const text = await lesen(path);
+    if (path === WOERTERBUCH_PFAD) await haengt;
+    return text;
+  };
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await ruhig();
+  const marke: Marke = { striche: ['x'], box: [0, 0, 10, 10], text: 'Talblick', art: 'unsicher' };
+  const fertig = m.insWoerterbuch(marke);
+  freigeben();
+  await fertig;
+  await bis(() => aufrufe.length === 1);
+  expect(m.woerterbuch.value).toEqual(['Musterweg', 'Talblick']);
+  expect((aufrufe[0].body as any).system[1].text).toContain('- Talblick');
+  expect(engine.map.get(WOERTERBUCH_PFAD)).toBe('- Musterweg\n- Talblick\n');
+});
+
+test('eine Anfrage während „Ins Wörterbuch“ liest das Wörterbuch erst nach dem Schreiben', async () => {
+  const engine = falscheEngine({ [WOERTERBUCH_PFAD]: '- Musterweg\n' });
+  const { m, aufrufe } = await mitleser({ engine });
+  // Das Schreiben hängt vor dem Nachsehen bei GitHub, bis der Test es freigibt.
+  let freigeben!: () => void;
+  const haengt = new Promise<void>((resolve) => (freigeben = resolve));
+  const nachsehen = engine.lookupFresh;
+  engine.lookupFresh = async (path: string) => {
+    await haengt;
+    return nachsehen(path);
+  };
+  const fertig = m.insWoerterbuch({ striche: ['x'], box: [0, 0, 10, 10], text: 'Talblick', art: 'unsicher' });
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  expect(m.woerterbuch.value).toEqual(['Musterweg', 'Talblick']);
+  freigeben();
+  await fertig;
+  await bis(() => aufrufe.length === 1);
+  expect((aufrufe[0].body as any).system[1].text).toContain('- Talblick');
+  expect(m.woerterbuch.value).toEqual(['Musterweg', 'Talblick']);
+});
+
+test('stop bricht die laufende Anfrage ab und verwirft ihre Antwort', async () => {
+  const { m, aufrufe } = await mitleser({
+    antwort: (a) => new Promise((resolve) => a.signal!.addEventListener('abort', () => resolve(ok(a.n)))),
+  });
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  m.stop();
+  expect(aufrufe[0].signal!.aborted).toBe(true);
+  await ruhig();
+  expect(m.zeilen(PFAD).value).toEqual([]);
+  expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 0, cents: 0 });
+  // Die Zeile bleibt vorgemerkt: Der nächste Mitleser schickt sie.
+  expect(await wartendIst(['a'])).toBe(true);
+});
+
+test('„Ins Wörterbuch“ nimmt das Wort sofort auf, vor jeder Anfrage kommt das Wörterbuch frisch', async () => {
+  const engine = falscheEngine({ [WOERTERBUCH_PFAD]: '# Wörterbuch\n\n- Musterweg\n' });
+  const { m, aufrufe } = await mitleser({ engine });
+  expect(m.woerterbuch.value).toEqual(['Musterweg']);
+  const marke: Marke = { striche: ['x'], box: [0, 0, 10, 10], text: 'Talblick', art: 'fehler', vorschlag: 'Talblik', fehlerArt: 'Rechtschreibung' };
+  const fertig = m.insWoerterbuch(marke);
+  expect(m.woerterbuch.value).toEqual(['Musterweg', 'Talblick']);
+  await fertig;
+  expect(engine.map.get(WOERTERBUCH_PFAD)).toBe('# Wörterbuch\n\n- Musterweg\n- Talblick\n');
+  // In Obsidian kommt ein Wort dazu: Die nächste Anfrage schickt es mit.
+  engine.map.set(WOERTERBUCH_PFAD, `${engine.map.get(WOERTERBUCH_PFAD)}- Bergau\n`);
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  expect((aufrufe[0].body as any).system[1].text).toBe('Wörterbuch (immer richtig geschrieben):\n- Musterweg\n- Talblick\n- Bergau');
+  expect(m.woerterbuch.value).toEqual(['Musterweg', 'Talblick', 'Bergau']);
+});
+
+/** Eine Zeile, die schon im Speicher liegt, als wäre sie früher gelesen worden. Ihr Strich `alt` liegt in Zeile 2 des Feldes. */
+const ALT: GeleseneZeile = { schluessel: 'alt', feld: 'notizen', box: [9.5, 193.5, 21, 21], text: 'Alte Zeile', striche: ['alt'], woerter: ['alt'], marken: [] };
+
+test('lässt sich der Eintrag einer Seite nicht laden, überschreibt nichts und schickt nichts doppelt', async () => {
+  await speicher.setzeSeite(PFAD, { zeilen: [ALT], ignoriert: ['x'] });
+  vi.spyOn(speicher, 'seite').mockRejectedValueOnce(new Error('kaputt'));
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.schreibe(strich('alt', 2)); // gemeldet, obwohl die Zeile schon gelesen ist: Sie darf nicht noch einmal gehen
+  s.schreibe(strich('neu', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 2);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['neu']);
+  const gespeichert = await speicher.seite(PFAD);
+  expect(gespeichert.zeilen.map((z) => z.schluessel)).toEqual(['alt', 'neu']);
+  expect(gespeichert.ignoriert).toEqual(['x']);
+});
+
+test('ohne weiteren Anlass lädt der Mitleser den Eintrag nach 60 s noch einmal', async () => {
+  vi.spyOn(speicher, 'seite').mockRejectedValueOnce(new Error('kaputt'));
+  const { m, aufrufe } = await mitleser();
+  seite(m).schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await ruhig();
+  // Ohne geladenen Eintrag wird nichts verglichen und nichts geschickt, die Striche bleiben fällig und vorgemerkt.
+  expect(aufrufe).toHaveLength(0);
+  expect(await wartendIst(['a'])).toBe(true);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+});
+
+test('zeilen(), ignoriert() und ignorieren laden nach einem Fehler beim nächsten Zugriff noch einmal', async () => {
+  await speicher.setzeSeite(PFAD, { zeilen: [ALT], ignoriert: ['x'] });
+  const laden = vi.spyOn(speicher, 'seite').mockRejectedValueOnce(new Error('kaputt'));
+  const { m } = await mitleser();
+  const zeilen = m.zeilen(PFAD);
+  await ruhig();
+  expect(zeilen.value).toEqual([]);
+  // Der nächste Zugriff lädt noch einmal und füllt dasselbe Signal.
+  expect(m.zeilen(PFAD)).toBe(zeilen);
+  await bis(() => zeilen.value.length === 1);
+  expect(m.ignoriert(PFAD).value).toEqual(new Set(['x']));
+  // „Ignorieren“ auf einer Seite, deren Eintrag sich nicht laden lässt, wirft und ändert nichts.
+  const andere = '07 Anhänge/Notizbuch/2026/2026-11-29 Tag.svg';
+  await speicher.setzeSeite(andere, { zeilen: [ALT], ignoriert: ['x'] });
+  const marke: Marke = { striche: ['y'], box: [0, 0, 10, 10], text: 'Musterweg', art: 'unsicher' };
+  laden.mockRejectedValueOnce(new Error('kaputt'));
+  await expect(m.ignorieren(andere, marke)).rejects.toThrow('kaputt');
+  expect(await speicher.seite(andere)).toEqual({ zeilen: [ALT], ignoriert: ['x'] });
+  await m.ignorieren(andere, marke);
+  expect(await speicher.seite(andere)).toEqual({ zeilen: [ALT], ignoriert: ['x', 'y'] });
+});
+
+test('lässt sich der Speicher beim Start nicht lesen, bleiben die alten Zeiträume, wie sie sind', async () => {
+  await speicher.setzeZeitraeume([{ von: 1000, bis: 2000 }]);
+  vi.spyOn(speicher, 'zeitraeume').mockRejectedValueOnce(new Error('kaputt'));
+  const { m } = await mitleser();
+  await vi.advanceTimersByTimeAsync(1000);
+  seite(m).schreibe(strich('a', 0)); // verlängert den neuen Zeitraum, gespeichert wird er nicht
+  await vi.advanceTimersByTimeAsync(4000);
+  await ruhig();
+  expect(await speicher.zeitraeume()).toEqual([{ von: 1000, bis: 2000 }]);
+});
+
+test('der Speicher öffnet neu, wenn Safari die Verbindung beendet', async () => {
+  let verbindung: IDBDatabase | undefined;
+  const echt = indexedDB.open.bind(indexedDB);
+  const spy = vi.spyOn(indexedDB, 'open').mockImplementation((...args: Parameters<IDBFactory['open']>) => {
+    const req = echt(...args);
+    req.addEventListener('success', () => (verbindung = req.result));
+    return req;
+  });
+  const eigener = await openLeseSpeicher('notizbuch-lesen-probe');
+  spy.mockRestore();
+  verbindung!.close();
+  await eigener.zaehle('2026-11', 1.5);
+  expect(await eigener.zaehler('2026-11')).toEqual({ zeilen: 1, cents: 1.5 });
+});

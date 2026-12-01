@@ -5,6 +5,7 @@ import { todayVienna } from '../lib/dates';
 import type { EraserMode, EraserSize } from '../lib/settings';
 import { fuellerPanel, type ButtonRect } from './FuellerPanel';
 import { inkPrefs, setInkPrefs } from './inkPrefs';
+import type { PruefenHooks } from './Lesemarken';
 import type { PageProps } from './PageView';
 import { routeHash } from './router';
 import { toolActions, type ActionButton, type ToolAction } from './toolActions';
@@ -26,6 +27,8 @@ export type InkToolsOptions = {
   filter: GestureFilter;
   /** Öffnet das Fenster „Frag Claude“. Ohne diese Angabe gibt es den Knopf in Rad und Lasche nicht. */
   onAsk?: () => void;
+  /** Der Knopf „Prüfen“ in Rad und Lasche, gleich nach „Frag Claude“: an oder aus, ob es pausiert, und das Umschalten. Ohne Angabe fehlt er. */
+  pruefen?: Pick<PruefenHooks, 'an' | 'pause' | 'umschalten'>;
 };
 
 export type Choose = { tool(t: Tool): void; pen(p: PenKind, from?: ButtonRect): void; color(c: InkColor): void; width(w: WidthName): void; eraserSize(s: EraserSize): void; eraserMode(m: EraserMode): void };
@@ -92,6 +95,8 @@ export function inkTools(o: InkToolsOptions): InkTools {
         return o.surface.current?.zoomToFit();
       case 'ask':
         return o.onAsk?.();
+      case 'pruefen':
+        return o.pruefen?.umschalten();
       case 'exit':
         return o.onVollbildAus?.();
     }
@@ -108,6 +113,8 @@ export function inkTools(o: InkToolsOptions): InkTools {
         canForward: o.nav?.canForward ?? false,
         stepLabels: o.nav?.labels ?? ['Zurück', 'Weiter'],
         canAsk: o.onAsk !== undefined,
+        pruefenAn: o.pruefen?.an,
+        pruefenPause: o.pruefen?.pause,
       })
     : null;
 

@@ -118,7 +118,8 @@ function withNumbers(usage: Usage, next: Record<string, unknown>): Usage {
   return merged;
 }
 
-function headers(key: string): Record<string, string> {
+/** Die Kopfzeilen jeder Anfrage an die Schnittstelle. Der Schlüssel steht nur hier. */
+export function apiHeaders(key: string): Record<string, string> {
   return {
     'content-type': 'application/json',
     'x-api-key': key.trim(),
@@ -228,7 +229,7 @@ export async function askClaude(o: {
     const send = o.fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
     const res = await send(API_URL, {
       method: 'POST',
-      headers: headers(o.key),
+      headers: apiHeaders(o.key),
       body: JSON.stringify({
         model: MODEL_IDS[o.model],
         max_tokens: MAX_TOKENS,
@@ -321,7 +322,7 @@ export async function checkKey(key: string, model: KiModel, fetchFn?: typeof fet
     const send = fetchFn ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
     const res = await send(COUNT_URL, {
       method: 'POST',
-      headers: headers(key),
+      headers: apiHeaders(key),
       body: JSON.stringify({ model: MODEL_IDS[model], messages: [{ role: 'user', content: 'Hallo' }] }),
       signal: abort.signal,
     });

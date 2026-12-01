@@ -1,5 +1,6 @@
 import { isValidDay, weekDays } from '../lib/dates';
 import { istTabelle } from '../lib/meetings';
+import { strichSchluessel } from '../lesen/schluessel';
 import { outlineDOf } from './outline';
 import { BLEISTIFT_OPACITY, PENS, isShape, type PenKind } from './pens';
 import { repairOldLine } from './repair';
@@ -8,6 +9,7 @@ import {
   INK,
   PAGE_H,
   PAGE_W,
+  type Bestaetigung,
   type FieldBox,
   type StrokeColor,
   type Page,
@@ -49,6 +51,9 @@ const FREI = 'frei';
 /** Kopfangaben der Datei. Als Meta-Schlüssel gäben sie doppelte Attribute und machten die Datei unlesbar. */
 const HEADER_KEYS = new Set(['notizbuch', 'seite', 'schluessel']);
 const META_KEY = /^[a-z][a-z0-9]*$/;
+/** Grenzen für bestätigte Wörter beim Lesen: Was darüber liegt, stammt nicht von dieser App und fällt weg. */
+const WORT_MAX = 100;
+const ZEILE_MAX = 500;
 
 type Attr = [name: string, value: string];
 
@@ -120,7 +125,7 @@ export function storedForm(s: Stroke): Stroke {
  * Ein <path> je Strich. Orte (x und y in `data-linie`, alle Zahlen in `d`) und die Breiten in `data-linie` mit höchstens zwei
  * Nachkommastellen, Nennbreite (`data-breite`), Zeit (`data-t`) und `stroke-width` mit höchstens einer.
  */
-function strokeMarkup(s: Stroke): string {
+export function strokeMarkup(s: Stroke): string {
   if (isShape(s.tool)) {
     const list: Attr[] = [
       ['data-id', s.id],
@@ -151,7 +156,7 @@ function strokeMarkup(s: Stroke): string {
 }
 
 /** Index des ersten Feldes, das die Mitte des Rahmens um die Punkte enthält (Ränder zählen mit), sonst -1. */
-function fieldIndex(fields: readonly FieldBox[], pts: readonly Pt[]): number {
+export function fieldIndex(fields: readonly Pick<FieldBox, 'id' | 'rect'>[], pts: readonly Pt[]): number {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
@@ -184,7 +189,18 @@ function pageDate(p: Page): string {
 /** Eine Feldgruppe, wie sie in der Datei steht: `paths` sind fertige <path>-Texte. */
 type OutGroup = { feld: string; datum: string; paths: string[]; tools?: PenKind[] };
 
-function writeSvg(head: Pick<Page, 'kind' | 'key' | 'meta'>, background: string, groups: OutGroup[], tools: ReadonlySet<PenKind>): string {
+/** Nur die Bestätigungen, deren Striche alle in `ids` sind. Eine Bestätigung ohne ihr Wort auf der Seite hätte keinen Sinn mehr. */
+function mitStrichen(liste: readonly Bestaetigung[], ids: ReadonlySet<string>): Bestaetigung[] {
+  return liste.filter((b) => b.striche.every((id) => ids.has(id)));
+}
+
+function writeSvg(
+  head: Pick<Page, 'kind' | 'key' | 'meta'>,
+  background: string,
+  groups: OutGroup[],
+  tools: ReadonlySet<PenKind>,
+  bestaetigt: readonly Bestaetigung[],
+): string {
   const root: Attr[] = [
     ['xmlns', SVG_NS],
     ['viewBox', `0 0 ${PAGE_W} ${PAGE_H}`],
@@ -200,6 +216,8 @@ function writeSvg(head: Pick<Page, 'kind' | 'key' | 'meta'>, background: string,
   const lines = [`<svg${attrs(root)}>`];
   if (tools.has('bleistift')) lines.push(`  <defs>${PENCIL_FILTER}</defs>`);
   lines.push(`  <g data-hintergrund="1">${background}</g>`);
+  // Direkt unter <svg>: Dort liest das Render-Skript im Vault den Block (nur mit data-lesungen="1") und gibt die Wörter je Feld aus.
+  if (bestaetigt.length) lines.push(`  <metadata data-lesungen="1">${escText(JSON.stringify(bestaetigt))}</metadata>`);
   for (const g of groups) {
     if (!g.paths.length) continue;
     const open: Attr[] = [['data-feld', g.feld]];
@@ -215,19 +233,23 @@ function writeSvg(head: Pick<Page, 'kind' | 'key' | 'meta'>, background: string,
  * Feldnamen), nur unzulässige XML-Zeichen werden daraus entfernt. Ein Strich kommt in das erste Feld, das die Mitte seines Rahmens enthält, sonst in die Gruppe „frei“.
  * Die Gruppen stehen in der Reihenfolge der Felder, „frei“ zuletzt, und nur wenn sie Striche enthalten. Striche ohne
  * Punkte werden nicht geschrieben. Meta-Daten werden zu `data-<schlüssel>` am <svg>, Schlüssel außerhalb von
- * `[a-z][a-z0-9]*` fallen weg.
+ * `[a-z][a-z0-9]*` fallen weg. Bestätigte Wörter (`bestaetigt`) kommen als `<metadata data-lesungen="1">` mit JSON-Text hinter
+ * die Hintergrundgruppe, aber nur die, deren Striche alle geschrieben werden, und nur wenn es welche gibt: Eine Seite ohne
+ * Bestätigungen bleibt Byte für Byte wie vor dieser Erweiterung, die Formatversion bleibt dieselbe.
  */
 export function serializePage(p: Page, fields: FieldBox[], background: string): string {
   const groups: OutGroup[] = fields.map((f) => ({ feld: f.id, datum: f.datum, paths: [] }));
   const frei: OutGroup = { feld: FREI, datum: pageDate(p), paths: [] };
   const tools = new Set<PenKind>();
+  const ids = new Set<string>();
   for (const s of p.strokes) {
     if (!s.pts.length) continue;
     tools.add(s.tool);
+    ids.add(s.id);
     const i = fieldIndex(fields, s.pts);
     (i < 0 ? frei : groups[i]).paths.push(strokeMarkup(s));
   }
-  return writeSvg(p, stripInvalid(background), [...groups, frei], tools);
+  return writeSvg(p, stripInvalid(background), [...groups, frei], tools, mitStrichen(p.bestaetigt ?? [], ids));
 }
 
 /**
@@ -249,7 +271,13 @@ export function belegteFelder(strokes: readonly Stroke[], fields: readonly Field
 /** Ein gelesener Strich mit seinem <path>, aus dem das Zusammenführen den Text noch einmal schreibt. */
 type Item = { stroke: Stroke; el: Element };
 type Group = { feld: string; datum: string; items: Item[] };
-type Doc = { head: Pick<Page, 'kind' | 'key' | 'meta'>; background: Element | null; groups: Group[] };
+type Doc = {
+  head: Pick<Page, 'kind' | 'key' | 'meta'>;
+  background: Element | null;
+  groups: Group[];
+  /** Die gültigen bestätigten Wörter, deren Striche alle in der Datei stehen. */
+  bestaetigt: Bestaetigung[];
+};
 
 /** Zahl aus einem Attribut, `null` wenn das Attribut fehlt, leer ist oder keine endliche Zahl enthält. */
 function toNumber(value: string | null): number | null {
@@ -298,6 +326,36 @@ function readStroke(el: Element): Stroke | null {
   return { id, tool: pen, color: color0, widthMm, t, w, pts: points.map((p) => ({ x: p.x, y: p.y, w })) };
 }
 
+/** Eine Bestätigung aus dem JSON, oder `null`, wenn Form oder Länge nicht stimmen. */
+function readBestaetigung(value: unknown): Bestaetigung | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { wort, zeile, striche } = value as Record<string, unknown>;
+  if (typeof wort !== 'string' || wort.length < 1 || wort.length > WORT_MAX) return null;
+  if (typeof zeile !== 'string' || zeile.length > ZEILE_MAX) return null;
+  if (!Array.isArray(striche) || striche.length === 0 || !striche.every((id) => typeof id === 'string')) return null;
+  return { wort, zeile, striche: striche as string[] };
+}
+
+/**
+ * Die bestätigten Wörter aus dem ersten `<metadata data-lesungen="1">` unter `<svg>`. Kaputtes JSON und ungültige Einträge
+ * fallen still weg: Eine Seite darf an so einem Block nie unlesbar werden.
+ */
+function readBestaetigt(root: Element): Bestaetigung[] {
+  const block = Array.from(root.children).find((el) => el.localName === 'metadata' && el.getAttribute('data-lesungen') === '1');
+  if (!block) return [];
+  let json: unknown;
+  try {
+    json = JSON.parse(block.textContent ?? '');
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(json)) return [];
+  return json.flatMap((value) => {
+    const b = readBestaetigung(value);
+    return b ? [b] : [];
+  });
+}
+
 function readDoc(svg: string): Doc {
   // Ein Byte-Order-Mark am Anfang (Windows-Editoren speichern „UTF-8 mit BOM“) ist für den Browser ein XML-Fehler.
   const text = svg.charCodeAt(0) === 0xfeff ? svg.slice(1) : svg;
@@ -338,7 +396,8 @@ function readDoc(svg: string): Doc {
     groups.push({ feld: g.getAttribute('data-feld') ?? FREI, datum: g.getAttribute('data-datum') ?? '', items });
   }
   const pageKey = root.getAttribute('data-schluessel') ?? '';
-  return { head: { kind: kind as PageKind, key: pageKey, meta }, background, groups };
+  const ids = new Set(groups.flatMap((g) => g.items.map((item) => item.stroke.id)));
+  return { head: { kind: kind as PageKind, key: pageKey, meta }, background, groups, bestaetigt: mitStrichen(readBestaetigt(root), ids) };
 }
 
 /**
@@ -347,10 +406,13 @@ function readDoc(svg: string): Doc {
  * Strichs. Alte, gezoomt geschriebene Striche von Füllfeder und Bleistift kommen repariert zurück (`repairOldLine`), die nächste
  * Speicherung legt sie so ab. Wirft einen Fehler, wenn die Datei kein SVG ist, keine Seite des Notizbuchs oder von einem unbekannten
  * Seitentyp. Fehlt der Schlüssel, ist er leer.
+ * Bestätigte Wörter kommen als `bestaetigt` zurück, nur gültige mit allen Strichen auf der Seite. Ohne solche fehlt das Feld.
  */
 export function parsePage(svg: string): Page {
-  const { head, groups } = readDoc(svg);
-  return { ...head, strokes: groups.flatMap((g) => g.items.map((item) => item.stroke)) };
+  const { head, groups, bestaetigt } = readDoc(svg);
+  const page: Page = { ...head, strokes: groups.flatMap((g) => g.items.map((item) => item.stroke)) };
+  if (bestaetigt.length) page.bestaetigt = bestaetigt;
+  return page;
 }
 
 // ---------- Zusammenführen ----------
@@ -382,6 +444,22 @@ function pathMarkup(el: Element): string {
 /** Die `id`s aller Striche einer Seite. */
 function strokeIds(doc: Doc): Set<string> {
   return new Set(doc.groups.flatMap((g) => g.items.map((item) => item.stroke.id)));
+}
+
+/**
+ * Die bestätigten Wörter aus drei Fassungen, Schlüssel ist `strichSchluessel(striche)`. Mit `base`: Eine Bestätigung, die in
+ * `base` stand und in `ours` oder `theirs` fehlt, wurde dort herausgenommen und bleibt weg. Jede, die `base` nicht hatte, bleibt.
+ * Bei gleichem Schlüssel gilt `ours`. Ohne `base` (`null`) werden beide vereinigt. Die Striche prüft der Aufrufer am Ergebnis.
+ */
+function mergeBestaetigt(ours: readonly Bestaetigung[], theirs: readonly Bestaetigung[], base: readonly Bestaetigung[] | null): Bestaetigung[] {
+  const key = (b: Bestaetigung) => strichSchluessel(b.striche);
+  const inOurs = new Set(ours.map(key));
+  const inTheirs = new Set(theirs.map(key));
+  const inBase = new Set((base ?? []).map(key));
+  const merged = new Map<string, Bestaetigung>();
+  for (const b of ours) if (!inBase.has(key(b)) || inTheirs.has(key(b))) merged.set(key(b), b);
+  for (const b of theirs) if (!merged.has(key(b)) && (!inBase.has(key(b)) || inOurs.has(key(b)))) merged.set(key(b), b);
+  return [...merged.values()];
 }
 
 /** Die Ausgangsfassung. `null`, wenn sie sich nicht lesen lässt: Dann gibt es keine Grundlage, und es gilt die Vereinigung. */
@@ -441,6 +519,9 @@ function preferTheirs(ours: Record<string, string>, theirs: Record<string, strin
  *   bleiben.
  * - Striche sind unveränderlich, ein Strich ist da oder nicht. Steht einer in `baseSvg` und fehlt in einer der beiden
  *   Fassungen, wurde er dort radiert und bleibt auch im Ergebnis weg. Jeder Strich, der in `baseSvg` nicht stand, bleibt.
+ * - Bestätigte Wörter (Schlüssel: die Striche): Steht eine in `baseSvg` und fehlt in einer der beiden Fassungen, wurde sie dort
+ *   herausgenommen und bleibt weg, jede, die `baseSvg` nicht hatte, bleibt, bei gleichem Schlüssel gilt `oursSvg`. Danach fällt
+ *   jede weg, von deren Strichen einer im Ergebnis fehlt.
  * Ohne `baseSvg`, oder wenn sie sich nicht lesen lässt, werden die Striche vereinigt (was nur eine Seite radiert hat, kommt
  * zurück: Ob radiert wurde, ließe sich nur raten). Bei den Kopfdaten gilt dann, was `theirsSvg` angibt, und `oursSvg` füllt
  * nur, was dort fehlt oder leer ist: Ohne Ausgangspunkt kannte dieses Gerät die Datei nicht, ihre Geschichte steht in
@@ -457,6 +538,7 @@ export function mergePages(oursSvg: string, theirsSvg: string, baseSvg?: string)
     const theirIds = strokeIds(theirs);
     for (const id of strokeIds(base)) if (!seen.has(id) || !theirIds.has(id)) erased.add(id);
   }
+  const kept = new Set<string>();
   const groups: OutGroup[] = ours.groups.map((g) => ({
     feld: g.feld,
     datum: g.datum,
@@ -466,6 +548,7 @@ export function mergePages(oursSvg: string, theirsSvg: string, baseSvg?: string)
   ours.groups.forEach((g, i) => {
     for (const item of g.items) {
       if (erased.has(item.stroke.id)) continue;
+      kept.add(item.stroke.id);
       groups[i].paths.push(pathMarkup(item.el));
       groups[i].tools!.push(item.stroke.tool);
     }
@@ -474,6 +557,7 @@ export function mergePages(oursSvg: string, theirsSvg: string, baseSvg?: string)
     for (const item of g.items) {
       if (seen.has(item.stroke.id) || erased.has(item.stroke.id)) continue;
       seen.add(item.stroke.id);
+      kept.add(item.stroke.id);
       let target = groups.find((x) => x.feld === g.feld && x.datum === g.datum);
       if (!target) {
         target = { feld: g.feld, datum: g.datum, paths: [], tools: [] };
@@ -487,5 +571,6 @@ export function mergePages(oursSvg: string, theirsSvg: string, baseSvg?: string)
   const background = ours.background ? Array.from(ours.background.childNodes, (child) => markup(child)).join('') : '';
   const meta = base ? mergeMeta(ours.head.meta, theirs.head.meta, base.head.meta) : preferTheirs(ours.head.meta, theirs.head.meta);
   const tools = new Set<PenKind>(ordered.flatMap((g) => g.tools ?? []));
-  return writeSvg({ ...ours.head, meta }, background, ordered, tools);
+  const bestaetigt = mitStrichen(mergeBestaetigt(ours.bestaetigt, theirs.bestaetigt, base ? base.bestaetigt : null), kept);
+  return writeSvg({ ...ours.head, meta }, background, ordered, tools, bestaetigt);
 }

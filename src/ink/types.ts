@@ -53,6 +53,13 @@ export type Stroke = {
 
 export type PageKind = 'tag' | 'woche' | 'monat' | 'besprechung' | 'sperren';
 
+/**
+ * Ein Wort, das die Schreiberin bestätigt hat, nachdem Claude es unsicher gelesen hatte. `wort` ist die bestätigte Lesung,
+ * `zeile` die Zeile, in der es stand, `striche` die `id`s der Striche des Wortes. Sie zählt nur, solange alle diese Striche
+ * auf der Seite sind: Wer ein Wort radiert oder umschreibt, hebt die Bestätigung damit auf.
+ */
+export type Bestaetigung = { wort: string; zeile: string; striche: string[] };
+
 export type Page = {
   kind: PageKind;
   /** Tag `2026-10-29`, Woche `2026-W44`, Monat `2026-10`; bei einer Besprechung ein beliebiger Schlüssel. */
@@ -60,6 +67,8 @@ export type Page = {
   /** Zusatzangaben der Seite, bei Besprechungen Thema, Datum, Zeit, Ort, Projekt und Seitennummer. */
   meta: Record<string, string>;
   strokes: Stroke[];
+  /** Bestätigte Wörter, nur wenn es welche gibt. Die Seitendatei hält sie in einem `<metadata>`-Block. */
+  bestaetigt?: Bestaetigung[];
 };
 
 /** Ein Feld der Seite. `rect` ist `[x, y, Breite, Höhe]` in Seiteneinheiten. */
