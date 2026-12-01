@@ -83,11 +83,12 @@ const COPY_LABEL: Record<CopyState, string> = {
 
 const ignore = (): void => undefined;
 
-/** Markdown als Bauteile, nur zum Lesen (die Antwort und die Notiz der Ansicht zum Lesen): Aufgaben haben ein gesperrtes Kästchen, es gibt keinen Stift und nichts zu bearbeiten. */
+/** Markdown als Bauteile, nur zum Lesen (die Antwort und die Notiz der Ansicht zum Lesen): Aufgaben haben ein gesperrtes Kästchen, es gibt keinen Stift, keine Sprechblase und nichts zu bearbeiten. */
 export function readOnlyNodes(md: string): ComponentChildren {
   const ctx: NoteContext = {
     lines: md.split('\n'),
     editing: null,
+    answering: null,
     draft: { current: '' },
     readOnly: true,
     onToggle: ignore,
@@ -96,6 +97,9 @@ export function readOnlyNodes(md: string): ComponentChildren {
     onSave: ignore,
     onCancel: ignore,
     onBetra: ignore,
+    onAnswerStart: ignore,
+    onAnswer: () => Promise.resolve(false),
+    onAnswerCancel: ignore,
   };
   return noteToVNodes(renderNote(md), ctx);
 }

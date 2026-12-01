@@ -1,8 +1,8 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { addToNote, editLine, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
+import { addToNote, answerLine, cleanAnswer, editLine, findAnswerPoint, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
 import { parseSections, visibleText } from '../lib/dailyNote';
-import type { Day } from '../lib/dates';
+import { todayVienna, type Day } from '../lib/dates';
 import { dailyNotePath } from '../lib/filenames';
 import { renderNote } from '../lib/markdown';
 import type { Rect } from '../pages/layouts';
@@ -17,8 +17,9 @@ import { announceNoteWrite, noteQueue, onNoteWrite } from './noteQueue';
 import { FAILED } from './texts';
 
 // Die Karte „Morgenbriefing“ der Tagesseite: die Tagesnotiz (`05 Daily Notes/<Tag>.md`) zum Lesen, Abhaken, Bearbeiten und
-// Ergänzen, dazu die Betra-Nr. an den Erinnerungen „Betra anmelden“. Was die Karte schreibt, geht immer vom neuesten Text der
-// Notiz aus, trifft nur die Zeile, die man angetippt hat, und lässt alles andere unberührt, auch die Marker `%%…%%` (die
+// Ergänzen, dazu die Betra-Nr. an den Erinnerungen „Betra anmelden“ und Antworten unter den Punkten (eine neue, eingerückte
+// Zeile `- Antwort (TT.MM.): … %%antwort%%`, die die Abendroutine verarbeitet). Was die Karte schreibt, geht immer vom neuesten
+// Text der Notiz aus, trifft nur die Zeile, die man angetippt hat, und lässt alles andere unberührt, auch die Marker `%%…%%` (die
 // Betra-Nr. kommt als Wort in den Marker ihrer Zeile). Geschrieben wird erst, wenn die Notiz einmal gelesen ist.
 //
 // Jeder Tipp zählt: Was während eines Vorgangs angetippt wird, reiht sich hinter ihn ein (`noteQueue`, dieselbe Warteschlange wie
@@ -59,6 +60,11 @@ type Phase = 'laden' | 'bereit' | 'offline' | 'nichtGeladen' | 'unlesbar';
 type Notice = { text: string; alert: boolean };
 /** `source` ist die Zeile, wie die Bearbeitung sie kennt (damit nur genau diese Zeile geändert wird), `saving` das laufende Speichern. */
 type Editing = { line: number; source: string; saving: boolean };
+/**
+ * Der Punkt, an dem geantwortet wird: `source` ist seine Zeile, wie die Karte sie kennt, `saving` das laufende Senden. `nr` zählt
+ * die geöffneten Felder: Daran erkennt ein Senden, ob sein Feld noch offen ist (nach Abbrechen kann schon ein neues offen sein).
+ */
+type Answering = { line: number; source: string; saving: boolean; nr: number };
 
 type State = {
   phase: Phase;
@@ -66,7 +72,9 @@ type State = {
   text: string | null;
   notice: Notice | null;
   editing: Editing | null;
-  /** Der Text einer Bearbeitung, deren Zeile es nicht mehr gibt. Er bleibt zum Kopieren stehen, bis jemand ihn schließt. */
+  /** Das offene Antwortfeld. Bearbeiten und Antworten laufen nie gleichzeitig (sie teilen sich das Getippte, `draft`). */
+  answering: Answering | null;
+  /** Der Text einer Bearbeitung oder Antwort, deren Zeile es nicht mehr gibt. Er bleibt zum Kopieren stehen, bis jemand ihn schließt. */
   rescued: string | null;
   /** Die Zeile, deren Stift den Fokus bekommt, sobald die Bearbeitung zu Ende ist (wer mit der Tastatur arbeitet, bleibt dort). */
   focus: number | null;
@@ -76,16 +84,17 @@ type State = {
   open: Record<string, boolean>;
 };
 
-const START: State = { phase: 'laden', text: null, notice: null, editing: null, rescued: null, focus: null, pending: 0, open: {} };
+const START: State = { phase: 'laden', text: null, notice: null, editing: null, answering: null, rescued: null, focus: null, pending: 0, open: {} };
 
 /**
  * Der Text ist neu (gelesen oder geschrieben): Eine offene Bearbeitung bleibt an ihrer Zeile, auch wenn die verrutscht ist.
  * Hat sich die Zeile geändert, gilt sie ab jetzt in ihrer neuen Fassung, und das Getippte bleibt im Feld (ein Hinweis sagt es).
- * Gibt es die Zeile nicht mehr, ist die Bearbeitung zu Ende, und was getippt war, bleibt zum Kopieren stehen.
+ * Gibt es die Zeile nicht mehr, ist die Bearbeitung zu Ende, und was getippt war, bleibt zum Kopieren stehen. Ein offenes
+ * Antwortfeld bleibt ebenso bei seinem Punkt (siehe `answerShown`).
  */
 function shown(state: State, latest: string | null, draft: string): Partial<State> {
   const editing = state.editing;
-  if (!editing) return { text: latest };
+  if (!editing) return state.answering ? answerShown(state.answering, latest, draft) : { text: latest };
   const found = relocate(latest, editing.source, editing.line);
   if (found === null) {
     const typed = draft.trim() !== '' && draft.trim() !== visibleText(editing.source);
@@ -97,6 +106,22 @@ function shown(state: State, latest: string | null, draft: string): Partial<Stat
     return { text: latest, editing: { ...editing, line: found.line, source: found.source }, notice: { text: STALE_NOTICE, alert: false } };
   }
   return { text: latest, editing: { ...editing, line: found.line } };
+}
+
+/**
+ * `shown` für ein offenes Antwortfeld: Der Punkt wird gesucht wie beim Schreiben der Antwort (`findAnswerPoint`: dieselbe Zeile,
+ * auch inzwischen abgehakt, sonst über `ob:` oder `todo:`), und das Feld zieht mit ihm um, ohne Hinweis: Die Antwort gehört
+ * weiter unter diesen Punkt. Gibt es ihn nicht mehr, geht das Feld zu, und was getippt war, bleibt zum Kopieren stehen.
+ */
+function answerShown(answering: Answering, latest: string | null, draft: string): Partial<State> {
+  const found = findAnswerPoint(latest, answering.source, answering.line);
+  if (found === null) {
+    // Ohne Getipptes gibt es nichts zu retten, und der Hinweis verspricht keinen Text zum Kopieren (wie bei der Bearbeitung).
+    return cleanAnswer(draft) !== null
+      ? { text: latest, answering: null, rescued: draft, notice: { text: GONE, alert: false } }
+      : { text: latest, answering: null, notice: { text: STALE_NOTICE, alert: false } };
+  }
+  return { text: latest, answering: { ...answering, line: found.line, source: found.source } };
 }
 
 /** Was ein Vorgang an der Notiz tut: den neuen Text, `'stale'` (die Zeile gibt es so nicht mehr) oder `null` (nichts zu tun). */
@@ -118,8 +143,10 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const current = useRef(state);
   const gone = useRef(false);
   const root = useRef<HTMLElement>(null);
-  /** Was im Eingabefeld der Bearbeitung steht. Das Feld hält es selbst, die Karte erfährt es hier, ohne neu zu zeichnen. */
+  /** Was im Eingabefeld der Bearbeitung oder der Antwort steht. Das Feld hält es selbst, die Karte erfährt es hier, ohne neu zu zeichnen. */
   const draft = useRef('');
+  /** Die Nummer des zuletzt geöffneten Antwortfelds (`Answering.nr`). */
+  const answerCount = useRef(0);
   /** Die Großansicht („Briefing durchgehen“) ist offen. */
   const [gross, setGross] = useState(false);
 
@@ -136,13 +163,13 @@ export function BriefingCard({ engine, day, rect }: Props) {
         const { text, unknown } = await engine.lookup(path);
         update((now) => {
           // Ob es die Notiz gibt, ist offen: Was die Karte schon zeigt, bleibt.
-          if (unknown) return now.phase === 'bereit' ? {} : { phase: 'offline', text: null, editing: null };
+          if (unknown) return now.phase === 'bereit' ? {} : { phase: 'offline', text: null, editing: null, answering: null };
           return { ...shown(now, text, draft.current), phase: 'bereit' };
         });
       } catch (error) {
         update((now) => {
           // Ein Text, der sich nicht lesen lässt (kein UTF-8), bleibt kaputt: Die Karte zeigt nichts davon und schreibt nichts.
-          if (isNotUtf8(error)) return { phase: 'unlesbar', text: null, editing: null };
+          if (isNotUtf8(error)) return { phase: 'unlesbar', text: null, editing: null, answering: null };
           // Jeder andere Fehler (zum Beispiel ein Serverfehler) kann beim nächsten Mal gelingen. Was schon da ist, bleibt.
           return now.phase === 'bereit' ? {} : { phase: 'nichtGeladen' };
         });
@@ -206,10 +233,10 @@ export function BriefingCard({ engine, day, rect }: Props) {
    * Ein Vorgang an der Notiz. Er läuft in der Warteschlange und liest zuerst den neuesten Text (`lookupFresh`: von GitHub, wenn
    * der letzte Blick dort länger als 30 Sekunden her ist). `change` bekommt ihn und liefert den neuen Text, `'stale'` (die Zeile
    * gibt es so nicht mehr: nichts schreiben, den neuen Stand zeigen und es sagen) oder `null` (nichts zu tun). `after` sagt, was
-   * nach dem Schreiben sonst noch anders ist. `saves`: Der Vorgang speichert die offene Bearbeitung. Scheitert etwas, steht
-   * danach wieder da, was wirklich in der Notiz ist.
+   * nach dem Schreiben sonst noch anders ist (es bekommt den Zustand von dann). `saves`: Der Vorgang speichert die offene
+   * Bearbeitung. Scheitert etwas, steht danach wieder da, was wirklich in der Notiz ist.
    */
-  const act = (change: Change, o: { after?: () => Partial<State>; saves?: boolean } = {}): Promise<Outcome> => {
+  const act = (change: Change, o: { after?: (now: State) => Partial<State>; saves?: boolean } = {}): Promise<Outcome> => {
     update((now) => ({ pending: now.pending + 1, notice: null }));
     return noteQueue(engine, path)(async (): Promise<Outcome> => {
       try {
@@ -233,7 +260,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
         }
         await engine.write(path, result.text, 'md');
         update((now) => {
-          const patch = o.after?.() ?? {};
+          const patch = o.after?.(now) ?? {};
           // Wartet noch ein Vorgang hinter diesem, zeigt die Karte schon dessen Haken: Den Stand dieses Vorgangs zu zeigen ließe
           // ihn kurz zurückspringen. Der letzte Vorgang zeigt den Stand der Notiz.
           return now.pending > 1 ? patch : { ...patch, ...shown({ ...now, ...patch }, result.text, draft.current) };
@@ -276,7 +303,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
 
   const onEdit = (line: number, source: string) => {
     const now = current.current;
-    if (locked || now.phase !== 'bereit' || now.editing) return;
+    // Während ein Antwortfeld offen ist, wird nicht bearbeitet: Beide teilen sich das Getippte (`draft`).
+    if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
     draft.current = visibleText(source);
     update({ editing: { line, source, saving: false }, notice: null });
   };
@@ -324,6 +352,51 @@ export function BriefingCard({ engine, day, rect }: Props) {
     });
   };
 
+  /** Öffnet das Antwortfeld unter dem Punkt, dessen Sprechblase man angetippt hat. Es beginnt leer. */
+  const onAnswerStart = (line: number, source: string) => {
+    const now = current.current;
+    if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
+    draft.current = '';
+    answerCount.current += 1;
+    update({ answering: { line, source, saving: false, nr: answerCount.current }, notice: null });
+  };
+
+  const onAnswerCancel = () => update({ answering: null });
+
+  /**
+   * Schreibt die Antwort unter den Punkt, in der Warteschlange wie jede Änderung (`answerLine`: mit dem heutigen Tag, hinter die
+   * Zeilen, die schon darunter stehen). `true`, wenn sie in der Notiz steht: Dann geht das Feld zu. Ohne sichtbaren Text passiert
+   * nichts, und das Feld bleibt offen. Gibt es den Punkt nicht mehr, wird nichts geschrieben, das Feld geht zu, und der Text bleibt
+   * zum Kopieren stehen. Ließ sich nichts schreiben (etwa ohne Netz), bleibt das Feld mit dem Text offen für einen neuen Versuch.
+   * Das alles betrifft nur das Feld, aus dem gesendet wurde: Hat jemand während des Sendens abgebrochen und an einem Punkt ein
+   * neues Feld geöffnet, bleibt das neue, wie es ist (das Senden selbst läuft zu Ende, es lässt sich nicht zurückholen).
+   */
+  const onAnswer = async (text: string): Promise<boolean> => {
+    const now = current.current;
+    const a = now.answering;
+    if (locked || !a || a.saving || now.phase !== 'bereit' || cleanAnswer(text) === null) return false;
+    update({ answering: { ...a, saving: true } });
+    /** Das Feld, aus dem gesendet wurde, ist noch offen. */
+    const sending = (later: State) => later.answering?.nr === a.nr;
+    const outcome = await act(
+      (latest) => {
+        const result = answerLine(latest, a.line, a.source, text, todayVienna());
+        return result.ok ? { text: result.text } : 'stale';
+      },
+      { after: (later) => (sending(later) ? { answering: null } : {}) },
+    );
+    if (outcome === 'written') {
+      announceNoteWrite(engine, path);
+      return true;
+    }
+    if (outcome === 'stale') {
+      update((later) => (sending(later) ? { answering: null, rescued: text, notice: { text: GONE, alert: false } } : {}));
+      return false;
+    }
+    update((later) => (later.answering && sending(later) ? { answering: { ...later.answering, saving: false } } : {}));
+    return false;
+  };
+
   /** Ergänzt die Notiz. `true`, wenn der Eintrag in der Notiz steht. */
   const onAdd = async (wanted: string, asTask: boolean): Promise<boolean> => {
     const now = current.current;
@@ -345,8 +418,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
     update((now) => ({ open: { ...now.open, [heading]: !(now.open[heading] ?? OPEN_AT_START.has(heading)) } }));
 
   // Die Handler, die die Notiz kennt, bleiben dieselben Funktionen: So ändert sich ihr Kontext nur, wenn sich wirklich etwas ändert.
-  const api = useRef({ onToggle, onEdit, onSave, onCancel, onBetra });
-  api.current = { onToggle, onEdit, onSave, onCancel, onBetra };
+  const api = useRef({ onToggle, onEdit, onSave, onCancel, onBetra, onAnswerStart, onAnswer, onAnswerCancel });
+  api.current = { onToggle, onEdit, onSave, onCancel, onBetra, onAnswerStart, onAnswer, onAnswerCancel };
   const handlers = useMemo(
     () => ({
       onToggle: (line: number, source: string) => api.current.onToggle(line, source),
@@ -355,6 +428,9 @@ export function BriefingCard({ engine, day, rect }: Props) {
       onSave: (text: string) => api.current.onSave(text),
       onCancel: () => api.current.onCancel(),
       onBetra: (line: number, source: string, nummer: string) => api.current.onBetra(line, source, nummer),
+      onAnswerStart: (line: number, source: string) => api.current.onAnswerStart(line, source),
+      onAnswer: (text: string) => api.current.onAnswer(text),
+      onAnswerCancel: () => api.current.onAnswerCancel(),
     }),
     [],
   );
@@ -375,11 +451,16 @@ export function BriefingCard({ engine, day, rect }: Props) {
     return { intro: intro.trim() === '' ? '' : intro, parts };
   }, [state.text, state.open, sections, lines.length]);
 
-  // Die Bauteile der Notiz entstehen nur neu, wenn sich Text, Abschnitte oder die Bearbeitung ändern. Das Getippte gehört nicht
-  // dazu (es steht im Feld selbst): Sonst würde bei jedem Zeichen die ganze Notiz neu zerlegt.
+  // Die Bauteile der Notiz entstehen nur neu, wenn sich Text, Abschnitte, die Bearbeitung oder das Antwortfeld ändern. Das
+  // Getippte gehört nicht dazu (es steht im Feld selbst): Sonst würde bei jedem Zeichen die ganze Notiz neu zerlegt.
   const editing = state.editing;
   const noteEditing = useMemo(() => (editing ? { line: editing.line, saving: editing.saving } : null), [editing?.line, editing?.saving]);
-  const context = useMemo<NoteContext>(() => ({ lines, editing: noteEditing, draft, readOnly: locked, ...handlers }), [lines, noteEditing, locked, handlers]);
+  const answering = state.answering;
+  const noteAnswering = useMemo(() => (answering ? { line: answering.line, saving: answering.saving } : null), [answering?.line, answering?.saving]);
+  const context = useMemo<NoteContext>(
+    () => ({ lines, editing: noteEditing, answering: noteAnswering, draft, readOnly: locked, ...handlers }),
+    [lines, noteEditing, noteAnswering, locked, handlers],
+  );
   const intro = useMemo(() => (html.intro === '' ? null : noteToVNodes(html.intro, context)), [html.intro, context]);
   const bodies = useMemo(() => html.parts.map((part) => (part === '' ? null : noteToVNodes(part, context))), [html.parts, context]);
 

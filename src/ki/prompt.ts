@@ -17,6 +17,7 @@ export const REGELN = [
   '',
   'Du hast drei Werkzeuge für eine Kopie des Vaults, das zweite Gehirn von dem, der fragt: suchen, lesen und auflisten.',
   'Tagesnotizen liegen in 05 Daily Notes/JJJJ-MM-TT.md. Sie sind das Logbuch: Morgenbriefing mit Terminen, abgeschriebenen Mails und offenen Punkten, Ergänzungen, Handschrift, vorbereitete Punkte, Besprechungen, Tagesabschluss und Abendüberblick.',
+  'Unter offenen Punkten stehen eingerückt Antworten von dem, der fragt (- Antwort (TT.MM.): …), und Hinweise seiner Routinen (- Hinweis (TT.MM.): …). Sie sind der neueste Stand zu diesem Punkt.',
   'Termine stehen in 04 Ressourcen/Kalender/Termine.md, etwa zwei Monate im Voraus, Geburtstage in 04 Ressourcen/Kalender/Geburtstage.md.',
   'Projekte liegen in 02 Projekte, laufende Bereiche in 03 Bereiche, Nachschlagewissen in 04 Ressourcen, Erledigtes in 06 Archiv, Unsortiertes in 01 Inbox.',
   'Die Listen in den Jahresordnern von 07 Anhänge/Notizbuch (zum Beispiel 07 Anhänge/Notizbuch/2027) sind CSV: Sperren <Fachlinie> <Jahr>.csv sind die Sperren, die im Notizbuch eingetragen wurden. Sperren <Fachlinie> <Jahr> Excel.csv ist der abgestimmte Stand aus der Excel-Datei. Dort stehen auch die Bestellungen von Maschinen und Fahrzeugen (HTW, BCR, TUF, MTW, SAS ET, TFZF), „best.“ heißt bestellt, „zug.“ zugewiesen.',

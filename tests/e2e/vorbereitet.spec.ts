@@ -110,3 +110,13 @@ test('a long list goes on on page 2', async ({ page }) => {
   await expect(checkbox(page, 'Punkt 40')).toBeVisible();
   await expect(card(page).getByText('weiter auf Seite 3')).toHaveCount(0);
 });
+
+test('answers and hints under a prepared point do not show on the meeting page', async ({ page }) => {
+  const withAnswer = NOTE_TEXT.replace(`${TASK}\n`, `${TASK}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n  - Hinweis (29.10.): Beispiel\n`);
+  await openSeeded(page, hashOf(1), { files: { ...files, [NOTE]: withAnswer } });
+  await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeVisible();
+  await expect(card(page).getByText('Muster folgt')).toHaveCount(0);
+  await expect(card(page).getByText('Beispiel', { exact: true })).toHaveCount(0);
+  await checkbox(page, 'Liste der Sperren prüfen').click();
+  await expect.poll(async () => (await queued(page))[NOTE]).toBe(withAnswer.replace(TASK, '- [x] Liste der Sperren prüfen'));
+});

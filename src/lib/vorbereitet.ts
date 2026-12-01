@@ -1,5 +1,5 @@
 import { isValidDay } from './dates';
-import { parseItem, parseSections, visibleLines, visibleText } from './dailyNote';
+import { isAnswerOrHint, parseItem, parseSections, visibleLines, visibleText } from './dailyNote';
 import { sanitizeThema } from './filenames';
 import { plain } from './prioritaeten';
 
@@ -86,7 +86,7 @@ function pick(found: RawBlock[], zeit: string, thema: string): RawBlock | null {
 
 /**
  * Der vorbereitete Block der Besprechung `base` aus ihrer Tagesnotiz `md`, oder `null`, wenn es keinen gibt (oder keinen
- * eindeutigen). Leere Zeilen und `Quelle:`-Zeilen zählen nicht.
+ * eindeutigen). Leere Zeilen, `Quelle:`-Zeilen und eingerückte Antworten und Hinweise unter einem Punkt zählen nicht.
  */
 export function vorbereitetFuer(md: string | null, base: string): VorbereitetBlock | null {
   if (md === null) return null;
@@ -99,6 +99,7 @@ export function vorbereitetFuer(md: string | null, base: string): VorbereitetBlo
   if (!block) return null;
   const zeilen: VorbereitetZeile[] = [];
   for (let i = block.start + 1; i < block.end; i++) {
+    if (isAnswerOrHint(raw[i])) continue;
     const shown = lines[i];
     const item = parseItem(shown);
     const text = plain(visibleText(shown));

@@ -102,12 +102,18 @@ export function idsOf(line: string): string[] {
  * Hat sie sich geändert, hilft ihre Kennung: Die Zeile, die eine ihrer Kennungen trägt und ein Listenpunkt ist, ist sie. Das
  * ist die an der gesehenen Stelle, sonst die einzige. `null`, wenn sie fehlt, keine Kennung hat und sich geändert hat, oder
  * wenn die Kennung mehrfach vorkommt und keine an ihrem Platz steht: Dann lässt sich nicht sagen, welche gemeint war.
+ * Mit `accept` zählen nur Kennungen, für die es wahr ist (zum Beispiel nur `ob:` und `todo:`, nicht `quelle:`, die viele Zeilen teilen).
  */
-export function relocate(md: string | null, expected: string, hint: number): { line: number; source: string } | null {
+export function relocate(
+  md: string | null,
+  expected: string,
+  hint: number,
+  accept: (id: string) => boolean = () => true,
+): { line: number; source: string } | null {
   if (md === null) return null;
   const exact = findLine(md, expected, hint);
   if (exact !== null) return { line: exact, source: expected };
-  const ids = idsOf(expected);
+  const ids = idsOf(expected).filter(accept);
   if (ids.length === 0) return null;
   const lines = md.split('\n');
   const carries = (line: string | undefined): line is string => line !== undefined && isItemLine(line) && idsOf(line).some((id) => ids.includes(id));
@@ -198,5 +204,87 @@ export function setBetraLine(latest: string | null, line: number, shown: string,
   if (latest === null || found === null || sperreOf(found.source) !== sperre) return NOTHING;
   const lines = latest.split('\n');
   lines[found.line] = withBetra(found.source, nummer);
+  return { ok: true, text: lines.join('\n') };
+}
+
+// ---------- Antworten unter einem Punkt ----------
+//
+// Eine Antwort ist eine eingerückte Unterzeile unter dem Punkt: `  - Antwort (TT.MM.): <Text> %%antwort%%`. Der Marker sagt dem
+// Tresor-Skript, dass sie noch zu verarbeiten ist; mit `erledigt` im Marker ist sie es.
+
+/** Der Text einer Antwort: Zeilenumbrüche werden ein Leerzeichen, `%%` fällt weg (sonst wäre es ein Marker), Leerraum wird einfach. `null` ohne sichtbaren Text. */
+export function cleanAnswer(text: string): string | null {
+  const clean = text.replace(/\r\n|\r|\n/g, ' ').replace(/%%/g, '').replace(/\s+/g, ' ').trim();
+  return clean === '' ? null : clean;
+}
+
+/** Die Wörter jedes Markers der Zeile (ohne `%%`), ein Marker pro Eintrag. */
+function markerWords(line: string): string[][] {
+  const content = line.endsWith('\r') ? line.slice(0, -1) : line;
+  return splitMarkers(content).markers.map((marker) => marker.replace(/^%%|%%$/g, '').split(/\s+/).filter((word) => word !== ''));
+}
+
+/**
+ * Wie steht es um die Antwort in der Zeile? `'neu'`, wenn ein Marker genau das Wort `antwort` enthält (wie das Tresor-Skript es
+ * erkennt), `'erledigt'`, wenn ein Marker `antwort` und `erledigt` enthält, sonst `null`.
+ */
+export function answerState(line: string): 'neu' | 'erledigt' | null {
+  const markers = markerWords(line);
+  if (markers.some((words) => words.includes('antwort') && words.includes('erledigt'))) return 'erledigt';
+  if (markers.some((words) => words.length === 1 && words[0] === 'antwort')) return 'neu';
+  return null;
+}
+
+/** Darf man an dieser Zeile antworten? Nur ein Punkt mit Kästchen, der keine Sperre und kein Einlesen ist (dort ändern die Routinen die Zeile). */
+export function canAnswer(line: string): boolean {
+  return parseItem(line)?.box !== undefined && markerValue(line, 'sperre') === null && markerValue(line, 'einlesen') === null;
+}
+
+/** Die Zeile mit dem Kästchen andersherum, damit ein inzwischen abgehakter (oder wieder geöffneter) Punkt gefunden wird. */
+function withBoxToggled(line: string): string {
+  const item = parseItem(line);
+  if (item?.box === undefined) return line;
+  return item.prefix.replace(/\[[ xX]\]/, item.box === ' ' ? '[x]' : '[ ]') + item.body + item.eol;
+}
+
+/**
+ * Wo steht der Punkt, an dem man antwortet, jetzt? Genau so, wie man ihn gesehen hat, sonst mit umgedrehtem Kästchen (er wurde
+ * inzwischen abgehakt), sonst über seine Kennung `ob:` oder `todo:` (nie über `quelle:`, die viele Zeilen teilen). Die gefundene
+ * Zeile muss noch eine Antwort zulassen (`canAnswer`), sonst `null`.
+ */
+export function findAnswerPoint(md: string | null, shown: string, hint: number): { line: number; source: string } | null {
+  if (md === null) return null;
+  const lines = md.split('\n');
+  const exact = findLine(md, shown, hint) ?? findLine(md, withBoxToggled(shown), hint);
+  const found = exact !== null ? { line: exact, source: lines[exact] } : relocate(md, shown, hint, (id) => /^(ob|todo):/.test(id));
+  return found !== null && canAnswer(found.source) ? found : null;
+}
+
+/** Die Einrückung einer Zeile in Spalten: ein Tab springt auf das nächste Vielfache von 4. */
+function indentWidth(line: string): number {
+  let width = 0;
+  for (const ch of /^\uFEFF?([ \t]*)/.exec(line)?.[1] ?? '') width = ch === '\t' ? (Math.floor(width / 4) + 1) * 4 : width + 1;
+  return width;
+}
+
+/**
+ * Schreibt die Antwort `text` als Unterzeile unter den Punkt, den man in Zeile `line` als `shown` gesehen hat (siehe
+ * `findAnswerPoint`). Sie kommt hinter den Punkt und hinter alle seine Unterzeilen (nicht leer und tiefer eingerückt), mit der
+ * Einrückung des Punkts plus zwei Leerzeichen und dem Tag `today` als TT.MM. `ok: false`, wenn der Punkt keine Antwort zulässt,
+ * nicht zu finden ist, der Text leer ist oder es keine Notiz gibt. Alles andere bleibt Byte für Byte.
+ */
+export function answerLine(latest: string | null, line: number, shown: string, text: string, today: Day): Change {
+  const clean = cleanAnswer(text);
+  if (!canAnswer(shown) || clean === null || latest === null) return NOTHING;
+  const found = findAnswerPoint(latest, shown, line);
+  if (found === null) return NOTHING;
+  const lines = latest.split('\n');
+  const depth = indentWidth(found.source);
+  let at = found.line + 1;
+  while (at < lines.length && lines[at].trim() !== '' && indentWidth(lines[at]) > depth) at++;
+  const indent = /^\uFEFF?([ \t]*)/.exec(found.source)?.[1] ?? '';
+  const eol = found.source.endsWith('\r') ? '\r' : '';
+  const [, month, day] = today.split('-');
+  lines.splice(at, 0, `${indent}  - Antwort (${day}.${month}.): ${clean} %%antwort%%${eol}`);
   return { ok: true, text: lines.join('\n') };
 }

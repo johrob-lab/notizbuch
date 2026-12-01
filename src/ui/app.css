@@ -1959,7 +1959,9 @@ body {
   background: #7d877f;
 }
 
-.karte .stift {
+/* Stift und Sprechblase („Antworten“, rechts vom Stift): gleich groß, 68 Einheiten (44 Punkte) zum Tippen. */
+.karte .stift,
+.karte .antworten {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -1975,7 +1977,8 @@ body {
   touch-action: manipulation;
 }
 
-.karte .stift svg {
+.karte .stift svg,
+.karte .antworten svg {
   width: 28px;
   height: 28px;
   fill: none;
@@ -1985,7 +1988,8 @@ body {
   stroke-linejoin: round;
 }
 
-.karte .stift:disabled {
+.karte .stift:disabled,
+.karte .antworten:disabled {
   opacity: 0.35;
   cursor: default;
 }
@@ -2002,6 +2006,31 @@ body {
 
 .karte .bearbeiten input {
   flex: 1 1 100%;
+}
+
+/*
+ * Das Feld für eine Antwort (noteView.tsx): wie das Feld zum Bearbeiten, aber in einer eigenen Zeile unter dem Punkt, über die
+ * ganze Breite und eingerückt wie die Zeilen darunter (dort erscheint die Antwort nach dem Senden).
+ */
+.karte .antwort-feld {
+  display: flex;
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0 4px 68px;
+}
+
+.karte .antwort-feld input {
+  flex: 1 1 100%;
+}
+
+/* Antworten und Hinweise unter einem Punkt: grau wie die anderen Nebentexte der Karte und etwas kleiner. */
+.karte li.eintrag.antwort > .text {
+  color: #5f6862;
+  font-size: 0.9em;
 }
 
 /*
