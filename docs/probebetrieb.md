@@ -672,6 +672,35 @@ Als Fehler gilt:
 
 - [ ] Klappt
 
+### 3.24 Antworten im Briefing
+
+Neu ist, dass du in der Karte **Morgenbriefing** auf einen offenen Punkt antworten kannst. Rechts neben dem Stift steht bei jedem Punkt mit Kästchen eine Sprechblase. Tippst du darauf, geht darunter ein einzeiliges Feld **Antwort** mit den Knöpfen **Senden** und **Abbrechen** auf. **Senden** (oder die Eingabetaste) schreibt die Antwort als eingerückte Zeile `- Antwort (TT.MM.): …` unter den Punkt in die Tagesnotiz, **Abbrechen** (oder die Escape-Taste) schließt das Feld, ohne etwas zu schreiben. In der Karte steht die Antwort grau unter dem Punkt, mit einem Stift, solange die Abendroutine sie noch nicht verarbeitet hat (danach ohne Stift). Auch Hinweise der Routinen (`- Hinweis (TT.MM.): …`) stehen so unter einem Punkt. Auf einer Besprechungsseite zeigen die vorbereiteten Punkte solche Zeilen nicht. Wo: echtes Vault, iPad. Dauer: etwa 10 Minuten, dazu am nächsten Morgen ein Blick ins Briefing. Voraussetzung: Der Pull Request ist gemergt und die neue Version ist am iPad geladen.
+
+Schreib in der Probe nur die Texte von unten. Sie sind erfunden und harmlos.
+
+1. Neue Version holen: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm.
+2. Eine Probe-Aufgabe anlegen: Öffne die Tagesseite von heute. Tippe in der Karte **Morgenbriefing** ganz unten ins Feld **Ergänzen** und schreib „Probe Antwort Muster“. Schalte den Schalter **Aufgabe** ein und tippe auf **Hinzufügen**. Erwartet: Unter **Ergänzungen** steht der Punkt „Probe Antwort Muster“ mit Kästchen, daneben ein Stift und eine Sprechblase.
+3. Antworten: Tippe auf die Sprechblase neben „Probe Antwort Muster“. Erwartet: Darunter geht ein Feld **Antwort** mit **Senden** und **Abbrechen** auf. Schreib mit dem Stift „Probe“ ins Feld (iPadOS macht daraus Text), ergänze mit der Tastatur „ erledigt“ und tippe auf **Senden**. Erwartet: Das Feld geht zu, und grau unter dem Punkt steht „Antwort (TT.MM.): Probe erledigt“, mit einem Stift daneben.
+4. Ändern: Tippe auf den Stift an der Antwort, ändere den Text zu „Antwort (TT.MM.): Probe erledigt, passt so“ und tippe auf **Speichern**. Erwartet: Die graue Zeile zeigt den neuen Text.
+5. Briefing durchgehen: Tippe auf **Briefing durchgehen**. Erwartet: Die Karte wird groß. Tippe bei einem echten offenen Punkt auf die Sprechblase und dann auf **Abbrechen**. Erwartet: Das Feld geht zu, die Karte bleibt groß, und in der Tagesnotiz ist nichts dazugekommen. Öffne das Feld noch einmal und drücke auf der Tastatur Escape. Erwartet: dasselbe. Tippe zum Schluss auf **Fertig**. Erwartet: Die Karte ist wieder klein.
+6. Sperren: Falls im Briefing gerade Zeilen der Sperren stehen (Betra anmelden, Sperren … einlesen): Schau sie dir an. Erwartet: An diesen Zeilen ist keine Sprechblase. Stehen heute keine solchen Zeilen im Briefing, lass den Schritt aus.
+7. Obsidian: Warte, bis oben **Gesichert** steht. Führe in Obsidian **Git: Pull** aus (Befehlspalette öffnen, „Git: Pull“ tippen) und öffne die Tagesnotiz von heute. Erwartet: Unter „Probe Antwort Muster“ steht eingerückt `- Antwort (TT.MM.): Probe erledigt, passt so`. Der Marker `%%antwort%%` am Ende ist in Obsidian unsichtbar.
+8. Am nächsten Morgen (nach dem Abendüberblick um 19:00 am Vorabend): Sieh dir das Briefing an. Erwartet: Oben steht „Deine Antworten“ mit einer Zeile zu „Probe Antwort Muster“ (abgehakt), und der Punkt steht nicht mehr unter den offenen Punkten. In der Karte hat die Antwort keinen Stift mehr. Das macht der Teil im Vault, er muss dafür auf `main` sein. Ist er es noch nicht, bleibt dieser Schritt offen.
+9. Passt etwas nicht, mach ein Bildschirmfoto (obere Taste und eine Lautstärketaste gleichzeitig kurz drücken) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit und, wenn es eine gab, die genaue Meldung auf.
+
+Als Fehler gilt:
+
+- Bei einem Punkt mit Kästchen fehlt die Sprechblase (außer bei den Zeilen der Sperren), oder sie ist zu klein zum sicheren Antippen.
+- Die Sprechblase steht an einer Zeile der Sperren (Betra anmelden, Sperren … einlesen).
+- **Abbrechen** oder Escape schreibt etwas in die Tagesnotiz oder schließt die große Karte.
+- Nach **Senden** steht die Antwort nicht grau unter dem Punkt, oder sie steht in der Tagesnotiz an der falschen Stelle.
+- Das Ändern der Antwort legt eine zweite Zeile an, statt die erste zu ändern.
+- In der Tagesnotiz ist der Marker `%%antwort%%` in Obsidian sichtbar.
+- Auf einer Besprechungsseite stehen Antworten oder Hinweise unter den vorbereiteten Punkten.
+- Am nächsten Morgen fehlt „Deine Antworten“, oder der Punkt steht noch unter den offenen, oder die Antwort hat noch einen Stift.
+
+- [ ] Klappt
+
 ## 4. Die 1 bis 2 Wochen und die Entscheidung
 
 Im Alltag brauchst du nichts Besonderes zu tun. Schreib im Notizbuch, wie du es später willst, und lass GoodNotes nebenher laufen. Wenn etwas nicht klappt, schreib dir jedes Mal auf:

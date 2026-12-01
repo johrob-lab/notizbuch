@@ -75,3 +75,12 @@ describe('vorbereitetFuer', () => {
     expect(result.ok && result.text.split('\r\n')[13]).toBe('- [x] Liste [[Projekt A|prüfen]] %%ob:ab12%%');
   });
 });
+
+describe('vorbereitetFuer mit Antworten', () => {
+  it('lässt Antworten und Hinweise unter vorbereiteten Punkten weg', () => {
+    const md = ['## Besprechungen (vorbereitet)', '', '### 10:00 Musterbesprechung', '- [ ] Probe klären', '  - Antwort (01.12.): geklärt %%antwort%%', '  - Hinweis (01.12.): Beispiel', '- [ ] Muster bestellen', ''].join('\n');
+    const block = vorbereitetFuer(md, '2026-12-01 1000 Musterbesprechung');
+    expect(block!.zeilen.map((z) => z.text)).toEqual(['Probe klären', 'Muster bestellen']);
+    expect(block!.zeilen[1]).toMatchObject({ line: 6 });
+  });
+});
