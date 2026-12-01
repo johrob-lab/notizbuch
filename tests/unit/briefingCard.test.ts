@@ -399,6 +399,9 @@ const GONE = 'Die Zeile gibt es so nicht mehr. Dein Text steht unten zum Kopiere
 const bubble = (host: HTMLElement, name: string) => host.querySelector<HTMLButtonElement>(`button.antworten[aria-label="Antworten: ${name}"]`);
 const answerField = (host: HTMLElement) => host.querySelector<HTMLInputElement>('input[aria-label="Antwort"]');
 const sendButton = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('form.antwort-feld button')].find((b) => b.textContent === 'Senden');
+const cancelButton = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('form.antwort-feld button')].find((b) => b.textContent === 'Abbrechen');
+/** Der Text des Punkts, unter dem das offene Antwortfeld steht. */
+const fieldPoint = (host: HTMLElement) => answerField(host)?.closest('li')?.querySelector('.text')?.textContent?.trim();
 const rescued = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>('.gerettet textarea');
 
 /** Die Karte mit der Notiz, gelesen und ohne laufenden Vorgang. */
@@ -503,6 +506,110 @@ describe('Antworten', () => {
     expect(host.querySelector<HTMLInputElement>('input[aria-label="Antwort"]')!.value).toBe('Muster folgt');
     // Ein neuer Versuch geht, sobald das Netz zurück ist.
     await vi.waitFor(() => expect(sendButton(host)!.disabled).toBe(false));
+  });
+
+  test('das Datum ist der Tag des Antwortens, nicht der Tag der Notiz', async () => {
+    // Die Notiz vom 28.10., geantwortet wird am 29.10.
+    const older = note.replace(/2026-10-29/g, '2026-10-28');
+    const fake = fakeEngine({ text: older, unknown: false });
+    const host = mount(fake.as, '2026-10-28');
+    await loaded(host);
+    await settled(host);
+    await openAnswer(host, NAME1);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    expect(fake.engine.write).toHaveBeenCalledWith('05 Daily Notes/2026-10-28.md', older.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`), 'md');
+  });
+
+  // Abbrechen während des Sendens: Das Senden läuft weiter (es lässt sich nicht zurückholen). Öffnet man derweil an einem anderen
+  // Punkt ein neues Feld, gehört das Ende des ersten Sendens nur noch dem ersten: Es schließt das neue Feld nicht und legt seinen
+  // Text nicht über das Getippte des neuen.
+
+  test('bricht man beim Senden ab und antwortet am nächsten Punkt, bleibt das neue Feld offen, wenn das erste Schreiben fertig ist', async () => {
+    const { fake, host } = await mountNote();
+    const gate = deferred();
+    fake.engine.write.mockImplementationOnce(async (_path: string, text: string) => {
+      await gate.promise;
+      fake.state.answer = { text, unknown: false };
+    });
+    await openAnswer(host, NAME1);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1)); // das Schreiben hängt
+    cancelButton(host)!.click();
+    await vi.waitFor(() => expect(answerField(host)).toBeNull());
+    await openAnswer(host, NAME2);
+    typeAnswer(host, 'Zweiter Text');
+    gate.release();
+    await settled(host);
+    expect(fake.state.answer.text).toContain(`${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
+    expect(fieldPoint(host)).toBe(NAME2);
+    expect(answerField(host)!.value).toBe('Zweiter Text');
+    expect(rescued(host)).toBeNull();
+    // Das neue Feld sendet wie jedes andere.
+    submitAnswer(host);
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(2));
+    await settled(host);
+    expect(fake.state.answer.text).toContain(`${TASK2}\n  - Antwort (29.10.): Zweiter Text %%antwort%%\n`);
+    expect(answerField(host)).toBeNull();
+  });
+
+  test('bricht man beim Senden ab und ist der erste Punkt dann weg, bleibt das neue Feld, und unten steht nie der abgebrochene Text', async () => {
+    /** Erstes Senden an NAME1, das beim Lesen hängt, Abbrechen, neues Feld an NAME2 mit Text. Dann steht `newest` in der Notiz. */
+    async function cancelledWhileReading(newest: string) {
+      const { fake, host } = await mountNote();
+      const gate = deferred();
+      fake.engine.lookupFresh.mockImplementationOnce(async () => {
+        await gate.promise;
+        return fake.state.answer;
+      });
+      await openAnswer(host, NAME1);
+      sendAnswer(host, 'Muster folgt');
+      await vi.waitFor(() => expect(fake.engine.lookupFresh).toHaveBeenCalledTimes(1)); // das Lesen hängt
+      cancelButton(host)!.click();
+      await vi.waitFor(() => expect(answerField(host)).toBeNull());
+      await openAnswer(host, NAME2);
+      typeAnswer(host, 'Zweiter Text');
+      fake.state.answer = { text: newest, unknown: false };
+      gate.release();
+      await settled(host);
+      expect(fake.engine.write).not.toHaveBeenCalled();
+      return host;
+    }
+    // Nur der erste Punkt ist weg: Das Feld am zweiten bleibt offen, mit dem Getippten, und es gibt nichts zum Kopieren.
+    const first = await cancelledWhileReading(note.replace(`${TASK1}\n`, ''));
+    expect(fieldPoint(first)).toBe(NAME2);
+    expect(answerField(first)!.value).toBe('Zweiter Text');
+    expect(rescued(first)).toBeNull();
+    // Beide sind weg: Zum Kopieren steht der Text des zweiten Felds, nicht der abgebrochene.
+    const both = await cancelledWhileReading(note.replace(`${TASK1}\n`, '').replace(`${TASK2}\n`, ''));
+    expect(answerField(both)).toBeNull();
+    expect(rescued(both)!.value).toBe('Zweiter Text');
+  });
+
+  test('sind zwei Antworten unterwegs, schließt das Ende der ersten das Feld der zweiten nicht, und scheitert die zweite, bleibt ihr Text', async () => {
+    const { fake, host } = await mountNote();
+    const gate = deferred();
+    fake.engine.write
+      .mockImplementationOnce(async (_path: string, text: string) => {
+        await gate.promise;
+        fake.state.answer = { text, unknown: false };
+      })
+      .mockRejectedValueOnce(new Error('voll'));
+    await openAnswer(host, NAME1);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    cancelButton(host)!.click();
+    await vi.waitFor(() => expect(answerField(host)).toBeNull());
+    await openAnswer(host, NAME2);
+    sendAnswer(host, 'Zweiter Text'); // wartet hinter dem ersten
+    await vi.waitFor(() => expect(sendButton(host)!.disabled).toBe(true));
+    gate.release();
+    await vi.waitFor(() => expect(alert(host).textContent).toBe(FAILED));
+    await settled(host);
+    expect(fake.engine.write).toHaveBeenCalledTimes(2);
+    expect(fieldPoint(host)).toBe(NAME2);
+    expect(answerField(host)!.value).toBe('Zweiter Text');
+    expect(sendButton(host)!.disabled).toBe(false); // ein neuer Versuch geht
   });
 
   test('ein zweites Senden, während das erste läuft, schreibt die Antwort nicht noch einmal', async () => {

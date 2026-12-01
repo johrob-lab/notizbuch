@@ -60,8 +60,11 @@ type Phase = 'laden' | 'bereit' | 'offline' | 'nichtGeladen' | 'unlesbar';
 type Notice = { text: string; alert: boolean };
 /** `source` ist die Zeile, wie die Bearbeitung sie kennt (damit nur genau diese Zeile geändert wird), `saving` das laufende Speichern. */
 type Editing = { line: number; source: string; saving: boolean };
-/** Der Punkt, an dem geantwortet wird: `source` ist seine Zeile, wie die Karte sie kennt, `saving` das laufende Senden. */
-type Answering = { line: number; source: string; saving: boolean };
+/**
+ * Der Punkt, an dem geantwortet wird: `source` ist seine Zeile, wie die Karte sie kennt, `saving` das laufende Senden. `nr` zählt
+ * die geöffneten Felder: Daran erkennt ein Senden, ob sein Feld noch offen ist (nach Abbrechen kann schon ein neues offen sein).
+ */
+type Answering = { line: number; source: string; saving: boolean; nr: number };
 
 type State = {
   phase: Phase;
@@ -142,6 +145,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const root = useRef<HTMLElement>(null);
   /** Was im Eingabefeld der Bearbeitung oder der Antwort steht. Das Feld hält es selbst, die Karte erfährt es hier, ohne neu zu zeichnen. */
   const draft = useRef('');
+  /** Die Nummer des zuletzt geöffneten Antwortfelds (`Answering.nr`). */
+  const answerCount = useRef(0);
   /** Die Großansicht („Briefing durchgehen“) ist offen. */
   const [gross, setGross] = useState(false);
 
@@ -228,10 +233,10 @@ export function BriefingCard({ engine, day, rect }: Props) {
    * Ein Vorgang an der Notiz. Er läuft in der Warteschlange und liest zuerst den neuesten Text (`lookupFresh`: von GitHub, wenn
    * der letzte Blick dort länger als 30 Sekunden her ist). `change` bekommt ihn und liefert den neuen Text, `'stale'` (die Zeile
    * gibt es so nicht mehr: nichts schreiben, den neuen Stand zeigen und es sagen) oder `null` (nichts zu tun). `after` sagt, was
-   * nach dem Schreiben sonst noch anders ist. `saves`: Der Vorgang speichert die offene Bearbeitung. Scheitert etwas, steht
-   * danach wieder da, was wirklich in der Notiz ist.
+   * nach dem Schreiben sonst noch anders ist (es bekommt den Zustand von dann). `saves`: Der Vorgang speichert die offene
+   * Bearbeitung. Scheitert etwas, steht danach wieder da, was wirklich in der Notiz ist.
    */
-  const act = (change: Change, o: { after?: () => Partial<State>; saves?: boolean } = {}): Promise<Outcome> => {
+  const act = (change: Change, o: { after?: (now: State) => Partial<State>; saves?: boolean } = {}): Promise<Outcome> => {
     update((now) => ({ pending: now.pending + 1, notice: null }));
     return noteQueue(engine, path)(async (): Promise<Outcome> => {
       try {
@@ -255,7 +260,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
         }
         await engine.write(path, result.text, 'md');
         update((now) => {
-          const patch = o.after?.() ?? {};
+          const patch = o.after?.(now) ?? {};
           // Wartet noch ein Vorgang hinter diesem, zeigt die Karte schon dessen Haken: Den Stand dieses Vorgangs zu zeigen ließe
           // ihn kurz zurückspringen. Der letzte Vorgang zeigt den Stand der Notiz.
           return now.pending > 1 ? patch : { ...patch, ...shown({ ...now, ...patch }, result.text, draft.current) };
@@ -352,7 +357,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const now = current.current;
     if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
     draft.current = '';
-    update({ answering: { line, source, saving: false }, notice: null });
+    answerCount.current += 1;
+    update({ answering: { line, source, saving: false, nr: answerCount.current }, notice: null });
   };
 
   const onAnswerCancel = () => update({ answering: null });
@@ -362,28 +368,32 @@ export function BriefingCard({ engine, day, rect }: Props) {
    * Zeilen, die schon darunter stehen). `true`, wenn sie in der Notiz steht: Dann geht das Feld zu. Ohne sichtbaren Text passiert
    * nichts, und das Feld bleibt offen. Gibt es den Punkt nicht mehr, wird nichts geschrieben, das Feld geht zu, und der Text bleibt
    * zum Kopieren stehen. Ließ sich nichts schreiben (etwa ohne Netz), bleibt das Feld mit dem Text offen für einen neuen Versuch.
+   * Das alles betrifft nur das Feld, aus dem gesendet wurde: Hat jemand während des Sendens abgebrochen und an einem Punkt ein
+   * neues Feld geöffnet, bleibt das neue, wie es ist (das Senden selbst läuft zu Ende, es lässt sich nicht zurückholen).
    */
   const onAnswer = async (text: string): Promise<boolean> => {
     const now = current.current;
     const a = now.answering;
     if (locked || !a || a.saving || now.phase !== 'bereit' || cleanAnswer(text) === null) return false;
     update({ answering: { ...a, saving: true } });
+    /** Das Feld, aus dem gesendet wurde, ist noch offen. */
+    const sending = (later: State) => later.answering?.nr === a.nr;
     const outcome = await act(
       (latest) => {
         const result = answerLine(latest, a.line, a.source, text, todayVienna());
         return result.ok ? { text: result.text } : 'stale';
       },
-      { after: () => ({ answering: null }) },
+      { after: (later) => (sending(later) ? { answering: null } : {}) },
     );
     if (outcome === 'written') {
       announceNoteWrite(engine, path);
       return true;
     }
     if (outcome === 'stale') {
-      update({ answering: null, rescued: text, notice: { text: GONE, alert: false } });
+      update((later) => (sending(later) ? { answering: null, rescued: text, notice: { text: GONE, alert: false } } : {}));
       return false;
     }
-    update((later) => (later.answering ? { answering: { ...later.answering, saving: false } } : {}));
+    update((later) => (later.answering && sending(later) ? { answering: { ...later.answering, saving: false } } : {}));
     return false;
   };
 
