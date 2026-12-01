@@ -20,6 +20,7 @@ function context(md: string, over: Partial<NoteContext> = {}): NoteContext {
   return {
     lines: md.split('\n'),
     editing: null,
+    answering: null,
     draft: { current: '' },
     onToggle: vi.fn(),
     onEdit: vi.fn(),
@@ -27,6 +28,9 @@ function context(md: string, over: Partial<NoteContext> = {}): NoteContext {
     onSave: vi.fn(),
     onCancel: vi.fn(),
     onBetra: vi.fn(),
+    onAnswerStart: vi.fn(),
+    onAnswer: vi.fn(async () => true),
+    onAnswerCancel: vi.fn(),
     ...over,
   };
 }
@@ -319,4 +323,71 @@ test('the names of the checkbox and the pen at a yellow and a red reminder have 
   for (const name of names) expect(name).not.toMatch(/\*\*|==|<|span|style/);
   expect(names[0]).toBe('Betra anmelden bis Fr 18.12.: Muster Abschnitt 1, Mo 01.03.2027 (IB)');
   expect(names[1]).toBe('Betra anmelden bis Fr 18.12.: Muster Abschnitt 2, Mo 01.03.2027 (IB)');
+});
+
+// ---------- Antworten unter einem Punkt ----------
+
+test('Punkte mit Kästchen haben eine Sprechblase, Sperren und Zeilen ohne Kästchen nicht', () => {
+  const md = ['- [ ] Muster prüfen', '- [x] Probe erledigt', '- Nur Text', '- [ ] Sperren IB 2027 einlesen %%einlesen:IB-2027%%', '- Betra anmelden %%sperre:IB-2027-03-01-1 gelb%%'].join('\n');
+  const host = show(renderNote(md), context(md));
+  const namen = [...host.querySelectorAll('button.antworten')].map((b) => b.getAttribute('aria-label'));
+  expect(namen).toEqual(['Antworten: Muster prüfen', 'Antworten: Probe erledigt']);
+});
+
+test('ein Tipp auf die Sprechblase meldet Zeile und Quelle', () => {
+  const md = '- [ ] Muster prüfen';
+  const ctx = context(md);
+  show(renderNote(md), ctx).querySelector<HTMLButtonElement>('button.antworten')!.click();
+  expect(ctx.onAnswerStart).toHaveBeenCalledWith(0, '- [ ] Muster prüfen');
+});
+
+test('Antworten sind grau, eine verarbeitete Antwort und ein Hinweis haben keinen Stift', () => {
+  const md = ['- [ ] Muster', '  - Antwort (01.12.): neu %%antwort%%', '  - Antwort (30.11.): alt %%antwort erledigt%%', '  - Hinweis (30.11.): Probe'].join('\n');
+  const host = show(renderNote(md), context(md));
+  expect(host.querySelectorAll('li.antwort')).toHaveLength(3);
+  const stifte = [...host.querySelectorAll('button.stift')].map((b) => b.getAttribute('aria-label'));
+  expect(stifte).toEqual(['Bearbeiten: Muster', 'Bearbeiten: Antwort (01.12.): neu']);
+});
+
+test('beim Antworten steht das Feld unter dem Punkt, Stifte und Sprechblasen sind gesperrt', () => {
+  const md = '- [ ] Muster\n- [ ] Probe';
+  const ctx = context(md, { answering: { line: 0, saving: false } });
+  const host = show(renderNote(md), ctx);
+  expect(host.querySelector('li[data-line="0"] form.antwort-feld input[aria-label="Antwort"]')).not.toBeNull();
+  expect([...host.querySelectorAll<HTMLButtonElement>('button.stift, button.antworten')].every((b) => b.disabled)).toBe(true);
+});
+
+test('Enter sendet, Escape bricht ab, ohne Fenster zum Lesen gibt es keine Sprechblase', () => {
+  const md = '- [ ] Muster';
+  const ctx = context(md, { answering: { line: 0, saving: false } });
+  const host = show(renderNote(md), ctx);
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Antwort"]')!;
+  input.value = 'Muster folgt';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const submit = new Event('submit', { bubbles: true, cancelable: true });
+  host.querySelector<HTMLFormElement>('form.antwort-feld')!.dispatchEvent(submit);
+  expect(submit.defaultPrevented).toBe(true);
+  expect(ctx.onAnswer).toHaveBeenCalledWith('Muster folgt');
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(ctx.onAnswerCancel).toHaveBeenCalled();
+  expect(show(renderNote(md), context(md, { readOnly: true })).querySelector('button.antworten')).toBeNull();
+});
+
+test('das Antwortfeld behält das Getippte, wenn der Punkt an eine andere Stelle rückt', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  hosts.push(host);
+  // Wie in der Karte: Das Feld meldet, was getippt ist, und die Karte zieht `answering` mit dem Punkt mit.
+  const draft = { current: '' };
+  const draw = (md: string, line: number) =>
+    render(h(Fragment, null, noteToVNodes(renderNote(md), context(md, { answering: { line, saving: false }, draft, onDraft: (text) => void (draft.current = text) }))), host);
+  const field = () => host.querySelector<HTMLInputElement>('input[aria-label="Antwort"]')!;
+  draw('- [ ] Muster\n- [ ] Probe\n', 1);
+  field().value = 'Muster folgt';
+  field().dispatchEvent(new Event('input', { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // Oben kam ein Punkt dazu: Der beantwortete Punkt steht jetzt eine Zeile tiefer.
+  draw('- [ ] Beispiel neu\n- [ ] Muster\n- [ ] Probe\n', 2);
+  expect(field().closest('li')?.getAttribute('data-line')).toBe('2');
+  expect(field().value).toBe('Muster folgt');
 });

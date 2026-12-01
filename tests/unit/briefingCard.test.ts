@@ -1,5 +1,5 @@
 import { h, render } from 'preact';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { BETRA_FALSCH, STALE_NOTICE } from '../../src/lib/briefingEdit';
 import { appendErgaenzung } from '../../src/lib/dailyNote';
 import type { SyncEngine } from '../../src/sync/engine';
@@ -388,4 +388,117 @@ test('a window that only reads shows a Betra number but has no field for one', a
   expect(host.querySelector('form.betra')).toBeNull();
   expect(host.querySelector('input[type="text"]')).toBeNull();
   expect([...host.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Eintragen');
+});
+
+// ---------- Antworten unter einem Punkt ----------
+
+const bubble = (host: HTMLElement, name: string) => host.querySelector<HTMLButtonElement>(`button.antworten[aria-label="Antworten: ${name}"]`);
+const answerField = (host: HTMLElement) => host.querySelector<HTMLInputElement>('input[aria-label="Antwort"]');
+const sendButton = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('form.antwort-feld button')].find((b) => b.textContent === 'Senden');
+
+/** Die Karte mit der Notiz, gelesen und ohne laufenden Vorgang. */
+async function mountNote() {
+  const fake = fakeEngine({ text: note, unknown: false });
+  const host = mount(fake.as);
+  await loaded(host);
+  await settled(host);
+  return { fake, host };
+}
+
+/** Tippt auf die Sprechblase des Punkts `name` und wartet auf das Feld. */
+async function openAnswer(host: HTMLElement, name: string): Promise<void> {
+  bubble(host, name)!.click();
+  await vi.waitFor(() => expect(answerField(host)).not.toBeNull());
+}
+
+/** Tippt `typed` ins offene Feld und sendet es ab, wie mit Enter. */
+function sendAnswer(host: HTMLElement, typed: string): void {
+  const input = answerField(host)!;
+  input.value = typed;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
+describe('Antworten', () => {
+  // Heute ist der 29.10.2026 (12:00 in Wien): Das Datum der Antwort ist der Tag des Antwortens.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-29T11:00:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('eine Antwort kommt mit dem heutigen Tag unter den Punkt, das Feld geht zu', async () => {
+    const { fake, host } = await mountNote();
+    const heard = vi.fn();
+    onNoteWrite(fake.as, heard);
+    await openAnswer(host, NAME1);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    await settled(host);
+    expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`), 'md');
+    expect(host.querySelector('form.antwort-feld')).toBeNull();
+    // Wer sonst in der App diese Notiz zeigt, erfährt es. Die Antwort steht grau unter dem Punkt, eine gelungene Antwort meldet nichts.
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith('05 Daily Notes/2026-10-29.md'));
+    await vi.waitFor(() => expect(host.querySelector('li.antwort')?.textContent).toBe('Antwort (29.10.): Muster folgt'));
+    expect(polite(host).textContent).toBe('');
+    expect(alert(host).textContent).toBe('');
+  });
+
+  test('nur Leerraum schreibt nichts, das Feld bleibt offen', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    sendAnswer(host, '   ');
+    sendAnswer(host, ' %% %% ');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(fake.engine.lookupFresh).not.toHaveBeenCalled();
+    expect(fake.engine.write).not.toHaveBeenCalled();
+    expect(answerField(host)).not.toBeNull();
+    expect(sendButton(host)!.disabled).toBe(false);
+  });
+
+  test('ist der Punkt im neuesten Text weg, wird nichts geschrieben und der Text steht zum Kopieren da', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    // Inzwischen lief das Morgenbriefing auf einem anderen Gerät neu, ohne diesen Punkt.
+    fake.state.answer = { text: note.replace(`${TASK1}\n`, ''), unknown: false };
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(polite(host).textContent).toBe('Die Zeile gibt es so nicht mehr. Dein Text steht unten zum Kopieren.'));
+    await settled(host);
+    expect(fake.engine.write).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLTextAreaElement>('.gerettet textarea')!.value).toBe('Muster folgt');
+    expect(answerField(host)).toBeNull();
+  });
+
+  test('ohne Netz bleibt das Feld mit dem Text offen', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    fake.state.answer = { text: null, unknown: true };
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(polite(host).textContent).toBe('Briefing offline nicht verfügbar'));
+    await settled(host);
+    expect(fake.engine.write).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Antwort"]')!.value).toBe('Muster folgt');
+    // Ein neuer Versuch geht, sobald das Netz zurück ist.
+    await vi.waitFor(() => expect(sendButton(host)!.disabled).toBe(false));
+  });
+
+  test('ein zweites Senden, während das erste läuft, schreibt die Antwort nicht noch einmal', async () => {
+    const { fake, host } = await mountNote();
+    const gate = deferred();
+    fake.engine.write.mockImplementationOnce(async (_path: string, text: string) => {
+      await gate.promise;
+      fake.state.answer = { text, unknown: false };
+    });
+    await openAnswer(host, NAME1);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(sendButton(host)!.disabled).toBe(true));
+    sendAnswer(host, 'Muster folgt');
+    gate.release();
+    await vi.waitFor(() => expect(host.querySelector('form.antwort-feld')).toBeNull());
+    await settled(host);
+    expect(fake.engine.write).toHaveBeenCalledTimes(1);
+    expect(fake.state.answer.text?.match(/%%antwort%%/g)).toHaveLength(1);
+  });
 });

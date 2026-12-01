@@ -331,6 +331,8 @@ for (const ctrl of [false, true]) {
 test('Escape closes the big briefing', async ({ page }) => {
   await opened(page);
   await button(page, 'Briefing durchgehen').click();
+  // Auf Escape hört die Großansicht erst nach dem nächsten Bild (ein Effekt). Unter Last käme die Taste sonst manchmal davor an.
+  await twoFrames(page);
   await button(page, 'Fertig').focus();
   await page.keyboard.press('Escape');
   await expect(button(page, 'Briefing durchgehen')).toBeVisible();
@@ -612,4 +614,44 @@ test('on an iPad in portrait the big briefing puts field, button and pen of a re
   for (const other of [send, pen]) expect(Math.abs(other.y + other.height / 2 - (input.y + input.height / 2)), 'in einer Reihe').toBeLessThanOrEqual(1);
   expect(pen.x, 'der Stift rechts vom Knopf').toBeGreaterThanOrEqual(send.x + send.width);
   expect(Math.abs(pen.x + pen.width - (row.x + row.width)), 'der Stift am rechten Rand wie in jeder Zeile').toBeLessThanOrEqual(1);
+});
+
+// ---------- Antworten unter einem Punkt ----------
+
+test('an answer goes under its point, shows grey and can be changed until the evening', async ({ page }) => {
+  const repo = await opened(page);
+  await button(page, `Antworten: ${NAME1}`).click();
+  await page.getByLabel('Antwort', { exact: true }).fill('Muster folgt');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  const expected = NOTE_TEXT.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
+  await expect.poll(() => queuedText(page, NOTE)).toBe(expected);
+  await expect(briefing(page).locator('li.antwort')).toHaveText(/Antwort \(29\.10\.\): Muster folgt/);
+  await expect(pencil(page, 'Antwort (29.10.): Muster folgt')).toBeVisible();
+  await sendToBackground(page);
+  await expect.poll(() => repo.puts.length).toBe(1);
+  expect(repo.puts[0]).toMatchObject({ path: NOTE, text: expected });
+  expect(repo.unhandled).toEqual([]);
+});
+
+test('a processed answer has no pencil, the line to read in the lists has no speech bubble', async ({ page }) => {
+  const seeded = NOTE_TEXT.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (28.10.): Schon gelesen %%antwort erledigt%%\n- [ ] Sperren IB 2027 einlesen %%einlesen:IB-2027%%\n`);
+  await openSeeded(page, DAY, { files: { [NOTE]: seeded } });
+  await expect(briefing(page).getByText('Antwort (28.10.): Schon gelesen')).toBeVisible();
+  await expect(pencil(page, 'Antwort (28.10.): Schon gelesen')).toHaveCount(0);
+  await expect(button(page, 'Antworten: Sperren IB 2027 einlesen')).toHaveCount(0);
+  await expect(button(page, `Antworten: ${NAME1}`)).toBeVisible();
+});
+
+test('Escape closes the answer field and not the big briefing', async ({ page }) => {
+  await opened(page);
+  await button(page, 'Briefing durchgehen').click();
+  // Die Großansicht hört schon auf Escape (siehe oben): Sonst bliebe sie auch ohne das Feld offen, und der Test sagte nichts.
+  await twoFrames(page);
+  await button(page, `Antworten: ${NAME1}`).click();
+  // Das Feld hat den Fokus, sobald es erscheint: Escape gehört dann ihm.
+  await expect(page.getByLabel('Antwort', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Antwort', { exact: true })).toHaveCount(0);
+  await expect(button(page, 'Fertig')).toBeVisible();
 });

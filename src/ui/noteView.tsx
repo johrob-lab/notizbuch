@@ -1,28 +1,34 @@
 import { h, type ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { BETRA_FALSCH, betraNummer, betraOf, sperreOf } from '../lib/briefingEdit';
+import { answerState, BETRA_FALSCH, betraNummer, betraOf, canAnswer, sperreOf } from '../lib/briefingEdit';
 import { isValidDay } from '../lib/dates';
-import { isItemLine, parseItem, visibleText } from '../lib/dailyNote';
+import { isAnswerOrHint, isItemLine, parseItem, visibleText } from '../lib/dailyNote';
 import { ROT_CLOSE, ROT_OPEN } from '../lib/markdown';
 import { Icon } from './Toolbar';
 
 // Die Tagesnotiz als Bauteile der Karte „Morgenbriefing“. Der Renderer (`renderNote`) liefert HTML mit Zeilennummern. Hier
 // wird daraus kein Markup übernommen, sondern ein Baum aus Bauteilen: Nur bekannte Elemente kommen durch, ohne ihre Attribute,
-// und Kästchen und Stift sind echte Elemente mit eigenen Handlern. Die Notiz enthält Text aus Mails und Kalendern, daraus
-// darf nie etwas mit Wirkung werden (Skripte, Bilder, Formulare, Handler, Stile).
+// und Kästchen, Stift und Sprechblase sind echte Elemente mit eigenen Handlern. Die Notiz enthält Text aus Mails und Kalendern,
+// daraus darf nie etwas mit Wirkung werden (Skripte, Bilder, Formulare, Handler, Stile).
 
 /**
- * Was die Bauteile von der Karte brauchen. Die Karte baut die Bauteile nur neu, wenn sich Text, Abschnitte oder `editing`
- * ändern, nicht bei jedem Zeichen im Eingabefeld: Was dort getippt wird, steht im Feld selbst (`EditForm`), nicht hier.
+ * Was die Bauteile von der Karte brauchen. Die Karte baut die Bauteile nur neu, wenn sich Text, Abschnitte, `editing` oder
+ * `answering` ändern, nicht bei jedem Zeichen im Eingabefeld: Was dort getippt wird, steht im Feld selbst (`EditForm`,
+ * `AnswerForm`), nicht hier.
  */
 export type NoteContext = {
   /** Die Zeilen der Notiz, wie sie in der Datei stehen (mit Markern): Das `data-line` des HTML zählt in ihnen. */
   lines: string[];
   /** Die Zeile, die gerade bearbeitet wird. `saving`: Das Speichern läuft, ein zweites „Speichern“ tut nichts. */
   editing: { line: number; saving: boolean } | null;
-  /** Der Text im Eingabefeld. Das Feld beginnt damit, wenn es erscheint, und meldet jede Änderung (`onDraft`) hierher zurück. */
+  /** Der Punkt, an dem gerade geantwortet wird. `saving`: Das Senden läuft, ein zweites „Senden“ tut nichts. */
+  answering: { line: number; saving: boolean } | null;
+  /**
+   * Der Text im Eingabefeld (Bearbeiten oder Antworten, nie beides zugleich). Das Feld beginnt damit, wenn es erscheint, und
+   * meldet jede Änderung (`onDraft`) hierher zurück.
+   */
   draft: { current: string };
-  /** Die Notiz wird nur gezeigt (das zweite Fenster eines Geräts): Die Kästchen sind gesperrt, und es gibt keine Stifte. */
+  /** Die Notiz wird nur gezeigt (das zweite Fenster eines Geräts): Die Kästchen sind gesperrt, und es gibt keine Stifte und Sprechblasen. */
   readOnly?: boolean;
   /** Ein Kästchen wurde angetippt: die Zeile und die Quellzeile, wie sie gezeigt wurde. */
   onToggle(line: number, source: string): void;
@@ -36,6 +42,12 @@ export type NoteContext = {
   onCancel(): void;
   /** „Eintragen“ an einer Erinnerung „Betra anmelden“: die Zeile, die Quellzeile, wie sie gezeigt wurde, und die geprüfte Betra-Nr. */
   onBetra(line: number, source: string, nummer: string): void;
+  /** Eine Sprechblase wurde angetippt: die Zeile und die Quellzeile des Punkts, wie sie gezeigt wurde. */
+  onAnswerStart(line: number, source: string): void;
+  /** Enter oder „Senden“ im Antwortfeld, mit dem Text im Feld. `true`, wenn die Antwort in der Notiz steht. */
+  onAnswer(text: string): Promise<boolean>;
+  /** Escape oder „Abbrechen“ im Antwortfeld. */
+  onAnswerCancel(): void;
 };
 
 /** Diese Elemente kommen so durch, ohne Attribute. */
@@ -196,6 +208,54 @@ function BetraForm({ ctx, line, source, name }: { ctx: NoteContext; line: number
   );
 }
 
+/**
+ * Das Feld für eine Antwort unter einem Punkt, in einer eigenen Zeile unter ihm. Es hält den Text selbst (wie `BetraForm`), damit
+ * beim Tippen nur dieses Feld neu gezeichnet wird, und meldet jedes Zeichen an die Karte (`onDraft`): Verschwindet der Punkt,
+ * bleibt der Text so zum Kopieren stehen. Es beginnt mit dem Text, den die Karte kennt (beim Öffnen leer), auch wenn es neu
+ * erscheint, weil der Punkt an eine andere Stelle gerückt ist. Escape gehört dem Feld: Es bricht nur die Antwort ab (die Karte
+ * lässt ein verbrauchtes Escape und eines aus einem Feld zum Tippen liegen, die Großansicht bleibt offen).
+ */
+function AnswerForm({ ctx, saving }: { ctx: NoteContext; saving: boolean }) {
+  const [text, setText] = useState(() => ctx.draft.current);
+  // Gesendet wird, was zuletzt getippt wurde, auch wenn das Feld es noch nicht gezeichnet hat.
+  const typed = useRef(text);
+  return (
+    <form
+      class="antwort-feld"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void ctx.onAnswer(typed.current);
+      }}
+    >
+      <input
+        type="text"
+        aria-label="Antwort"
+        placeholder="Antwort"
+        value={text}
+        autoComplete="off"
+        enterKeyHint="send"
+        ref={focusAtEnd}
+        onInput={(e) => {
+          typed.current = e.currentTarget.value;
+          setText(e.currentTarget.value);
+          ctx.onDraft(e.currentTarget.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          ctx.onAnswerCancel();
+        }}
+      />
+      <button type="submit" class="knopf" disabled={saving}>
+        Senden
+      </button>
+      <button type="button" class="knopf" onClick={() => ctx.onAnswerCancel()}>
+        Abbrechen
+      </button>
+    </form>
+  );
+}
+
 function isElement(node: Node): node is Element {
   return node.nodeType === 1;
 }
@@ -244,18 +304,25 @@ function isCheckbox(node: Node): boolean {
 }
 
 /**
- * Ein Listenpunkt. Er besteht aus Kästchen (bei einer Aufgabe), Text und Stift, danach kommt, was darunter gehört (eine
+ * Ein Listenpunkt. Er besteht aus Kästchen (bei einer Aufgabe), Text, Stift und Sprechblase (bei einem Punkt, an dem man
+ * antworten kann), darunter das Feld für die Antwort, solange man an ihm antwortet. Danach kommt, was darunter gehört (eine
  * Untergliederung). Bei einer losen Liste steht der Text in einem Absatz: Auch dann ist es derselbe Aufbau.
  */
 function item(li: Element, ctx: NoteContext): ComponentChildren {
   const raw = li.getAttribute('data-line');
   const line = raw !== null && /^\d+$/.test(raw) ? Number(raw) : -1;
   const found = line >= 0 ? ctx.lines[line] : undefined;
-  // Nur ein Listenpunkt im Zeilenmodell bekommt Kästchen und Stift. Ein Listenelement in einem Zitat oder in einer
+  // Nur ein Listenpunkt im Zeilenmodell bekommt Kästchen, Stift und Sprechblase. Ein Listenelement in einem Zitat oder in einer
   // nummerierten Liste ist nur Text.
   const own = found !== undefined && isItemLine(found) ? found : null;
   const box = own === null ? undefined : parseItem(own)?.box;
   const editing = own !== null && ctx.editing !== null && ctx.editing.line === line;
+  const answering = own !== null && ctx.answering !== null && ctx.answering.line === line;
+  // Eine Antwort oder ein Hinweis unter einem Punkt steht grau da. Ändern lässt sich nur eine Antwort, die die Abendroutine noch
+  // nicht verarbeitet hat (`%%antwort%%`): Eine verarbeitete, ein Hinweis und eine Antwort, die die Routinen kopiert haben, nicht.
+  const reply = own !== null && isAnswerOrHint(own);
+  // Solange eine Zeile bearbeitet oder an einem Punkt geantwortet wird, beginnt nichts anderes davon.
+  const busy = ctx.editing !== null || ctx.answering !== null;
 
   // Den Text vom Rest trennen: bei einer losen Liste der erste Absatz, sonst alles bis zum ersten Block.
   const nodes = Array.from(li.childNodes);
@@ -296,9 +363,23 @@ function item(li: Element, ctx: NoteContext): ComponentChildren {
       <BetraForm key={sperre} ctx={ctx} line={line} source={own} name={name} />
     );
 
+  // Die Sprechblase „Antworten“ rechts vom Stift: an jedem Punkt mit Kästchen, auch abgehakt, nur nicht an den Zeilen der Sperren
+  // (`canAnswer`). Nicht im Fenster, das nur liest, und nicht an der Zeile, die gerade bearbeitet oder beantwortet wird.
+  const bubble =
+    own !== null && canAnswer(own) && !editing && !answering && ctx.readOnly !== true ? (
+      <button type="button" class="antworten" aria-label={`Antworten: ${name}`} disabled={busy} onClick={() => ctx.onAnswerStart(line, own)}>
+        <Icon name="antwort" />
+      </button>
+    ) : null;
+
+  // Beim Antworten behält die Zeile ihren Schlüssel, auch wenn der Punkt an eine andere Stelle rückt: Das Feld bleibt dasselbe.
   return h(
     'li',
-    { key: editing ? 'bearbeiten' : line >= 0 ? line : undefined, 'data-line': line >= 0 ? String(line) : undefined, class: own !== null ? 'eintrag' : undefined },
+    {
+      key: editing ? 'bearbeiten' : answering ? 'antworten' : line >= 0 ? line : undefined,
+      'data-line': line >= 0 ? String(line) : undefined,
+      class: own === null ? undefined : reply ? 'eintrag antwort' : 'eintrag',
+    },
     checkbox,
     own !== null && box === undefined ? <span class="punkt" aria-hidden="true" /> : null,
     editing && ctx.editing ? (
@@ -307,11 +388,13 @@ function item(li: Element, ctx: NoteContext): ComponentChildren {
       <span class="text">{convertNodes(textNodes.filter((node) => !isCheckbox(node)), ctx, false)}</span>
     ),
     betra,
-    own !== null && !editing && ctx.readOnly !== true ? (
-      <button type="button" class="stift" aria-label={`Bearbeiten: ${name}`} disabled={ctx.editing !== null} onClick={() => ctx.onEdit(line, own)}>
+    own !== null && !editing && ctx.readOnly !== true && (!reply || answerState(own) === 'neu') ? (
+      <button type="button" class="stift" aria-label={`Bearbeiten: ${name}`} disabled={busy} onClick={() => ctx.onEdit(line, own)}>
         <Icon name="pen" />
       </button>
     ) : null,
+    bubble,
+    answering && ctx.answering ? <AnswerForm ctx={ctx} saving={ctx.answering.saving} /> : null,
     ...convertNodes(rest, ctx, false),
   );
 }
