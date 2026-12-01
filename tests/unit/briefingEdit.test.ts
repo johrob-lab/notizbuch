@@ -3,6 +3,11 @@ import { appendErgaenzung, newDailyNote } from '../../src/lib/dailyNote';
 import {
   addItemsToNote,
   addToNote,
+  answerLine,
+  answerState,
+  canAnswer,
+  cleanAnswer,
+  findAnswerPoint,
   BETRA_FALSCH,
   betraNummer,
   betraOf,
@@ -275,4 +280,85 @@ test('a Betra number keeps the line endings of a Windows note and everything els
   // Leerraum im Marker und ein zweiter Marker bleiben, wie sie sind.
   const spaced = md.replace('rot%%', 'rot %% %%ob:k3x9%%');
   expect(setBetraLine(spaced, 5, spaced.split('\n')[5], '1234567')).toEqual({ ok: true, text: spaced.replace('rot %%', 'rot betra:1234567 %%') });
+});
+
+// ---------- Antworten unter einem Punkt ----------
+
+const N = ['## Morgenbriefing (automatisch)', '- [ ] Muster prüfen %%quelle:[[2026-10-16]]%%', '- [ ] Probe bestellen %%quelle:[[2026-10-16]]%%', '- [ ] Beispiel melden %%quelle:[[Musterprojekt]] ob:k3x9%%', ''].join('\n');
+
+test('answerLine schreibt die Antwort mit dem Tag des Antwortens unter den Punkt', () => {
+  const r = answerLine(N, 1, '- [ ] Muster prüfen %%quelle:[[2026-10-16]]%%', 'Muster folgt', '2026-12-01');
+  expect(r).toEqual({ ok: true, text: N.replace('[[2026-10-16]]%%\n- [ ] Probe', '[[2026-10-16]]%%\n  - Antwort (01.12.): Muster folgt %%antwort%%\n- [ ] Probe') });
+});
+
+test('answerLine setzt hinter alle Unterzeilen des Punkts, nicht hinter den nächsten Punkt', () => {
+  const md = '- [ ] Muster\n  - [ ] Unterpunkt\n    - tiefer\n  - Antwort (30.11.): früher %%antwort erledigt%%\n- [ ] Nächster\n';
+  const r = answerLine(md, 0, '- [ ] Muster', 'neu', '2026-12-01');
+  expect(r.ok && r.text).toBe('- [ ] Muster\n  - [ ] Unterpunkt\n    - tiefer\n  - Antwort (30.11.): früher %%antwort erledigt%%\n  - Antwort (01.12.): neu %%antwort%%\n- [ ] Nächster\n');
+});
+
+test('answerLine rückt unter einem eingerückten Punkt zwei Leerzeichen weiter ein', () => {
+  const md = '- [ ] Oben\n  - [ ] Unten\n- [ ] Weiter\n';
+  const r = answerLine(md, 1, '  - [ ] Unten', 'Probe', '2026-12-01');
+  expect(r.ok && r.text).toBe('- [ ] Oben\n  - [ ] Unten\n    - Antwort (01.12.): Probe %%antwort%%\n- [ ] Weiter\n');
+});
+
+test('answerLine behält \\r\\n und eine Notiz ohne Umbruch am Ende', () => {
+  const crlf = '- [ ] Muster\r\n- [ ] Probe\r\n';
+  expect(answerLine(crlf, 0, '- [ ] Muster\r', 'a', '2026-12-01')).toEqual({ ok: true, text: '- [ ] Muster\r\n  - Antwort (01.12.): a %%antwort%%\r\n- [ ] Probe\r\n' });
+  const offen = '- [ ] Muster';
+  expect(answerLine(offen, 0, '- [ ] Muster', 'a', '2026-12-01')).toEqual({ ok: true, text: '- [ ] Muster\n  - Antwort (01.12.): a %%antwort%%' });
+});
+
+test('answerLine findet den Punkt mit umgedrehtem Kästchen und über ob oder todo, aber nie über quelle', () => {
+  const tick = N.replace('- [ ] Muster prüfen', '- [x] Muster prüfen');
+  expect(answerLine(tick, 1, '- [ ] Muster prüfen %%quelle:[[2026-10-16]]%%', 'a', '2026-12-01').ok).toBe(true);
+  const umbenannt = N.replace('Beispiel melden', 'Beispiel melden (geändert)');
+  const r = answerLine(umbenannt, 3, '- [ ] Beispiel melden %%quelle:[[Musterprojekt]] ob:k3x9%%', 'a', '2026-12-01');
+  expect(r.ok && r.text).toContain('(geändert) %%quelle:[[Musterprojekt]] ob:k3x9%%\n  - Antwort (01.12.): a %%antwort%%');
+  const anders = N.replace('Muster prüfen', 'Muster anders');
+  expect(answerLine(anders, 1, '- [ ] Muster prüfen %%quelle:[[2026-10-16]]%%', 'a', '2026-12-01')).toEqual({ ok: false });
+});
+
+test('answerLine schreibt nichts an Zeilen ohne Kästchen, an Sperren und ohne Text', () => {
+  const md = '- Termin\n- [ ] Sperren IB 2027 einlesen %%einlesen:IB-2027%%\n- Betra anmelden %%sperre:IB-2027-03-01-1 gelb%%\n- [ ] Muster\n';
+  expect(answerLine(md, 0, '- Termin', 'a', '2026-12-01')).toEqual({ ok: false });
+  expect(answerLine(md, 1, '- [ ] Sperren IB 2027 einlesen %%einlesen:IB-2027%%', 'a', '2026-12-01')).toEqual({ ok: false });
+  expect(answerLine(md, 3, '- [ ] Muster', ' \n %%%% ', '2026-12-01')).toEqual({ ok: false });
+  expect(answerLine(null, 0, '- [ ] Muster', 'a', '2026-12-01')).toEqual({ ok: false });
+});
+
+test('cleanAnswer, answerState und canAnswer', () => {
+  expect(cleanAnswer(' Muster\r\nfolgt  %%x%% ')).toBe('Muster folgt x');
+  expect(cleanAnswer('  \n ')).toBeNull();
+  expect(answerState('  - Antwort (01.12.): a %%antwort%%')).toBe('neu');
+  expect(answerState('  - Antwort (01.12.): a %%antwort erledigt%%')).toBe('erledigt');
+  expect(answerState('  - Antwort (01.12.): a')).toBeNull();
+  expect(answerState('  - Antwort (01.12.): a %%antwort x%%')).toBeNull();
+  expect(canAnswer('- [x] Muster')).toBe(true);
+  expect(canAnswer('- Muster')).toBe(false);
+  expect(canAnswer('- [ ] Muster %%sperre:IB-2027-03-01-1%%')).toBe(false);
+});
+
+test('relocate ohne Filter findet weiter über quelle, mit Filter nicht', () => {
+  const anders = N.replace('Muster prüfen', 'Muster anders');
+  expect(relocate(anders, '- [ ] Muster prüfen %%quelle:[[2026-10-16]]%%', 1)).not.toBeNull();
+  expect(relocate(anders, '- [ ] Muster prüfen %%quelle:[[2026-10-16]]%%', 1, (id) => /^(ob|todo):/.test(id))).toBeNull();
+});
+
+test('findAnswerPoint findet den Punkt genau, mit umgedrehtem Kästchen und über ob, nie über quelle', () => {
+  const shown = '- [ ] Muster prüfen %%quelle:[[2026-10-16]]%%';
+  expect(findAnswerPoint(N, shown, 1)).toEqual({ line: 1, source: shown });
+  const tick = N.replace('- [ ] Muster prüfen', '- [x] Muster prüfen');
+  expect(findAnswerPoint(tick, shown, 1)).toEqual({ line: 1, source: tick.split('\n')[1] });
+  const umbenannt = N.replace('Beispiel melden', 'Beispiel melden (geändert)');
+  expect(findAnswerPoint(umbenannt, '- [ ] Beispiel melden %%quelle:[[Musterprojekt]] ob:k3x9%%', 3)).toEqual({ line: 3, source: umbenannt.split('\n')[3] });
+  expect(findAnswerPoint(N.replace('Muster prüfen', 'Muster anders'), shown, 1)).toBeNull();
+  expect(findAnswerPoint(null, shown, 1)).toBeNull();
+});
+
+test('findAnswerPoint gibt null, wenn die gefundene Zeile keine Antwort mehr zulässt', () => {
+  const shown = '- [ ] Beispiel melden %%ob:k3x9%%';
+  const md = '- Beispiel melden %%ob:k3x9%%\n';
+  expect(findAnswerPoint(md, shown, 0)).toBeNull();
 });

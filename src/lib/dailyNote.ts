@@ -8,6 +8,7 @@ export const SECTION_ORDER: readonly string[] = [
   'Besprechungen',
   'Besprechungen (GoodNotes)',
   'Tagesabschluss (Chat)',
+  'Aus Antworten',
   'Abendüberblick (automatisch)',
 ];
 
@@ -159,6 +160,17 @@ export function parseSections(md: string): Section[] {
 /** `- `, `- [ ] ` oder `- [x] ` am Zeilenanfang, auch eingerückt. */
 export function isItemLine(line: string): boolean {
   return parseItem(line) !== null;
+}
+
+/**
+ * Ist die Zeile eine Antwort oder ein Hinweis unter einem Punkt? Ein eingerückter Listenpunkt (vor dem `-` steht Leerraum),
+ * dessen sichtbarer Text mit `Antwort (` oder `Hinweis (` beginnt. Solche Zeilen gehören zum Punkt darüber und sind kein
+ * eigener Punkt.
+ */
+export function isAnswerOrHint(line: string): boolean {
+  if (!isItemLine(line) || !/^\uFEFF?[ \t]/.test(line)) return false;
+  const text = visibleText(line);
+  return text.startsWith('Antwort (') || text.startsWith('Hinweis (');
 }
 
 /** Der Text, den man in der Notiz sieht: ohne Aufzählungszeichen, ohne Kästchen, ohne `%%…%%`. */

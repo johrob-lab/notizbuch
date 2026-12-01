@@ -4,6 +4,7 @@ import {
   appendErgaenzung,
   editItemText,
   ensureSection,
+  isAnswerOrHint,
   isItemLine,
   newDailyNote,
   parseItem,
@@ -28,6 +29,7 @@ test('section order follows the daily note layout', () => {
     'Besprechungen',
     'Besprechungen (GoodNotes)',
     'Tagesabschluss (Chat)',
+    'Aus Antworten',
     'Abendüberblick (automatisch)',
   ]);
 });
@@ -485,4 +487,19 @@ test('added lines follow the line ending that most lines of the note have', () =
   expect(ensureSection('# T\r\n\r\n- a\r\n- b\n', 'Ergänzungen').md).toBe('# T\r\n\r\n- a\r\n- b\n\r\n## Ergänzungen\r\n');
   // gleich viele: \n
   expect(ensureSection('# T\r\n- a\n', 'Ergänzungen').md).toBe('# T\r\n- a\n\n## Ergänzungen\n');
+});
+
+test('isAnswerOrHint erkennt eingerückte Antworten und Hinweise', () => {
+  expect(isAnswerOrHint('  - Antwort (01.12.): Muster folgt %%antwort%%')).toBe(true);
+  expect(isAnswerOrHint('  - Hinweis (01.12.): Beispiel geklärt')).toBe(true);
+  expect(isAnswerOrHint('    - Antwort (30.11.): Probe')).toBe(true);
+  expect(isAnswerOrHint('- Antwort (01.12.): nicht eingerückt')).toBe(false);
+  expect(isAnswerOrHint('  - Antworten sammeln')).toBe(false);
+  expect(isAnswerOrHint('  Antwort (01.12.): kein Listenpunkt')).toBe(false);
+});
+
+test('Ergänzungen kommt vor einen Abschnitt Aus Antworten', () => {
+  const doc = '# 2026-10-29\n\n## Morgenbriefing (automatisch)\n\n- a\n\n## Aus Antworten\n\n- [ ] b\n';
+  const next = appendErgaenzung(doc, 'Muster', false);
+  expect(next.indexOf('## Ergänzungen')).toBeLessThan(next.indexOf('## Aus Antworten'));
 });
