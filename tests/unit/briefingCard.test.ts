@@ -392,9 +392,14 @@ test('a window that only reads shows a Betra number but has no field for one', a
 
 // ---------- Antworten unter einem Punkt ----------
 
+const NOTE_PATH = '05 Daily Notes/2026-10-29.md';
+/** Der Hinweis, wenn die Zeile weg ist und das Getippte unten zum Kopieren steht (BriefingCard.tsx). */
+const GONE = 'Die Zeile gibt es so nicht mehr. Dein Text steht unten zum Kopieren.';
+
 const bubble = (host: HTMLElement, name: string) => host.querySelector<HTMLButtonElement>(`button.antworten[aria-label="Antworten: ${name}"]`);
 const answerField = (host: HTMLElement) => host.querySelector<HTMLInputElement>('input[aria-label="Antwort"]');
 const sendButton = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('form.antwort-feld button')].find((b) => b.textContent === 'Senden');
+const rescued = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>('.gerettet textarea');
 
 /** Die Karte mit der Notiz, gelesen und ohne laufenden Vorgang. */
 async function mountNote() {
@@ -411,12 +416,28 @@ async function openAnswer(host: HTMLElement, name: string): Promise<void> {
   await vi.waitFor(() => expect(answerField(host)).not.toBeNull());
 }
 
-/** Tippt `typed` ins offene Feld und sendet es ab, wie mit Enter. */
-function sendAnswer(host: HTMLElement, typed: string): void {
+/** Tippt `typed` ins offene Feld. */
+function typeAnswer(host: HTMLElement, typed: string): void {
   const input = answerField(host)!;
   input.value = typed;
   input.dispatchEvent(new Event('input', { bubbles: true }));
-  input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
+/** Sendet ab, was im offenen Feld steht, wie mit Enter. */
+function submitAnswer(host: HTMLElement): void {
+  answerField(host)!.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
+/** Tippt `typed` ins offene Feld und sendet es ab. */
+function sendAnswer(host: HTMLElement, typed: string): void {
+  typeAnswer(host, typed);
+  submitAnswer(host);
+}
+
+/** Ein anderes Gerät oder Fenster hat die Notiz geändert: Die Karte liest sie neu (wie nach `announceNoteWrite` aus dem Fenster). */
+function changedElsewhere(fake: ReturnType<typeof fakeEngine>, text: string): void {
+  fake.state.answer = { text, unknown: false };
+  announceNoteWrite(fake.as, NOTE_PATH);
 }
 
 describe('Antworten', () => {
@@ -440,7 +461,7 @@ describe('Antworten', () => {
     expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`), 'md');
     expect(host.querySelector('form.antwort-feld')).toBeNull();
     // Wer sonst in der App diese Notiz zeigt, erfährt es. Die Antwort steht grau unter dem Punkt, eine gelungene Antwort meldet nichts.
-    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith('05 Daily Notes/2026-10-29.md'));
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith(NOTE_PATH));
     await vi.waitFor(() => expect(host.querySelector('li.antwort')?.textContent).toBe('Antwort (29.10.): Muster folgt'));
     expect(polite(host).textContent).toBe('');
     expect(alert(host).textContent).toBe('');
@@ -464,10 +485,10 @@ describe('Antworten', () => {
     // Inzwischen lief das Morgenbriefing auf einem anderen Gerät neu, ohne diesen Punkt.
     fake.state.answer = { text: note.replace(`${TASK1}\n`, ''), unknown: false };
     sendAnswer(host, 'Muster folgt');
-    await vi.waitFor(() => expect(polite(host).textContent).toBe('Die Zeile gibt es so nicht mehr. Dein Text steht unten zum Kopieren.'));
+    await vi.waitFor(() => expect(polite(host).textContent).toBe(GONE));
     await settled(host);
     expect(fake.engine.write).not.toHaveBeenCalled();
-    expect(host.querySelector<HTMLTextAreaElement>('.gerettet textarea')!.value).toBe('Muster folgt');
+    expect(rescued(host)!.value).toBe('Muster folgt');
     expect(answerField(host)).toBeNull();
   });
 
@@ -500,5 +521,51 @@ describe('Antworten', () => {
     await settled(host);
     expect(fake.engine.write).toHaveBeenCalledTimes(1);
     expect(fake.state.answer.text?.match(/%%antwort%%/g)).toHaveLength(1);
+  });
+
+  // Die Notiz ändert sich, während das Feld offen ist (ein anderes Gerät, das Fenster „Frag Claude“): Die Karte liest neu, und das
+  // Feld bleibt bei seinem Punkt (`shown`), wie beim Bearbeiten.
+
+  test('rückt der Punkt, während das Feld offen ist, zieht das Feld mit ihm um, und die Antwort landet unter ihm', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    typeAnswer(host, 'Muster folgt');
+    // Über dem Punkt ist eine Zeile dazugekommen: Er steht jetzt eine Zeile tiefer.
+    const shifted = note.replace(`${TASK1}\n`, `- [ ] Beispiel neu\n${TASK1}\n`);
+    const moved = shifted.split('\n').indexOf(TASK1);
+    expect(moved).toBe(note.split('\n').indexOf(TASK1) + 1);
+    changedElsewhere(fake, shifted);
+    await vi.waitFor(() => expect(answerField(host)?.closest('li')?.getAttribute('data-line')).toBe(String(moved)));
+    expect(answerField(host)!.closest('li')!.querySelector('.text')?.textContent?.trim()).toBe(NAME1);
+    expect(answerField(host)!.value).toBe('Muster folgt'); // das Getippte bleibt
+    expect(polite(host).textContent).toBe(''); // umziehen meldet nichts
+    submitAnswer(host);
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    await settled(host);
+    expect(fake.engine.write.mock.calls[0][1]).toBe(shifted.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`));
+    expect(answerField(host)).toBeNull();
+  });
+
+  test('verschwindet der Punkt, während im Feld etwas steht, geht das Feld zu, und das Getippte steht zum Kopieren da', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    typeAnswer(host, 'Muster folgt');
+    changedElsewhere(fake, note.replace(`${TASK1}\n`, ''));
+    await vi.waitFor(() => expect(polite(host).textContent).toBe(GONE));
+    expect(answerField(host)).toBeNull();
+    expect(rescued(host)!.value).toBe('Muster folgt');
+    expect(fake.engine.lookupFresh).not.toHaveBeenCalled();
+    expect(fake.engine.write).not.toHaveBeenCalled();
+  });
+
+  test('verschwindet der Punkt, solange das Feld leer ist, geht es zu, und es bleibt nichts zum Kopieren', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    changedElsewhere(fake, note.replace(`${TASK1}\n`, ''));
+    // Der Hinweis verspricht keinen Text zum Kopieren, wo keiner ist.
+    await vi.waitFor(() => expect(polite(host).textContent).toBe(STALE_NOTICE));
+    expect(answerField(host)).toBeNull();
+    expect(host.querySelector('.gerettet')).toBeNull();
+    expect(fake.engine.write).not.toHaveBeenCalled();
   });
 });
