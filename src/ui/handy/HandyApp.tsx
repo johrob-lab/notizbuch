@@ -6,6 +6,7 @@ import type { GitHubClient } from '../../sync/github';
 import { BriefingCard } from '../BriefingCard';
 import { StatusPill } from '../StatusPill';
 import { useKopie } from '../useKopie';
+import { useMeldungen } from '../useMeldungen';
 import { kopfDatum, kopieZeile, naechsterTag, ueberstand } from './handyText';
 import { SucheReiter } from './SucheReiter';
 import { TermineReiter } from './TermineReiter';
@@ -29,17 +30,21 @@ type Props = {
   heute: Day;
   /** Das zweite Fenster eines Geräts: kein Stand des Abgleichs im Kopf. */
   passive: boolean;
+  /** Der Hinweis zum Start (zum Beispiel, dass der Zugang bald abläuft), wie in der Leiste am iPad. */
+  startNotice?: string | null;
   /** Die Seite der Einstellungen, wenn sie offen ist, sonst `null`. */
   einstellungen: ComponentChildren | null;
   onEinstellungen(): void;
   onZurueck(): void;
 };
 
-export function HandyApp({ engine, client, repo, heute, passive, einstellungen, onEinstellungen, onZurueck }: Props): JSX.Element {
+export function HandyApp({ engine, client, repo, heute, passive, startNotice, einstellungen, onEinstellungen, onZurueck }: Props): JSX.Element {
   const [reiter, setReiter] = useState<Reiter>('briefing');
   const [tag, setTag] = useState<Day>(heute);
   const kopie = useKopie(client, repo);
   const inhalt = useRef<HTMLDivElement>(null);
+  // Konfliktkopie, Fehler beim Abgleich und der Hinweis zum Start: Am iPhone gibt es keine Leiste, sie stehen unter dem Kopf.
+  const { liste: meldungen } = useMeldungen(engine, startNotice);
 
   // Wechselt „heute“ (die App war über Nacht im Hintergrund), folgt der Tag mit, wenn man nicht geblättert hat.
   const alteHeute = useRef(heute);
@@ -85,6 +90,7 @@ export function HandyApp({ engine, client, repo, heute, passive, einstellungen, 
           </button>
           <h1 class="handy-titel">Einstellungen</h1>
         </header>
+        {meldungen}
         <div class="handy-inhalt">
           {einstellungen}
           <p class="handy-kopie">Kopie der Notizen: {kopieZeile(kopie.stand, kopie.laeuft, Date.now())}</p>
@@ -116,6 +122,7 @@ export function HandyApp({ engine, client, repo, heute, passive, einstellungen, 
           ⚙
         </button>
       </header>
+      {meldungen}
       <div class="handy-inhalt" ref={inhalt}>
         {reiter === 'briefing' && <BriefingCard engine={engine} day={tag} key={tag} />}
         {reiter === 'termine' && <TermineReiter engine={engine} heute={heute} />}

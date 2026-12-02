@@ -619,6 +619,7 @@ export function App() {
               repo={boot.settings.repo}
               heute={today}
               passive={!boot.window.active}
+              startNotice={startNotice}
               einstellungen={route.view === 'einstellungen' ? settingsPage(boot, true) : null}
               onEinstellungen={() => (window.location.hash = routeHash(SETTINGS_ROUTE))}
               onZurueck={() => (window.location.hash = routeHash({ view: 'tag', key: today }))}

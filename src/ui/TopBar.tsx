@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { todayVienna } from '../lib/dates';
 import type { SyncEngine } from '../sync/engine';
 import { STEP_LABELS, routeHash, stepTargets, viewRoute, type Route, type Steps } from './router';
 import { StatusPill } from './StatusPill';
+import { useMeldungen } from './useMeldungen';
 
 type Props = {
   route: Route;
@@ -32,13 +32,7 @@ type Props = {
   onReloadList?(): void;
 };
 
-type Note = { id: number; text: string; alert: boolean; start?: boolean };
-
 const SOON = 'kommt mit Stufe C';
-/** So lange steht ein Hinweis, der nur informiert. Meldungen über Fehler und Konflikte und der Hinweis zum Start bleiben, bis man sie schließt. */
-const INFO_MS = 8000;
-/** Ein Fehler beim Abgleich, der keine Datei betrifft. Es gibt ihn höchstens einmal, auch wenn er sich wiederholt. */
-const FAILED_WITHOUT_FILE = 'Abgleich hat nicht geklappt. Neuer Versuch folgt.';
 
 type Item = { name: string; view?: 'monat' | 'woche' | 'tag' };
 const ITEMS: Item[] = [
@@ -53,8 +47,6 @@ const ITEMS: Item[] = [
 /** Zahnrad, 24 x 24, als Linie wie die Symbole der Werkzeugleiste. */
 const GEAR =
   'M10.2 4.8L10.4 2.5H13.6L13.8 4.8L15.8 5.7L17.6 4.2L19.8 6.4L18.3 8.2L19.2 10.2L21.5 10.4V13.6L19.2 13.8L18.3 15.8L19.8 17.6L17.6 19.8L15.8 18.3L13.8 19.2L13.6 21.5H10.4L10.2 19.2L8.2 18.3L6.4 19.8L4.2 17.6L5.7 15.8L4.8 13.8L2.5 13.6V10.4L4.8 10.2L5.7 8.2L4.2 6.4L6.4 4.2L8.2 5.7Z M15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0z';
-
-const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 /** Ein Schritt zurück oder vor. Wo es keinen gibt (Einstellungen, erste und letzte Seite einer Besprechung, Ende des Kalenders), ist der Knopf ausgegraut. */
 function Step({ label, symbol, from, to }: { label: string; symbol: string; from: Route; to: Route }) {
@@ -74,75 +66,18 @@ function Step({ label, symbol, from, to }: { label: string; symbol: string; from
 
 /**
  * Die Leiste oben: Blättern, die Ansichten, der Stand des Abgleichs und die Einstellungen. Hier laufen auch die
- * Meldungen der Engine auf (Konfliktkopie, Fehler beim Abgleich) und bleiben, bis man sie schließt. Ein Hinweis, der nur
- * informiert, verschwindet nach 8 Sekunden von selbst.
+ * Meldungen der Engine auf (Konfliktkopie, Fehler beim Abgleich, siehe `useMeldungen`) und bleiben, bis man sie schließt. Ein
+ * Hinweis, der nur informiert, verschwindet nach 8 Sekunden von selbst.
  */
 export function TopBar({ route, engine, steps, sperrenKey, startNotice, passive, blocked, vollbild, onVollbild, onReloadList }: Props) {
-  const [notes, setNotes] = useState<Note[]>([]);
-  const lastId = useRef(0);
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const announce = useCallback((text: string, alert: boolean) => {
-    const id = ++lastId.current;
-    // Dieselbe Meldung nur einmal: Ein Fehler, der sich wiederholt, soll die Leiste nicht füllen.
-    setNotes((list) => (list.some((n) => n.text === text) ? list : [...list, { id, text, alert }]));
-    if (alert) return;
-    const timer = setTimeout(() => {
-      timers.current.delete(timer);
-      setNotes((list) => list.filter((n) => n.id !== id));
-    }, INFO_MS);
-    timers.current.add(timer);
-  }, []);
-  useEffect(() => {
-    const running = timers.current;
-    return () => {
-      for (const timer of running) clearTimeout(timer);
-      running.clear();
-    };
-  }, []);
-
-  // Der Hinweis zum Start läuft nur, wenn sich sein Text ändert (nicht bei jeder Seite): Wer ihn geschlossen hat, sieht ihn
-  // beim Blättern nicht wieder. Ein neuer Text ersetzt den alten, auch wenn der noch offen ist.
-  useEffect(() => {
-    const id = ++lastId.current;
-    setNotes((list) => {
-      const rest = list.filter((n) => !n.start);
-      if (startNotice) return [...rest, { id, text: startNotice, alert: false, start: true }];
-      return rest.length === list.length ? list : rest;
-    });
-  }, [startNotice]);
-
-  // Vor dem ersten Zeichnen und nicht danach: Die Engine ist beim Start schon am Abgleichen, und eine Meldung, die vor
-  // dem Anmelden kommt, ginge verloren.
-  useLayoutEffect(() => {
-    const conflict = ({ copyPath }: { copyPath: string }) => announce(`Konfliktkopie angelegt: ${fileName(copyPath)}`, true);
-    // Der Fehler kann beim Hochladen und beim Lesen kommen, darum heißt es „Abgleich“. Ohne Datei bleibt der Text allgemein.
-    const failed = ({ path }: { path: string }) => announce(path ? `Abgleich hat nicht geklappt: ${fileName(path)}` : FAILED_WITHOUT_FILE, true);
-    engine.onConflict = conflict;
-    engine.onError = failed;
-    return () => {
-      if (engine.onConflict === conflict) engine.onConflict = undefined;
-      if (engine.onError === failed) engine.onError = undefined;
-    };
-  }, [engine, announce]);
+  // Die Liste gehört der Leiste selbst: Sie steht an zwei Stellen (mit und ohne Vollbild) und ist beide Male dieselbe.
+  const { liste: meldungen, announce } = useMeldungen(engine, startNotice);
 
   const [prevLabel, nextLabel] = STEP_LABELS[route.view];
   // Eine Besprechung bestimmt ihre Schritte selbst, `null` ist ein Schritt, den es nicht gibt (der Knopf bleibt grau).
   const { back, forward } = stepTargets(route, steps);
   // Wer die App über Nacht offen lässt, soll mit „Heute“ im neuen Tag landen: Der Tag wird beim Tippen berechnet.
   const today = () => routeHash({ view: 'tag', key: todayVienna() });
-
-  const meldungen = notes.length > 0 && (
-    <div class="meldungen">
-      {notes.map((n) => (
-        <div key={n.id} class="meldung" role={n.alert ? 'alert' : 'status'}>
-          <span>{n.text}</span>
-          <button type="button" class="tb" aria-label="Hinweis schließen" onClick={() => setNotes((list) => list.filter((x) => x.id !== n.id))}>
-            ×
-          </button>
-        </div>
-      ))}
-    </div>
-  );
 
   // Im Vollbild bleiben nur der Stand (erst wenn etwas nicht gesichert ist) und die Meldungen. Blättern, Ansichten und Zahnrad
   // sind weg; wo die Leiste fehlt, kommt man mit dem Vollbild-Aus des Rads oder der Lasche zurück.

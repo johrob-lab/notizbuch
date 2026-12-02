@@ -3062,6 +3062,23 @@ body {
   flex: none;
 }
 
+/*
+ * Die Meldungen (Konfliktkopie, Fehler beim Abgleich, Hinweis zum Start) stehen am iPhone im Fluss gleich unter dem Kopf und nicht
+ * schwebend wie am iPad: So verdecken sie nichts, der Inhalt rückt darunter. Der Wähler ist genauer als die Regeln für den
+ * Fensterhinweis und das Vollbild (`.mit-hinweis .meldungen`, `.vollbild.mit-hinweis .meldungen`), die hier nicht gelten.
+ */
+.inhalt > .handy > .meldungen {
+  position: static;
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 8px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+}
+
+.inhalt > .handy > .meldungen .meldung {
+  font-size: 15px;
+}
+
 .handy .handy-inhalt {
   display: flex;
   flex: 1;
