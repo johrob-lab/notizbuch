@@ -3096,9 +3096,31 @@ body {
   user-select: text;
 }
 
+/* Die Ansichten im Inhalt (drei Reiter, Einstellungen). Was nicht dran ist, bleibt eingehängt und ist nur versteckt. */
+.handy .handy-ansicht {
+  flex: none;
+  min-width: 0;
+}
+
+.handy .handy-ansicht[hidden] {
+  display: none;
+}
+
+/*
+ * Die Einstellungen scrollen am iPhone mit dem Inhalt der Ansicht und nicht in einem eigenen Bereich: ohne zweiten Rand, bündig mit
+ * den Reitern, und die Zeile „Kopie der Notizen“ steht gleich unter ihnen.
+ */
+.handy .einstellungen {
+  flex: none;
+  min-height: auto;
+  overflow: visible;
+  padding: 8px 0 0;
+}
+
 .handy .handy-kopie {
-  margin: 16px 0 0;
-  color: #5f6862;
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: #4a5160;
 }
 
 .handy .handy-reiter {
@@ -3243,6 +3265,22 @@ body {
 .handy .suche-zeile {
   color: #5f6862;
   font-size: 15px;
+}
+
+/*
+ * Beim Lesen bleibt „‹ Zurück zur Liste“ oben stehen, auch weit unten in einer langen Notiz. Der Streifen hat die Farbe der App
+ * (index.html), damit kein Text durchscheint. Eine Überschrift, die LeseText in Sicht rückt, hält so viel Abstand, dass er sie nicht verdeckt.
+ */
+.handy .suche-lesen-kopf {
+  position: sticky;
+  top: -8px; /* bis an den oberen Rand: Der Inhalt hat oben 8px Abstand, um den der Browser die Fläche zum Haften verkleinert */
+  z-index: 1;
+  padding: 8px 0;
+  background: #f5f3ee;
+}
+
+.handy .suche-lesen :is(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: 68px;
 }
 
 /* Der Titel „Einstellungen“ steht im Kopf der Ansicht: Die Überschrift der Seite darunter entfällt, damit er nicht doppelt dasteht. */

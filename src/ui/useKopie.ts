@@ -2,10 +2,11 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Kopie, kopieImSpeicher, setzeKopieImSpeicher, type KopieStand } from '../gehirn/kopie';
 import type { CopyClient } from '../sync/github';
 
-// Die Kopie des Vaults für „Frag Claude“ (src/gehirn/kopie.ts), solange das Fenster eingehängt ist: Die Datenbank öffnet beim
-// Einhängen und schließt beim Aushängen. Mit einem anderen Repo schließt die alte Kopie, und die des neuen öffnet (gehörte die
-// Datenbank zu einem anderen Repo, ist sie danach leer). Aufgefrischt wird nur, wenn das Fenster es verlangt (Öffnen, Fragen), und nur
-// bei GitHub.
+// Die Kopie des Vaults (src/gehirn/kopie.ts) für „Frag Claude“ am iPad und für die Suche und die Einstellungen am iPhone, solange das
+// Bauteil eingehängt ist, das sie braucht (das Fenster von „Frag Claude“, die Handy-Ansicht): Die Datenbank öffnet beim Einhängen und
+// schließt beim Aushängen. Mit einem anderen Repo schließt die alte Kopie, und die des neuen öffnet (gehörte die Datenbank zu einem
+// anderen Repo, ist sie danach leer). Aufgefrischt wird nur, wenn das Bauteil es verlangt (am iPad beim Öffnen und Fragen, am iPhone
+// beim Start, beim Zurückkommen in die App und beim Öffnen der Suche), und nur bei GitHub.
 
 /** So lange wartet eine Frage höchstens auf das Auffrischen. Danach fragt sie mit dem, was da ist. */
 export const KOPIE_WARTEN_MS = 3000;

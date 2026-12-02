@@ -1,5 +1,5 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { networkBack, openSeeded, sendToBackground, type OpenOptions } from './helpers/app';
+import { bringToForeground, networkBack, openSeeded, sendToBackground, type OpenOptions } from './helpers/app';
 
 // Die Handy-Ansicht (Gerät „iPhone“): Briefing, Termine und Suche in einer schmalen Spalte mit Reitern unten. GitHub antwortet aus
 // dem erfundenen Mini-Vault (tests/fixtures/vault/) und den Dateien hier. Heute ist in allen Tests der 29.10.2026, 12:00 Uhr (Wiener
@@ -194,4 +194,128 @@ test('der Hinweis zum Start steht unter dem Kopf, auch in den Einstellungen, und
   await page.getByRole('button', { name: '‹ Zurück' }).click();
   await head(page, 'Heute, Do 29.10.');
   await expect(notice).toHaveCount(0);
+});
+
+// ---------- Reiter und Einstellungen behalten den Stand ----------
+
+const inhalt = (page: Page) => page.locator('.handy-inhalt');
+const scrollTop = (page: Page) => inhalt(page).evaluate((el) => el.scrollTop);
+const scrollTo = (page: Page, top: number) => inhalt(page).evaluate((el, y) => void (el.scrollTop = y), top);
+
+test('Getipptes bleibt stehen, wenn man die Reiter wechselt oder in die Einstellungen schaut', async ({ page }) => {
+  await start(page);
+  await page.getByLabel('Ergänzung').fill('Halb getippt');
+  await page.getByRole('button', { name: /^Antworten: Urlaube/ }).click();
+  await page.getByLabel('Antwort', { exact: true }).fill('Halbe Antwort');
+  await tab(page, 'Termine').click();
+  await expect(page.getByText('14:00 bis 15:00')).toBeVisible();
+  await tab(page, 'Briefing').click();
+  await expect(page.getByLabel('Ergänzung')).toHaveValue('Halb getippt');
+  await expect(page.getByLabel('Antwort', { exact: true })).toHaveValue('Halbe Antwort');
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await expect(page.getByText('Kopie der Notizen:')).toBeVisible();
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await expect(page.getByLabel('Ergänzung')).toHaveValue('Halb getippt');
+  await expect(page.getByLabel('Antwort', { exact: true })).toHaveValue('Halbe Antwort');
+});
+
+test('Suchwort und Treffer bleiben stehen, wenn man die Reiter wechselt oder in die Einstellungen schaut', async ({ page }) => {
+  await start(page);
+  await tab(page, 'Suche').click();
+  await expect(page.getByText('Stand: heute 12:00')).toBeVisible();
+  await page.getByLabel('Suchen in deinen Notizen').fill('Beispielprojekt');
+  await page.getByRole('button', { name: 'Suchen', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Beispielprojekt A/ })).toBeVisible();
+  await tab(page, 'Briefing').click();
+  await expect(page.getByRole('button', { name: /Beispielprojekt A/ })).toBeHidden();
+  await tab(page, 'Suche').click();
+  await expect(page.getByLabel('Suchen in deinen Notizen')).toHaveValue('Beispielprojekt');
+  await expect(page.getByRole('button', { name: /Beispielprojekt A/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await expect(tab(page, 'Suche')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByLabel('Suchen in deinen Notizen')).toHaveValue('Beispielprojekt');
+  await expect(page.getByRole('button', { name: /Beispielprojekt A/ })).toBeVisible();
+});
+
+test('Reiter und Tag überstehen den Blick in die Einstellungen', async ({ page }) => {
+  await start(page);
+  await tab(page, 'Termine').click();
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await expect(tab(page, 'Termine')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('14:00 bis 15:00')).toBeVisible();
+  await tab(page, 'Briefing').click();
+  await page.getByRole('button', { name: 'Tag zurück' }).click();
+  await head(page, 'Gestern, Mi 28.10.');
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await head(page, 'Gestern, Mi 28.10.');
+});
+
+test('jede Ansicht behält ihre Stelle beim Scrollen', async ({ page }) => {
+  const punkte = Array.from({ length: 30 }, (_, i) => `- [ ] Musterpunkt ${i + 1} %%todo:AAMkLANG${i + 1}%%`);
+  await start(page, { ...FILES, [NOTE]: noteWith(...punkte) });
+  await expect(page.getByRole('checkbox', { name: /Musterpunkt 30/ })).toBeAttached();
+  await scrollTo(page, 600);
+  const stelle = await scrollTop(page);
+  expect(stelle).toBeGreaterThan(300);
+  await tab(page, 'Termine').click();
+  await expect(page.getByText('14:00 bis 15:00')).toBeVisible();
+  expect(await scrollTop(page)).toBe(0);
+  await tab(page, 'Briefing').click();
+  await expect.poll(() => scrollTop(page)).toBe(stelle);
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await expect(page.getByText('Kopie der Notizen:')).toBeVisible();
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await expect.poll(() => scrollTop(page)).toBe(stelle);
+});
+
+// ---------- Suche: Lesen, Zurück und frische Kopie ----------
+
+test('eine Notiz ohne passende Überschrift öffnet oben, Zurück zur Liste bleibt sichtbar und die Liste steht wieder an ihrer Stelle', async ({ page }) => {
+  const notizen = Object.fromEntries(
+    Array.from({ length: 11 }, (_, i) => [
+      `02 Projekte/Kurznotiz ${i + 1}.md`,
+      `Hier steht das Stichwortmuster in Notiz ${i + 1}.\n\nNoch einmal das Stichwortmuster.\n\nUnd ein drittes Stichwortmuster.\n`,
+    ]),
+  );
+  const lang = ['Das Stichwortmuster steht ganz oben, eine Überschrift gibt es nicht.', ...Array.from({ length: 80 }, (_, i) => `Fülltext Zeile ${i + 1}`)];
+  await start(page, { ...FILES, ...notizen, '02 Projekte/Lange Notiz Muster.md': `${lang.join('\n\n')}\n` });
+  await tab(page, 'Suche').click();
+  await expect(page.getByText('Stand: heute 12:00')).toBeVisible();
+  await page.getByLabel('Suchen in deinen Notizen').fill('Stichwortmuster');
+  await page.getByRole('button', { name: 'Suchen', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Lange Notiz Muster/ })).toBeAttached();
+  await scrollTo(page, 200);
+  const liste = await scrollTop(page);
+  expect(liste).toBeGreaterThan(100);
+  // Ohne Scrollen antippen: Die Liste bleibt, wo sie ist.
+  await page.getByRole('button', { name: /Lange Notiz Muster/ }).dispatchEvent('click');
+  const zurueck = page.getByRole('button', { name: '‹ Zurück zur Liste' });
+  await expect(zurueck).toBeInViewport();
+  expect(await scrollTop(page)).toBe(0);
+  await expect(page.getByText('Fülltext Zeile 1', { exact: true })).toBeInViewport();
+  // Weiter unten in der Notiz bleibt der Knopf oben stehen.
+  await scrollTo(page, 900);
+  await expect(page.getByText('Fülltext Zeile 1', { exact: true })).not.toBeInViewport();
+  await expect(zurueck).toBeInViewport();
+  await zurueck.click();
+  await expect(page.getByRole('button', { name: /Lange Notiz Muster/ })).toBeAttached();
+  await expect.poll(() => scrollTop(page)).toBe(liste);
+});
+
+test('kommt die App wieder in den Vordergrund, frischt sie die Kopie der Notizen auf', async ({ page }) => {
+  const repo = await start(page);
+  await tab(page, 'Suche').click();
+  await expect(page.getByText('Stand: heute 12:00')).toBeVisible();
+  // Während die App im Hintergrund liegt, kommt im Vault eine Notiz dazu.
+  await sendToBackground(page);
+  repo.commit('02 Projekte/Neue Notiz Muster.md', '# Neue Notiz Muster\n\nDas Wort Zwischenstandmuster steht nur hier.\n');
+  await bringToForeground(page);
+  await page.getByLabel('Suchen in deinen Notizen').fill('Zwischenstandmuster');
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Suchen', exact: true }).click();
+    await expect(page.getByRole('button', { name: /Neue Notiz Muster/ })).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 8000 });
 });

@@ -33,12 +33,17 @@ const settle = () =>
     for (let i = 0; i < 10; i++) await Promise.resolve();
   });
 
-async function mount(k: KopieHaken): Promise<HTMLElement> {
+/** Zeichnet den Reiter in `host`, beim ersten Mal neu, danach mit neuen Angaben. `aktiv`: Der Reiter ist gerade dran. */
+async function zeichne(host: HTMLElement, k: KopieHaken, aktiv: boolean): Promise<void> {
+  act(() => render(h(SucheReiter, { kopie: k, heute: '2026-12-02', aktiv }), host));
+  await settle();
+}
+
+async function mount(k: KopieHaken, aktiv = true): Promise<HTMLElement> {
   const host = document.createElement('div');
   document.body.append(host);
   hosts.push(host);
-  act(() => render(h(SucheReiter, { kopie: k, heute: '2026-12-02' }), host));
-  await settle();
+  await zeichne(host, k, aktiv);
   return host;
 }
 
@@ -121,8 +126,21 @@ test('Zeichen wie ( und + in der Anfrage werfen nichts', async () => {
   expect([...host.querySelectorAll('mark')].map((m) => m.textContent)).toContain('Muster');
 });
 
-test('auffrischen wird beim Einhängen genau einmal aufgerufen', async () => {
+test('auffrischen, wenn der Reiter dran ist: gleich beim Einhängen und jedes Mal, wenn man zu ihm zurückkommt', async () => {
   const { k, auffrischen } = haken(DATEIEN);
-  await mount(k);
+  const host = await mount(k, true);
   expect(auffrischen).toHaveBeenCalledTimes(1);
+  await zeichne(host, k, true); // nur neu gezeichnet, nicht gewechselt
+  expect(auffrischen).toHaveBeenCalledTimes(1);
+  await zeichne(host, k, false);
+  expect(auffrischen).toHaveBeenCalledTimes(1);
+  await zeichne(host, k, true);
+  expect(auffrischen).toHaveBeenCalledTimes(2);
+});
+
+test('eine Suche, die nicht dran ist, frischt nicht auf', async () => {
+  const { k, auffrischen } = haken(DATEIEN);
+  const host = await mount(k, false);
+  await zeichne(host, k, false);
+  expect(auffrischen).not.toHaveBeenCalled();
 });

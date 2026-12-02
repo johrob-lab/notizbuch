@@ -1,5 +1,5 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { suchen, type Treffer } from '../../gehirn/suche';
 import { formatDayLong, type Day } from '../../lib/dates';
 import { LeseText } from '../LeseText';
@@ -7,7 +7,7 @@ import type { KopieHaken } from '../useKopie';
 import { kopieZeile } from './handyText';
 
 // Der Reiter „Suche“ am iPhone: die Suche aus „Frag Claude“ (src/gehirn/suche.ts) in der Kopie der Notizen, ohne KI. Gesucht wird erst
-// beim Abschicken. Ein Tipp auf einen Treffer öffnet die Notiz zum Lesen, „Zurück zur Liste“ führt zur selben Liste.
+// beim Abschicken. Ein Tipp auf einen Treffer öffnet die Notiz zum Lesen, „Zurück zur Liste“ führt zur selben Liste an dieselbe Stelle.
 
 type Ergebnis = { anfrage: string; treffer: Treffer[]; weitere: number; keineKopie: boolean };
 
@@ -23,16 +23,48 @@ function markiert(zeile: string, anfrage: string): ComponentChildren {
   return zeile.split(muster).map((teil, i) => (i % 2 === 1 ? <mark key={i}>{teil}</mark> : teil));
 }
 
-export function SucheReiter({ kopie, heute }: { kopie: KopieHaken; heute: Day }): JSX.Element {
+type Props = {
+  kopie: KopieHaken;
+  heute: Day;
+  /** Der Reiter ist gerade dran. Ist er es nicht, bleibt er versteckt eingehängt: Suchwort, Liste und offene Notiz bleiben stehen. */
+  aktiv: boolean;
+  /** Der Bereich, in dem Liste und Notiz scrollen (am iPhone der Inhalt der Handy-Ansicht). Ohne ihn scrollt die Suche nicht selbst. */
+  bereich?: { readonly current: HTMLElement | null };
+};
+
+export function SucheReiter({ kopie, heute, aktiv, bereich }: Props): JSX.Element {
   const [eingabe, setEingabe] = useState('');
   const [ergebnis, setErgebnis] = useState<Ergebnis | null>(null);
   const [offen, setOffen] = useState<Treffer | null>(null);
+  // Wo die Liste stand, als ein Treffer aufging, und wohin der Bereich nach dem nächsten Zeichnen soll (`null`: bleibt, wo er ist).
+  const listenStelle = useRef(0);
+  const ziel = useRef<number | null>(null);
 
-  // Wer die Suche öffnet, bekommt die Kopie auf den neuesten Stand.
+  // Wer die Suche öffnet, bekommt die Kopie auf den neuesten Stand: beim ersten Zeigen und jedes Mal, wenn der Reiter wieder dran ist.
   useEffect(() => {
-    void kopie.auffrischen();
+    if (aktiv) void kopie.auffrischen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [aktiv]);
+
+  // Notiz und Liste teilen sich den Bereich, der scrollt: Die Notiz beginnt oben (den Abschnitt des Treffers rückt LeseText danach in
+  // Sicht), und zurück steht die Liste wieder da, wo man sie verlassen hat.
+  useLayoutEffect(() => {
+    const el = bereich?.current;
+    if (ziel.current === null || !el) return;
+    el.scrollTop = ziel.current;
+    ziel.current = null;
+  }, [offen]);
+
+  const oeffnen = (t: Treffer) => {
+    listenStelle.current = bereich?.current?.scrollTop ?? 0;
+    ziel.current = 0;
+    setOffen(t);
+  };
+
+  const zurueck = () => {
+    ziel.current = listenStelle.current;
+    setOffen(null);
+  };
 
   const abschicken = (e: Event) => {
     e.preventDefault();
@@ -50,9 +82,12 @@ export function SucheReiter({ kopie, heute }: { kopie: KopieHaken; heute: Day })
   if (offen) {
     return (
       <div class="suche-lesen">
-        <button type="button" class="knopf" onClick={() => setOffen(null)}>
-          ‹ Zurück zur Liste
-        </button>
+        {/* Bleibt beim Scrollen oben stehen (app.css): Auch weit unten in einer langen Notiz ist der Weg zurück da. */}
+        <div class="suche-lesen-kopf">
+          <button type="button" class="knopf" onClick={zurueck}>
+            ‹ Zurück zur Liste
+          </button>
+        </div>
         <h2>{titel(offen)}</h2>
         <LeseText pfad={offen.path} text={kopie.jetzt()?.text(offen.path) ?? null} abschnitt={offen.abschnitt} />
       </div>
@@ -79,7 +114,7 @@ export function SucheReiter({ kopie, heute }: { kopie: KopieHaken; heute: Day })
         <ul class="suche-treffer">
           {ergebnis.treffer.map((t, i) => (
             <li key={`${t.path}#${t.abschnitt}#${i}`}>
-              <button type="button" class="suche-treffer-knopf" onClick={() => setOffen(t)}>
+              <button type="button" class="suche-treffer-knopf" onClick={() => oeffnen(t)}>
                 <strong>{titel(t)}</strong>
                 {t.zeilen.map((z, j) => (
                   <span key={j} class="suche-zeile">
