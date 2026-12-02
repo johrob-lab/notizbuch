@@ -38,6 +38,11 @@ const OFFLINE = 'Briefing offline nicht verfügbar';
 const NOT_LOADED = 'Das Briefing konnte nicht geladen werden. Neuer Versuch, sobald das Netz da ist.';
 const UNREADABLE = 'Das Briefing lässt sich nicht lesen und wird nicht verändert.';
 const GONE = 'Die Zeile gibt es so nicht mehr. Dein Text steht unten zum Kopieren.';
+/**
+ * Der Hinweis, wenn ein Senden erst fertig wird, als sein Feld schon zu ist (etwa nach „Abbrechen“), und der Punkt fehlt: Die
+ * Antwort steht nirgends.
+ */
+export const ANSWER_GONE = 'Den Punkt gibt es so nicht mehr, die Antwort wurde nicht geschrieben.';
 const ERGAENZUNGEN = 'Ergänzungen';
 /** Diese Abschnitte sind offen, wenn man die Seite öffnet. Alle anderen sind zugeklappt, ein Tipp auf die Überschrift klappt sie auf. */
 const OPEN_AT_START = new Set(['Morgenbriefing (automatisch)', ERGAENZUNGEN]);
@@ -58,11 +63,15 @@ const takesText = (target: EventTarget | null): boolean =>
  */
 type Phase = 'laden' | 'bereit' | 'offline' | 'nichtGeladen' | 'unlesbar';
 type Notice = { text: string; alert: boolean };
-/** `source` ist die Zeile, wie die Bearbeitung sie kennt (damit nur genau diese Zeile geändert wird), `saving` das laufende Speichern. */
-type Editing = { line: number; source: string; saving: boolean };
+/**
+ * Die Zeile in Bearbeitung: `source` ist die Zeile, wie die Bearbeitung sie kennt (damit nur genau diese Zeile geändert wird),
+ * `saving` das laufende Speichern, `nr` die Nummer des Felds (wie bei `Answering`).
+ */
+type Editing = { line: number; source: string; saving: boolean; nr: number };
 /**
  * Der Punkt, an dem geantwortet wird: `source` ist seine Zeile, wie die Karte sie kennt, `saving` das laufende Senden. `nr` zählt
- * die geöffneten Felder: Daran erkennt ein Senden, ob sein Feld noch offen ist (nach Abbrechen kann schon ein neues offen sein).
+ * die geöffneten Felder, Bearbeiten und Antworten zusammen: Daran erkennt ein Speichern oder Senden, ob sein Feld noch offen ist
+ * (nach Abbrechen kann schon ein neues offen sein).
  */
 type Answering = { line: number; source: string; saving: boolean; nr: number };
 
@@ -76,8 +85,12 @@ type State = {
   answering: Answering | null;
   /** Der Text einer Bearbeitung oder Antwort, deren Zeile es nicht mehr gibt. Er bleibt zum Kopieren stehen, bis jemand ihn schließt. */
   rescued: string | null;
-  /** Die Zeile, deren Stift den Fokus bekommt, sobald die Bearbeitung zu Ende ist (wer mit der Tastatur arbeitet, bleibt dort). */
-  focus: number | null;
+  /**
+   * Wohin der Fokus geht, sobald kein Feld mehr offen ist (wer mit der Tastatur arbeitet, bleibt bei der Zeile): auf den Stift der
+   * Zeile `line` nach dem Bearbeiten (`stift`), auf die Sprechblase ihres Punkts nach dem Antworten (`antworten`), zu den Feldern
+   * der Betra-Nr. (`betra`).
+   */
+  focus: { line: number; ziel: 'stift' | 'antworten' | 'betra' } | null;
   /** Wie viele Vorgänge laufen oder warten. */
   pending: number;
   /** Abschnitte, die jemand auf- oder zugeklappt hat, nach Überschrift. Was fehlt, gilt nach `OPEN_AT_START`. */
@@ -145,8 +158,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const root = useRef<HTMLElement>(null);
   /** Was im Eingabefeld der Bearbeitung oder der Antwort steht. Das Feld hält es selbst, die Karte erfährt es hier, ohne neu zu zeichnen. */
   const draft = useRef('');
-  /** Die Nummer des zuletzt geöffneten Antwortfelds (`Answering.nr`). */
-  const answerCount = useRef(0);
+  /** Die Nummer des zuletzt geöffneten Felds zum Bearbeiten oder Antworten (`Editing.nr`, `Answering.nr`). */
+  const fieldCount = useRef(0);
   /** Die Großansicht („Briefing durchgehen“) ist offen. */
   const [gross, setGross] = useState(false);
 
@@ -200,13 +213,17 @@ export function BriefingCard({ engine, day, rect }: Props) {
     return retryCues(() => void reload());
   }, [state.phase, engine, path]);
 
-  // Wer mit der Tastatur bearbeitet hat (Enter, Escape), bleibt bei der Zeile, statt dass der Fokus ins Leere fällt.
+  // Wer mit der Tastatur bearbeitet oder geantwortet hat (Enter, Escape, Abbrechen), bleibt bei der Zeile, statt dass der Fokus ins
+  // Leere fällt: auf dem Stift nach dem Bearbeiten, auf der Sprechblase nach dem Antworten (die Knöpfe haben die Klasse ihres
+  // Ziels). Erst, wenn kein Feld mehr offen ist.
   useEffect(() => {
-    if (state.editing !== null || state.focus === null) return;
-    const line = state.focus;
+    const focus = state.focus;
+    if (state.editing !== null || state.answering !== null || focus === null) return;
     update({ focus: null });
-    root.current?.querySelector<HTMLElement>(`li[data-line="${line}"] > .stift`)?.focus({ preventScroll: true });
-  }, [state.editing, state.focus]);
+    if (focus.ziel === 'stift' || focus.ziel === 'antworten') {
+      root.current?.querySelector<HTMLElement>(`li[data-line="${focus.line}"] > .${focus.ziel}`)?.focus({ preventScroll: true });
+    }
+  }, [state.editing, state.answering, state.focus]);
 
   // Ein Hinweis verschwindet von selbst.
   useEffect(() => {
@@ -233,10 +250,11 @@ export function BriefingCard({ engine, day, rect }: Props) {
    * Ein Vorgang an der Notiz. Er läuft in der Warteschlange und liest zuerst den neuesten Text (`lookupFresh`: von GitHub, wenn
    * der letzte Blick dort länger als 30 Sekunden her ist). `change` bekommt ihn und liefert den neuen Text, `'stale'` (die Zeile
    * gibt es so nicht mehr: nichts schreiben, den neuen Stand zeigen und es sagen) oder `null` (nichts zu tun). `after` sagt, was
-   * nach dem Schreiben sonst noch anders ist (es bekommt den Zustand von dann). `saves`: Der Vorgang speichert die offene
-   * Bearbeitung. Scheitert etwas, steht danach wieder da, was wirklich in der Notiz ist.
+   * nach dem Schreiben sonst noch anders ist (es bekommt den Zustand von dann). `saves`: Der Vorgang speichert die Bearbeitung mit
+   * dieser Nummer (`Editing.nr`). Danach ist ihr Speichern zu Ende, wie es auch ausgeht, ein anderes Feld bleibt, wie es ist.
+   * Scheitert etwas, steht danach wieder da, was wirklich in der Notiz ist.
    */
-  const act = (change: Change, o: { after?: (now: State) => Partial<State>; saves?: boolean } = {}): Promise<Outcome> => {
+  const act = (change: Change, o: { after?: (now: State) => Partial<State>; saves?: number } = {}): Promise<Outcome> => {
     update((now) => ({ pending: now.pending + 1, notice: null }));
     return noteQueue(engine, path)(async (): Promise<Outcome> => {
       try {
@@ -278,7 +296,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
       } finally {
         update((now) => ({
           pending: now.pending - 1,
-          ...(o.saves && now.editing?.saving ? { editing: { ...now.editing, saving: false } } : {}),
+          ...(o.saves !== undefined && now.editing?.nr === o.saves && now.editing.saving ? { editing: { ...now.editing, saving: false } } : {}),
         }));
       }
     });
@@ -306,33 +324,40 @@ export function BriefingCard({ engine, day, rect }: Props) {
     // Während ein Antwortfeld offen ist, wird nicht bearbeitet: Beide teilen sich das Getippte (`draft`).
     if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
     draft.current = visibleText(source);
-    update({ editing: { line, source, saving: false }, notice: null });
+    fieldCount.current += 1;
+    update({ editing: { line, source, saving: false, nr: fieldCount.current }, notice: null });
   };
 
   const onDraft = (text: string) => {
     draft.current = text;
   };
 
-  const onCancel = () => update((now) => ({ editing: null, focus: now.editing?.line ?? null }));
+  const onCancel = () => update((now) => ({ editing: null, focus: now.editing ? { line: now.editing.line, ziel: 'stift' } : null }));
 
+  /**
+   * Speichert die Bearbeitung, in der Warteschlange wie jede Änderung. Ist sie geschrieben, geht das Feld zu. Das alles betrifft nur
+   * das Feld, aus dem gespeichert wurde: Hat jemand während des Speicherns abgebrochen und ein neues Feld geöffnet (Bearbeiten oder
+   * Antworten), bleibt das neue, wie es ist (das Speichern selbst läuft zu Ende, es lässt sich nicht zurückholen).
+   */
   const onSave = (text: string) => {
     const now = current.current;
     const editing = now.editing;
     if (locked || !editing || editing.saving || now.phase !== 'bereit') return;
     // Ohne sichtbaren Text bliebe von der Zeile nichts: Gelöscht wird hier nie, das Feld bleibt offen.
     if (text.replace(/%%/g, '').trim() === '') return;
+    const focus: State['focus'] = { line: editing.line, ziel: 'stift' };
     // Unverändert: Es gibt nichts zu schreiben, und die Zeile bliebe nicht einmal Byte für Byte gleich (Marker wandern ans Ende).
     if (text.trim() === visibleText(editing.source)) {
-      update({ editing: null, focus: editing.line });
+      update({ editing: null, focus });
       return;
     }
-    update({ editing: { ...editing, saving: true }, focus: editing.line });
+    update({ editing: { ...editing, saving: true }, focus });
     void act(
       (latest) => {
         const result = editLine(latest, editing.line, editing.source, text);
         return result.ok ? { text: result.text } : 'stale';
       },
-      { after: () => ({ editing: null }), saves: true },
+      { after: (later) => (later.editing?.nr === editing.nr ? { editing: null } : {}), saves: editing.nr },
     );
   };
 
@@ -357,19 +382,22 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const now = current.current;
     if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
     draft.current = '';
-    answerCount.current += 1;
-    update({ answering: { line, source, saving: false, nr: answerCount.current }, notice: null });
+    fieldCount.current += 1;
+    update({ answering: { line, source, saving: false, nr: fieldCount.current }, notice: null });
   };
 
-  const onAnswerCancel = () => update({ answering: null });
+  const onAnswerCancel = () =>
+    update((now) => ({ answering: null, focus: now.answering ? { line: now.answering.line, ziel: 'antworten' } : null }));
 
   /**
    * Schreibt die Antwort unter den Punkt, in der Warteschlange wie jede Änderung (`answerLine`: mit dem heutigen Tag, hinter die
-   * Zeilen, die schon darunter stehen). `true`, wenn sie in der Notiz steht: Dann geht das Feld zu. Ohne sichtbaren Text passiert
-   * nichts, und das Feld bleibt offen. Gibt es den Punkt nicht mehr, wird nichts geschrieben, das Feld geht zu, und der Text bleibt
-   * zum Kopieren stehen. Ließ sich nichts schreiben (etwa ohne Netz), bleibt das Feld mit dem Text offen für einen neuen Versuch.
-   * Das alles betrifft nur das Feld, aus dem gesendet wurde: Hat jemand während des Sendens abgebrochen und an einem Punkt ein
-   * neues Feld geöffnet, bleibt das neue, wie es ist (das Senden selbst läuft zu Ende, es lässt sich nicht zurückholen).
+   * Zeilen, die schon darunter stehen). `true`, wenn sie in der Notiz steht: Dann geht das Feld zu, und der Fokus kommt auf die
+   * Sprechblase des Punkts, an der Stelle, an der das Feld zuletzt stand. Ohne sichtbaren Text passiert nichts, und das Feld bleibt
+   * offen. Gibt es den Punkt nicht mehr, wird nichts geschrieben, das Feld geht zu, und der Text bleibt zum Kopieren stehen. Ließ
+   * sich nichts schreiben (etwa ohne Netz), bleibt das Feld mit dem Text offen für einen neuen Versuch. Das alles betrifft nur das
+   * Feld, aus dem gesendet wurde: Hat jemand während des Sendens abgebrochen und ein neues Feld geöffnet, bleibt das neue, wie es
+   * ist (das Senden selbst läuft zu Ende, es lässt sich nicht zurückholen). Fehlt dann der Punkt, sagt die Karte, dass die Antwort
+   * nicht geschrieben wurde.
    */
   const onAnswer = async (text: string): Promise<boolean> => {
     const now = current.current;
@@ -383,14 +411,19 @@ export function BriefingCard({ engine, day, rect }: Props) {
         const result = answerLine(latest, a.line, a.source, text, todayVienna());
         return result.ok ? { text: result.text } : 'stale';
       },
-      { after: (later) => (sending(later) ? { answering: null } : {}) },
+      { after: (later) => (later.answering && sending(later) ? { answering: null, focus: { line: later.answering.line, ziel: 'antworten' } } : {}) },
     );
     if (outcome === 'written') {
       announceNoteWrite(engine, path);
       return true;
     }
     if (outcome === 'stale') {
-      update((later) => (sending(later) ? { answering: null, rescued: text, notice: { text: GONE, alert: false } } : {}));
+      update((later) => {
+        if (sending(later)) return { answering: null, rescued: text, notice: { text: GONE, alert: false } };
+        // Das Feld ist schon zu (abgebrochen, oder der neueste Stand hat es geschlossen). Der Hinweis „Die Zeile hat sich geändert“
+        // träfe nicht zu: Die Antwort steht nirgends, auch nicht zum Kopieren. Steht schon Text zum Kopieren da, bleibt sein Hinweis.
+        return later.notice?.text === STALE_NOTICE ? { notice: { text: ANSWER_GONE, alert: false } } : {};
+      });
       return false;
     }
     update((later) => (later.answering && sending(later) ? { answering: { ...later.answering, saving: false } } : {}));

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { BETRA_FALSCH, STALE_NOTICE } from '../../src/lib/briefingEdit';
 import { appendErgaenzung } from '../../src/lib/dailyNote';
 import type { SyncEngine } from '../../src/sync/engine';
-import { BriefingCard } from '../../src/ui/BriefingCard';
+import { ANSWER_GONE, BriefingCard } from '../../src/ui/BriefingCard';
 import { announceNoteWrite, noteQueue, onNoteWrite } from '../../src/ui/noteQueue';
 import { FAILED } from '../../src/ui/texts';
 import { fixture } from './helpers';
@@ -443,6 +443,29 @@ function changedElsewhere(fake: ReturnType<typeof fakeEngine>, text: string): vo
   announceNoteWrite(fake.as, NOTE_PATH);
 }
 
+const pen = (host: HTMLElement, name: string) => host.querySelector<HTMLButtonElement>(`button.stift[aria-label="Bearbeiten: ${name}"]`);
+const editField = (host: HTMLElement) => host.querySelector<HTMLInputElement>('input[aria-label="Text bearbeiten"]');
+const editButton = (host: HTMLElement, text: string) => [...host.querySelectorAll<HTMLButtonElement>('form.bearbeiten button')].find((b) => b.textContent === text);
+
+/** Tippt auf den Stift der Zeile `name` und wartet auf das Feld zum Bearbeiten. */
+async function openEdit(host: HTMLElement, name: string): Promise<void> {
+  pen(host, name)!.click();
+  await vi.waitFor(() => expect(editField(host)).not.toBeNull());
+}
+
+/** Tippt `typed` ins offene Feld zum Bearbeiten. */
+function typeEdit(host: HTMLElement, typed: string): void {
+  const input = editField(host)!;
+  input.value = typed;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** Tippt `typed` ins offene Feld zum Bearbeiten und speichert es, wie mit Enter. */
+function saveEdit(host: HTMLElement, typed: string): void {
+  typeEdit(host, typed);
+  editField(host)!.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+}
+
 describe('Antworten', () => {
   // Heute ist der 29.10.2026 (12:00 in Wien): Das Datum der Antwort ist der Tag des Antwortens.
   beforeEach(() => {
@@ -674,5 +697,143 @@ describe('Antworten', () => {
     expect(answerField(host)).toBeNull();
     expect(host.querySelector('.gerettet')).toBeNull();
     expect(fake.engine.write).not.toHaveBeenCalled();
+  });
+
+  // Wer mit der Tastatur antwortet, bleibt beim Punkt: Nach dem Feld steht der Fokus auf seiner Sprechblase (wie nach dem Bearbeiten
+  // auf dem Stift), statt ins Leere zu fallen.
+
+  test('nach Senden steht der Fokus auf der Sprechblase des Punkts', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(`Antworten: ${NAME1}`));
+    expect(answerField(host)).toBeNull();
+  });
+
+  test('nach Abbrechen und nach Escape im Antwortfeld steht der Fokus auf der Sprechblase', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    cancelButton(host)!.click();
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(`Antworten: ${NAME1}`));
+    await openAnswer(host, NAME2);
+    expect(document.activeElement).toBe(answerField(host)); // das Feld hat den Fokus, solange es offen ist
+    answerField(host)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(`Antworten: ${NAME2}`));
+    expect(answerField(host)).toBeNull();
+    expect(fake.engine.write).not.toHaveBeenCalled();
+  });
+
+  test('rückt der Punkt, während das Feld offen ist, steht der Fokus nach Senden auf seiner Sprechblase an der neuen Stelle', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME1);
+    typeAnswer(host, 'Muster folgt');
+    // Über dem Punkt ist eine Zeile dazugekommen: Er steht jetzt eine Zeile tiefer, an seiner alten Stelle steht ein anderer Punkt.
+    const shifted = note.replace(`${TASK1}\n`, `- [ ] Beispiel neu\n${TASK1}\n`);
+    const moved = shifted.split('\n').indexOf(TASK1);
+    expect(moved).toBe(note.split('\n').indexOf(TASK1) + 1);
+    changedElsewhere(fake, shifted);
+    await vi.waitFor(() => expect(answerField(host)?.closest('li')?.getAttribute('data-line')).toBe(String(moved)));
+    submitAnswer(host);
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    expect(fake.engine.write.mock.calls[0][1]).toBe(shifted.replace(`${TASK1}\n`, `${TASK1}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`));
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe(`Antworten: ${NAME1}`));
+    expect(document.activeElement?.closest('li')?.getAttribute('data-line')).toBe(String(moved));
+  });
+
+  test('bricht man das Senden ab und ist der Punkt dann weg, sagt die Karte, dass die Antwort nicht geschrieben wurde', async () => {
+    /** Erstes Senden an NAME1, das beim Lesen hängt, Abbrechen, neues Feld an NAME2 mit Text. Dann steht `newest` in der Notiz. */
+    async function cancelledWhileReading(newest: string) {
+      const { fake, host } = await mountNote();
+      const gate = deferred();
+      fake.engine.lookupFresh.mockImplementationOnce(async () => {
+        await gate.promise;
+        return fake.state.answer;
+      });
+      await openAnswer(host, NAME1);
+      sendAnswer(host, 'Muster folgt');
+      await vi.waitFor(() => expect(fake.engine.lookupFresh).toHaveBeenCalledTimes(1)); // das Lesen hängt
+      cancelButton(host)!.click();
+      await vi.waitFor(() => expect(answerField(host)).toBeNull());
+      await openAnswer(host, NAME2);
+      typeAnswer(host, 'Zweiter Text');
+      fake.state.answer = { text: newest, unknown: false };
+      gate.release();
+      await settled(host);
+      expect(fake.engine.write).not.toHaveBeenCalled();
+      return host;
+    }
+    // Nur der erste Punkt ist weg: Die Karte sagt, dass die abgebrochene Antwort nicht geschrieben wurde. Zum Kopieren steht nichts
+    // da, und das Feld am zweiten Punkt bleibt mit dem Getippten offen.
+    const first = await cancelledWhileReading(note.replace(`${TASK1}\n`, ''));
+    expect(polite(first).textContent).toBe(ANSWER_GONE);
+    expect(rescued(first)).toBeNull();
+    expect(fieldPoint(first)).toBe(NAME2);
+    expect(answerField(first)!.value).toBe('Zweiter Text');
+    // Beide sind weg: Unten steht der Text des zweiten Felds zum Kopieren, und der Hinweis dazu bleibt.
+    const both = await cancelledWhileReading(note.replace(`${TASK1}\n`, '').replace(`${TASK2}\n`, ''));
+    expect(rescued(both)!.value).toBe('Zweiter Text');
+    expect(polite(both).textContent).toBe(GONE);
+  });
+
+  // Abbrechen während des Speicherns einer Bearbeitung: wie beim Antworten. Das Speichern läuft zu Ende, ein neues Feld bleibt, wie es ist.
+
+  test('bricht man ein Speichern ab und bearbeitet gleich eine andere Zeile, bleibt das neue Feld offen, wenn das erste Speichern fertig ist', async () => {
+    const { fake, host } = await mountNote();
+    const gate = deferred();
+    fake.engine.write.mockImplementationOnce(async (_path: string, text: string) => {
+      await gate.promise;
+      fake.state.answer = { text, unknown: false };
+    });
+    await openEdit(host, NAME1);
+    saveEdit(host, 'Probe neu');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1)); // das Schreiben hängt
+    editButton(host, 'Abbrechen')!.click();
+    await vi.waitFor(() => expect(editField(host)).toBeNull());
+    await openEdit(host, NAME2);
+    typeEdit(host, 'Zweiter Text');
+    gate.release();
+    await settled(host);
+    expect(fake.state.answer.text).toContain('- [ ] Probe neu %%todo:AAMkTEST1%%\n');
+    expect(editField(host)?.closest('li')?.getAttribute('data-line')).toBe(String(note.split('\n').indexOf(TASK2)));
+    expect(editField(host)!.value).toBe('Zweiter Text');
+    expect(editButton(host, 'Speichern')!.disabled).toBe(false);
+    expect(rescued(host)).toBeNull();
+    // Das neue Feld speichert wie jedes andere.
+    saveEdit(host, 'Zweiter Text');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(2));
+    await settled(host);
+    expect(fake.state.answer.text).toContain('- [ ] Zweiter Text %%ob:k3x9 todo:AAMkTEST2%%\n');
+    expect(editField(host)).toBeNull();
+  });
+
+  test('speichert das neue Feld, während das abgebrochene noch läuft, bleibt es gesperrt, bis sein eigenes Speichern fertig ist', async () => {
+    const { fake, host } = await mountNote();
+    const first = deferred();
+    const second = deferred();
+    const slow = (gate: Promise<void>) => async (_path: string, text: string) => {
+      await gate;
+      fake.state.answer = { text, unknown: false };
+    };
+    fake.engine.write.mockImplementationOnce(slow(first.promise)).mockImplementationOnce(slow(second.promise));
+    await openEdit(host, NAME1);
+    saveEdit(host, 'Probe neu');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    editButton(host, 'Abbrechen')!.click();
+    await vi.waitFor(() => expect(editField(host)).toBeNull());
+    await openEdit(host, NAME2);
+    saveEdit(host, 'Zweiter Text'); // wartet hinter dem ersten
+    await vi.waitFor(() => expect(editButton(host, 'Speichern')!.disabled).toBe(true));
+    first.release();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(2));
+    // Das Ende des ersten Speicherns schließt das zweite Feld nicht und gibt seinen Knopf nicht frei: Ein zweites Enter begänne sonst
+    // ein zweites Speichern.
+    expect(editField(host)!.value).toBe('Zweiter Text');
+    expect(editButton(host, 'Speichern')!.disabled).toBe(true);
+    second.release();
+    await vi.waitFor(() => expect(editField(host)).toBeNull());
+    await settled(host);
+    expect(fake.state.answer.text).toContain('- [ ] Probe neu %%todo:AAMkTEST1%%\n');
+    expect(fake.state.answer.text).toContain('- [ ] Zweiter Text %%ob:k3x9 todo:AAMkTEST2%%\n');
   });
 });

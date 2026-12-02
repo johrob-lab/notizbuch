@@ -362,3 +362,17 @@ test('findAnswerPoint gibt null, wenn die gefundene Zeile keine Antwort mehr zul
   const md = '- Beispiel melden %%ob:k3x9%%\n';
   expect(findAnswerPoint(md, shown, 0)).toBeNull();
 });
+
+test('findAnswerPoint finds a point ticked with a capital X and one opened again', () => {
+  expect(findAnswerPoint('- [X] Probe klären\n', '- [ ] Probe klären', 0)).toEqual({ line: 0, source: '- [X] Probe klären' });
+  expect(findAnswerPoint('- [ ] Probe klären\n', '- [X] Probe klären', 0)).toEqual({ line: 0, source: '- [ ] Probe klären' });
+});
+
+test('findAnswerPoint mit anderem Kästchen nimmt zuerst die gesehene Stelle und rät nicht zwischen zwei gleichen Punkten', () => {
+  // An der gesehenen Stelle steht der Punkt mit [X], weiter unten derselbe Text mit [x]: Es gilt die gesehene Stelle.
+  expect(findAnswerPoint('- [X] Probe klären\n- [x] Probe klären\n', '- [ ] Probe klären', 0)).toEqual({ line: 0, source: '- [X] Probe klären' });
+  // Abgehakt mit [x], jetzt mit [X]: auch das ist derselbe Punkt.
+  expect(findAnswerPoint('- [ ] Muster\n- [X] Probe klären\n', '- [x] Probe klären', 0)).toEqual({ line: 1, source: '- [X] Probe klären' });
+  // An der gesehenen Stelle steht ein anderer Punkt, und es gibt ihn zweimal mit anderem Kästchen: Welcher gemeint war, lässt sich nicht sagen.
+  expect(findAnswerPoint('- [ ] Muster\n- [X] Probe klären\n- [x] Probe klären\n', '- [ ] Probe klären', 0)).toBeNull();
+});

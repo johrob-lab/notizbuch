@@ -668,3 +668,17 @@ test('Escape closes the answer field and not the big briefing', async ({ page })
   await expect(page.getByLabel('Antwort', { exact: true })).toHaveCount(0);
   await expect(button(page, 'Fertig')).toBeVisible();
 });
+
+test('Escape on Abbrechen of the answer field closes only the field in the big briefing', async ({ page }) => {
+  await opened(page);
+  await button(page, 'Briefing durchgehen').click();
+  // Die Großansicht hört schon auf Escape (siehe oben): Sonst bliebe sie auch ohne das Feld offen, und der Test sagte nichts.
+  await twoFrames(page);
+  await button(page, `Antworten: ${NAME1}`).click();
+  // Wer mit Tab zu den Knöpfen des Felds geht: Auch dort gehört Escape dem Feld.
+  await button(page, 'Abbrechen').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Antwort', { exact: true })).toHaveCount(0);
+  await expect(briefing(page)).toHaveClass(/\bgross\b/);
+  await expect(button(page, `Antworten: ${NAME1}`)).toBeFocused();
+});
