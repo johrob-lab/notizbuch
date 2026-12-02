@@ -103,3 +103,22 @@ test('zeitplanSchluessel', () => {
   expect(zeitplanSchluessel(strich('a', 10, 105, 40, 200), [feld])).toBeNull();
   expect(zeitplanSchluessel(strich('a', 10, 20, 30, 45), [feld])).toBeNull();
 });
+
+test('ein Komma unter der Grundlinie gehört zur Zeile darüber', () => {
+  // Wortstriche im Band 0 (Linien bei 100 und 142), das Komma 6 breit und 8 hoch bei y 141, sein Band wäre das darunter.
+  const z = zeilenVon([strich('a', 10, 110, 30, 136), strich('b', 33, 112, 50, 136), strich('k', 55, 141, 61, 149)], [feld]);
+  expect(z).toHaveLength(1);
+  expect(z[0].striche).toEqual(['a', 'b', 'k']);
+});
+
+test('ein kleiner Strich allein, weit weg von jeder Zeile, wird nicht geprüft', () => {
+  // Im Band 3 (ab y 226), 6 breit und 8 hoch.
+  expect(zeilenVon([strich('k', 20, 230, 26, 238)], [feld])).toEqual([]);
+});
+
+test('ein kleiner Strich in einem Feld ohne Linien gehört zur Zeile darüber', () => {
+  // Zeile bei y 10 bis 28 (Abstand 7 mm = 42), das Komma 6 × 8 bei y 32, also nah unter ihr, aber ohne Überlappung der Höhen.
+  const z = zeilenVon([strich('a', 10, 10, 30, 28), strich('b', 33, 12, 50, 28), strich('k', 55, 32, 61, 40)], [ohneLinien]);
+  expect(z).toHaveLength(1);
+  expect(z[0].striche).toEqual(['a', 'b', 'k']);
+});

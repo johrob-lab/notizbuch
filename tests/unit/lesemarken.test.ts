@@ -1,8 +1,14 @@
-import { expect, test } from 'vitest';
-import type { Bestaetigung, Stroke } from '../../src/ink/types';
+// @vitest-environment happy-dom
+import { h, render } from 'preact';
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { InkSurface } from '../../src/ink/surface';
+import type { Bestaetigung, Page, Stroke } from '../../src/ink/types';
+import type { Mitleser } from '../../src/lesen/mitleser';
+import type { GeleseneZeile } from '../../src/lesen/speicher';
 import type { LeseFeld } from '../../src/lesen/zeilen';
-import type { Rect } from '../../src/pages/layouts';
-import { geaenderteWoerter, kartenOrt, markeBei, MARKEN, seitenKontext, wellenPfad } from '../../src/ui/Lesemarken';
+import { tagLayout, type Rect } from '../../src/pages/layouts';
+import { geaenderteWoerter, kartenOrt, KARTE_FEHLER, markeBei, MARKEN, seitenKontext, useMitlesen, wellenPfad } from '../../src/ui/Lesemarken';
 
 // Die reinen Rechnungen hinter den Markierungen: wo mitgelesen wird und mit welchen Angaben, welche Marke ein Tipp trifft, wo die
 // Karte steht und wie die Wellenlinie läuft. Alle Wörter sind erfunden.
@@ -215,4 +221,86 @@ test('im Feld ohne Linien gilt die Zeile nach derselben Regel wie beim Lesen', (
       ]),
     ),
   ).toEqual(['Kurz']);
+});
+
+test('KARTE_FEHLER hat den festen Text', () => {
+  expect(KARTE_FEHLER).toBe('Hat nicht geklappt, bitte noch einmal.');
+});
+
+// Die Karte mit einem Testbauteil: Es hängt die Seite an einen erfundenen Mitleser, dessen Speicher wirft oder gelingt, und öffnet
+// die Karte zu einer erfundenen Marke mit einem Tipp.
+
+let host: HTMLElement;
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+});
+afterEach(() => {
+  act(() => render(null, host));
+  host.remove();
+});
+
+const MARKE = { striche: ['m1'], box: [100, 200, 60, 10] as Rect, text: 'Probefel', art: 'fehler' as const, vorschlag: 'Probefeld', fehlerArt: 'Rechtschreibung' as const };
+const ZEILE = { schluessel: 'z', feld: 'notizen', box: [100, 200, 60, 10] as Rect, text: 'Probefel', striche: ['m1'], woerter: [], marken: [MARKE] } as GeleseneZeile;
+const SEITE = { strokes: [{ id: 'm1', pts: [] }], bestaetigt: [] } as unknown as Page;
+const LAYOUT = tagLayout('2026-10-29');
+
+type Griffe = ReturnType<typeof useMitlesen>['griffe'];
+async function oeffne(leser: { insWoerterbuch: () => Promise<void>; ignorieren: () => Promise<void> }): Promise<void> {
+  const zeilen = { value: [ZEILE] };
+  const ignoriert = { value: new Set<string>() };
+  const fake = {
+    zeilen: () => zeilen,
+    ignoriert: () => ignoriert,
+    woerterbuch: { value: [] as string[] },
+    anmelden: () => () => undefined,
+    strich: () => undefined,
+    ...leser,
+  } as unknown as Mitleser;
+  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined };
+  let griffe!: Griffe;
+  function Probe() {
+    const l = useMitlesen({ pruefen, path: 'p', layout: LAYOUT, meta: {}, bereit: true });
+    griffe = l.griffe;
+    return h('div', null, l.karte);
+  }
+  act(() => render(h(Probe, {}), host));
+  const flaeche = { getPage: () => SEITE, setBestaetigt: () => undefined, strichImGang: false } as unknown as InkSurface;
+  act(() => {
+    griffe.flaeche(flaeche);
+    griffe.gezeigt(SEITE);
+  });
+  act(() => {
+    griffe.tippe({ x: 130, y: 205 });
+  });
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+}
+const knopf = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === text)!;
+const druecke = async (text: string) =>
+  act(async () => {
+    knopf(text).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+test('scheitert Ins Wörterbuch, sagt die Karte es und bleibt offen', async () => {
+  await oeffne({ insWoerterbuch: vi.fn(async () => Promise.reject(new Error('Speicher'))), ignorieren: vi.fn(async () => undefined) });
+  expect(host.querySelector('[role="dialog"] [role="alert"]')!.textContent).toBe('');
+  await druecke('Ins Wörterbuch');
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(host.querySelector('[role="dialog"] [role="alert"]')!.textContent).toBe(KARTE_FEHLER);
+});
+
+test('scheitert Ignorieren, sagt die Karte es und bleibt offen', async () => {
+  await oeffne({ insWoerterbuch: vi.fn(async () => undefined), ignorieren: vi.fn(async () => Promise.reject(new Error('Speicher'))) });
+  await druecke('Ignorieren');
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(host.querySelector('[role="dialog"] [role="alert"]')!.textContent).toBe(KARTE_FEHLER);
+});
+
+test('gelingt es, geht die Karte zu', async () => {
+  const ins = vi.fn(async () => undefined);
+  await oeffne({ insWoerterbuch: ins, ignorieren: vi.fn(async () => undefined) });
+  await druecke('Ins Wörterbuch');
+  expect(ins).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
 });
