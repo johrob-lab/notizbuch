@@ -83,7 +83,7 @@ export function HandyApp({ engine, client, repo, heute, passive, einstellungen, 
           <button type="button" class="handy-knopf" onClick={onZurueck}>
             ‹ Zurück
           </button>
-          <span class="handy-titel">Einstellungen</span>
+          <h1 class="handy-titel">Einstellungen</h1>
         </header>
         <div class="handy-inhalt">
           {einstellungen}

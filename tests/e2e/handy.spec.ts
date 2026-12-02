@@ -46,6 +46,8 @@ test('startet im Briefing mit dem Kopf von heute und ohne die Leiste des iPads',
   await head(page, 'Heute, Do 29.10.');
   await expect(page.getByRole('checkbox', { name: new RegExp(POINT) })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Briefing durchgehen' })).toHaveCount(0);
+  // Das Feld zum Ergänzen hat fast die ganze Breite, damit man darin tippen kann.
+  expect((await page.getByLabel('Ergänzung').boundingBox())!.width).toBeGreaterThanOrEqual(300);
   await expect(page.getByRole('button', { name: 'Monat', exact: true })).toHaveCount(0);
 });
 
@@ -92,6 +94,7 @@ test('die Suche findet ein Wort, öffnet die Notiz und führt zurück zur Liste'
 test('das Zahnrad öffnet die Einstellungen des Handys, Zurück führt ins Briefing', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await expect(page.getByRole('heading', { name: 'Einstellungen' })).toHaveCount(1); // die Überschrift der Seite ist ausgeblendet
   await expect(page.getByRole('heading', { name: 'Einstellungen' })).toBeVisible();
   await expect(page.getByText('Glättung')).toHaveCount(0);
   await expect(page.getByText('Kopie der Notizen:')).toBeVisible();

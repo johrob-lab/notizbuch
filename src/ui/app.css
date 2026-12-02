@@ -3227,3 +3227,17 @@ body {
   color: #5f6862;
   font-size: 15px;
 }
+
+/* Der Titel „Einstellungen“ steht im Kopf der Ansicht: Die Überschrift der Seite darunter entfällt, damit er nicht doppelt dasteht. */
+.handy .einstellungen > h1 {
+  display: none;
+}
+
+/* Ergänzen im Briefing: Das Textfeld hat die ganze Breite, Schalter und Knopf rücken in die nächste Zeile. */
+.karte.briefing.handy form.ergaenzen {
+  flex-wrap: wrap;
+}
+
+.karte.briefing.handy form.ergaenzen input[type='text'] {
+  flex: 1 1 100%;
+}
