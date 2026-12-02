@@ -27,6 +27,7 @@ import { SperrenPage } from './SperrenPage';
 import { draftsSettled, parkedPaths } from './pageSession';
 import type { PageProps } from './PageView';
 import { parseRoute, routeHash, shownMonth, STEP_LABELS, stepTargets, type Route, type Steps } from './router';
+import { HandyApp } from './handy/HandyApp';
 import { SettingsPage } from './Settings';
 import { Setup } from './Setup';
 import { TagPage } from './TagPage';
@@ -584,9 +585,48 @@ export function App() {
   const banner = boot.phase !== 'bereit' ? null : !boot.window.active ? OTHER_WINDOW : switching ? SWITCHING : null;
   const classes = [banner !== null ? 'mit-hinweis' : '', switching ? 'umstellen' : '', fullscreen ? 'vollbild' : ''].filter(Boolean).join(' ');
 
+  // Die Einstellungen, am iPhone in der schmalen Fassung (`handy`).
+  const settingsPage = (ready: Ready, handy: boolean) => (
+    <SettingsPage
+      key={here}
+      settings={ready.settings}
+      warning={warningFor(ready.client, ready.settings.tokenExpiry)}
+      passive={!ready.window.active}
+      onChange={choose}
+      onAccess={changeAccess}
+      onKiKey={saveKiKey}
+      onKiRemove={removeKiKey}
+      pruefenZaehler={pruefenZaehler}
+      pruefenPause={pruefenPause}
+      handy={handy}
+    />
+  );
+
   return (
     <main id="app" class={classes || undefined}>
-      {boot.phase === 'bereit' ? (
+      {boot.phase === 'bereit' && boot.settings.device === 'iPhone' ? (
+        <>
+          {banner !== null && (
+            <p class="fensterhinweis" role="status">
+              {banner}
+            </p>
+          )}
+          <div class="inhalt" inert={switching}>
+            {/* Bleibt eingehängt, auch in den Einstellungen: Reiter, Tag und die Kopie der Notizen gehen nicht verloren. */}
+            <HandyApp
+              engine={boot.engine}
+              client={boot.client}
+              repo={boot.settings.repo}
+              heute={today}
+              passive={!boot.window.active}
+              startNotice={startNotice}
+              einstellungen={route.view === 'einstellungen' ? settingsPage(boot, true) : null}
+              onEinstellungen={() => (window.location.hash = routeHash(SETTINGS_ROUTE))}
+              onZurueck={() => (window.location.hash = routeHash({ view: 'tag', key: today }))}
+            />
+          </div>
+        </>
+      ) : boot.phase === 'bereit' ? (
         <>
           <TopBar
             route={route}
@@ -608,18 +648,7 @@ export function App() {
           <div class="inhalt" inert={switching}>
             {/* Jede Seite ist ein eigenes Bauteil: Beim Wechsel wird die alte gesichert und geschlossen, die neue liest ihre Datei. */}
             {route.view === 'einstellungen' ? (
-              <SettingsPage
-                key={here}
-                settings={boot.settings}
-                warning={warningFor(boot.client, boot.settings.tokenExpiry)}
-                passive={!boot.window.active}
-                onChange={choose}
-                onAccess={changeAccess}
-                onKiKey={saveKiKey}
-                onKiRemove={removeKiKey}
-                pruefenZaehler={pruefenZaehler}
-                pruefenPause={pruefenPause}
-              />
+              settingsPage(boot, false)
             ) : route.view === 'besprechungen' ? (
               <BesprechungenPage key={`${here} ${listRound}`} engine={boot.engine} listDir={boot.listDir} />
             ) : (

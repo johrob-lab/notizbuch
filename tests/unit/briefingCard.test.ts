@@ -928,3 +928,24 @@ describe('Antworten', () => {
     expect(fake.state.answer.text).toContain('- [ ] Zweiter Text %%ob:k3x9 todo:AAMkTEST2%%\n');
   });
 });
+
+test('without a rect the card has the class handy, no style and no button for the big view', async () => {
+  const fake = fakeEngine({ text: note, unknown: false });
+  const host = document.createElement('div');
+  document.body.append(host);
+  hosts.push(host);
+  render(h(BriefingCard, { engine: fake.as, day: '2026-10-29' }), host);
+  await loaded(host);
+  expect(card(host).className).toBe('karte briefing handy');
+  expect(card(host).hasAttribute('style')).toBe(false);
+  expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Briefing durchgehen')).toBe(false);
+});
+
+test('with a rect the card stays as before', async () => {
+  const fake = fakeEngine({ text: note, unknown: false });
+  const host = mount(fake.as);
+  await loaded(host);
+  expect(card(host).className).toBe('karte briefing');
+  expect(card(host).getAttribute('style')).toContain('width: 600px');
+  expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Briefing durchgehen')).toBe(true);
+});

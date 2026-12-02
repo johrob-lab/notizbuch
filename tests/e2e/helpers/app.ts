@@ -33,7 +33,7 @@ const TOKEN = 'test-zugang-0123456789';
 /** Eine Datei, die der Preview-Server ausliefert, ohne dass App-Code läuft: Hier ist die Seite schon auf der Origin der App. */
 const STATIC_URL = '/notizbuch/icons/icon-192.png';
 
-export type Device = 'iPad' | 'Firmen-PC';
+export type Device = 'iPad' | 'Firmen-PC' | 'iPhone';
 export type OpenOptions = {
   /** Jede Anfrage an GitHub scheitert wie ohne Netz, bis `RepoMock.offline` wieder `false` ist. */
   offline?: boolean;
@@ -439,7 +439,9 @@ export async function openSeeded(page: Page, hash: string, o: OpenOptions = {}):
   );
 
   await page.goto(`/notizbuch/${hash}`);
-  await page.waitForFunction(() => 'currentPage' in (window.__notizbuch ?? {}));
+  // Die Handy-Ansicht hat keine Schreibfläche und damit kein `currentPage`: Dort ist die App bereit, wenn die Reiter stehen.
+  if (o.device === 'iPhone') await page.getByRole('navigation', { name: 'Ansicht' }).waitFor();
+  else await page.waitForFunction(() => 'currentPage' in (window.__notizbuch ?? {}));
   return repo;
 }
 

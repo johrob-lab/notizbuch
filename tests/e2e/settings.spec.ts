@@ -120,7 +120,7 @@ test('the settings page shows the choices of this device and the access, without
   await expect(group(page, 'Glättung').getByText(smoothingHint, { exact: true })).toBeVisible();
   await expect(group(page, 'Glättung')).toHaveAccessibleDescription(smoothingHint);
   await expect(group(page, 'Vorhersage').locator('label')).toHaveText(['an', 'aus']);
-  await expect(group(page, 'Gerät').locator('label')).toHaveText(['iPad', 'Firmen-PC']);
+  await expect(group(page, 'Gerät').locator('label')).toHaveText(['iPad', 'iPhone', 'Firmen-PC']);
   await expect(group(page, 'Glättung').getByRole('radio', { name: 'mittel' })).toBeChecked();
   await expect(group(page, 'Vorhersage').getByRole('radio', { name: 'an' })).toBeChecked();
   await expect(group(page, 'Gerät').getByRole('radio', { name: 'iPad' })).toBeChecked();

@@ -28,7 +28,7 @@ type Props = {
   onCancel?(): void;
 };
 
-const DEVICES: Settings['device'][] = ['iPad', 'Firmen-PC'];
+const DEVICES: Settings['device'][] = ['iPad', 'iPhone', 'Firmen-PC'];
 
 export function AccessForm({ repo: initialRepo, device: initialDevice, onSubmit, onCancel }: Props) {
   const [token, setToken] = useState('');
