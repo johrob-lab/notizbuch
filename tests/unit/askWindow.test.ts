@@ -979,7 +979,7 @@ test('the copy opens with the window, open refreshes it, unmounting closes it', 
   await act(() => control.current!.open());
   await until(() => kopieImSpeicher()!.dateien().length === 2, 'Kopie geladen');
   expect(copy.calls).toEqual({ head: 1, tree: 1, text: 2 });
-  expect(kopieImSpeicher()!.stand()).toEqual({ geladen: 2, gesamt: 2, vollstaendig: true, ohneNetz: false });
+  expect(kopieImSpeicher()!.stand()).toMatchObject({ geladen: 2, gesamt: 2, vollstaendig: true, ohneNetz: false });
 
   await act(() => render(null, host));
   expect(kopieImSpeicher()).toBeNull();

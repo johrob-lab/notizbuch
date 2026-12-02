@@ -1,0 +1,128 @@
+import { h, render } from 'preact';
+import { act } from 'preact/test-utils';
+import { afterEach, expect, test, vi } from 'vitest';
+import type { Kopie, KopieDatei, KopieStand } from '../../src/gehirn/kopie';
+import { SucheReiter } from '../../src/ui/handy/SucheReiter';
+import type { KopieHaken } from '../../src/ui/useKopie';
+
+// Der Reiter „Suche“ mit einer erfundenen Kopie. Alle Notizen hier sind ausgedacht.
+
+const DATEIEN: KopieDatei[] = [
+  {
+    path: '02 Projekte/Beispielprojekt.md',
+    sha: 'a',
+    text: '# Beispielprojekt\n\n## Übernahme\nDie Übernahme der Musterhalle ist geplant.\n\n## Sonstiges\nNichts weiter.\n',
+  },
+  { path: '05 Daily Notes/2026-11-30.md', sha: 'b', text: '# 2026-11-30\n\n- Besuch in der Musterhalle wegen der Übernahme.\n' },
+];
+
+function haken(dateien: KopieDatei[] | null) {
+  const kopie = dateien && {
+    dateien: () => dateien,
+    text: (pfad: string) => dateien.find((d) => d.path === pfad)?.text ?? null,
+  };
+  const stand: KopieStand = { geladen: dateien?.length ?? 0, gesamt: dateien?.length ?? 0, vollstaendig: true, ohneNetz: false };
+  const auffrischen = vi.fn(async () => {});
+  const k = { stand, kopie, laeuft: false, jetzt: () => kopie as unknown as Kopie | null, auffrischen } as unknown as KopieHaken;
+  return { k, auffrischen };
+}
+
+const hosts: HTMLElement[] = [];
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
+
+async function mount(k: KopieHaken): Promise<HTMLElement> {
+  const host = document.createElement('div');
+  document.body.append(host);
+  hosts.push(host);
+  act(() => render(h(SucheReiter, { kopie: k, heute: '2026-12-02' }), host));
+  await settle();
+  return host;
+}
+
+async function suche(host: HTMLElement, text: string) {
+  const feld = host.querySelector('input[type="search"]') as HTMLInputElement;
+  act(() => {
+    feld.value = text;
+    feld.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await settle();
+  act(() => {
+    (host.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await settle();
+}
+
+afterEach(() => {
+  for (const host of hosts.splice(0)) {
+    render(null, host);
+    host.remove();
+  }
+});
+
+test('Treffer mit Titel und markiertem Wort', async () => {
+  const host = await mount(haken(DATEIEN).k);
+  await suche(host, 'übernahme');
+  const treffer = [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Beispielprojekt'));
+  expect(treffer).toHaveLength(1);
+  const marks = [...treffer[0]!.querySelectorAll('mark')].map((m) => m.textContent);
+  expect(marks).toContain('Übernahme');
+});
+
+test('ein Treffer in einer Tagesnotiz heißt Mo 30.11.2026', async () => {
+  const host = await mount(haken(DATEIEN).k);
+  await suche(host, 'übernahme');
+  expect(host.textContent).toContain('Mo 30.11.2026');
+});
+
+test('Antippen öffnet die Notiz, zurück zeigt Eingabe und Liste wieder', async () => {
+  const host = await mount(haken(DATEIEN).k);
+  await suche(host, 'übernahme');
+  const vorher = host.querySelector('ul, ol, .suche-treffer')?.innerHTML;
+  const knopf = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('Beispielprojekt'))!;
+  act(() => knopf.click());
+  await settle();
+  expect(host.textContent).toContain('‹ Zurück zur Liste');
+  expect(host.textContent).toContain('Die Übernahme der Musterhalle ist geplant.');
+  const zurueck = [...host.querySelectorAll('button')].find((b) => b.textContent === '‹ Zurück zur Liste')!;
+  act(() => zurueck.click());
+  await settle();
+  expect((host.querySelector('input[type="search"]') as HTMLInputElement).value).toBe('übernahme');
+  expect(host.textContent).toContain('Beispielprojekt');
+  expect(host.querySelector('ul, ol, .suche-treffer')?.innerHTML).toBe(vorher);
+});
+
+test('ohne Kopie steht genau der feste Satz', async () => {
+  const host = await mount(haken(null).k);
+  await suche(host, 'übernahme');
+  expect(host.textContent).toContain('Noch keine Kopie deiner Notizen. Öffne die Suche einmal mit Netz.');
+  expect(host.textContent).not.toContain('Keine Treffer');
+});
+
+test('eine offene, aber leere Kopie gilt auch als keine Kopie', async () => {
+  const host = await mount(haken([]).k);
+  await suche(host, 'übernahme');
+  expect(host.textContent).toContain('Noch keine Kopie deiner Notizen. Öffne die Suche einmal mit Netz.');
+});
+
+test('kein Treffer: Keine Treffer', async () => {
+  const host = await mount(haken(DATEIEN).k);
+  await suche(host, 'zzzgibtesnicht');
+  expect(host.textContent).toContain('Keine Treffer');
+});
+
+test('Zeichen wie ( und + in der Anfrage werfen nichts', async () => {
+  const host = await mount(haken(DATEIEN).k);
+  await suche(host, '(Muster c++');
+  expect(host.querySelector('input[type="search"]')).not.toBeNull();
+  await suche(host, 'Muster');
+  expect([...host.querySelectorAll('mark')].map((m) => m.textContent)).toContain('Muster');
+});
+
+test('auffrischen wird beim Einhängen genau einmal aufgerufen', async () => {
+  const { k, auffrischen } = haken(DATEIEN);
+  await mount(k);
+  expect(auffrischen).toHaveBeenCalledTimes(1);
+});

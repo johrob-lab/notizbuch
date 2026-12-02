@@ -1,8 +1,31 @@
 import { expect, test } from 'vitest';
-import { tagUeberschrift } from '../../src/ui/handy/handyText';
+import type { KopieStand } from '../../src/gehirn/kopie';
+import { kopieZeile, tagUeberschrift } from '../../src/ui/handy/handyText';
 
 test('tagUeberschrift', () => {
   expect(tagUeberschrift('2026-10-29', '2026-10-29')).toBe('Heute');
   expect(tagUeberschrift('2026-10-30', '2026-10-29')).toBe('Morgen');
   expect(tagUeberschrift('2026-10-31', '2026-10-29')).toBe('Sa 31.10.');
+});
+
+// Winterzeit: 09:52 UTC ist 10:52 in Wien.
+const JETZT = Date.parse('2026-11-30T09:52:00Z');
+const stand = (teil: Partial<KopieStand>): KopieStand => ({ geladen: 5, gesamt: 5, vollstaendig: true, ohneNetz: false, ...teil });
+
+test('kopieZeile: die sechs Regeln in ihrer Reihenfolge', () => {
+  expect(kopieZeile(null, true, JETZT)).toBe('Kopie wird geöffnet …');
+  expect(kopieZeile(stand({ geladen: 2, gesamt: 7 }), true, JETZT)).toBe('Notizen werden geladen … 2 von 7');
+  expect(kopieZeile(stand({}), true, JETZT)).toBe('Wird aufgefrischt …');
+  expect(kopieZeile(stand({ geladen: 0, gesamt: 0 }), false, JETZT)).toBe('Noch keine Kopie.');
+  expect(kopieZeile(stand({ ohneNetz: true, zuletzt: JETZT }), false, JETZT)).toBe('Ohne Netz, Stand: heute 10:52');
+  expect(kopieZeile(stand({ ohneNetz: true }), false, JETZT)).toBe('Ohne Netz');
+  expect(kopieZeile(stand({ zuletzt: JETZT }), false, JETZT)).toBe('Stand: heute 10:52');
+  expect(kopieZeile(stand({}), false, JETZT)).toBe('Stand: unbekannt');
+});
+
+test('kopieZeile: gestern und ein älterer Tag', () => {
+  const gestern = Date.parse('2026-11-29T17:03:00Z');
+  const alt = Date.parse('2026-11-28T17:03:00Z');
+  expect(kopieZeile(stand({ zuletzt: gestern }), false, JETZT)).toBe('Stand: gestern 18:03');
+  expect(kopieZeile(stand({ zuletzt: alt }), false, JETZT)).toBe('Stand: 28.11., 18:03');
 });

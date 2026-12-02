@@ -18,13 +18,16 @@ export type KopieStand = {
   vollstaendig: boolean;
   /** Das letzte Auffrischen scheiterte an fehlendem Netz. */
   ohneNetz: boolean;
+  /** Millisekunden seit 1970: das letzte Auffrischen, nach dem die Kopie vollständig war (`undefined` vor dem ersten). */
+  zuletzt?: number;
 };
 
 interface GehirnDB extends DBSchema {
   dateien: { key: string; value: KopieDatei };
   /**
    * `repo` (das Repo der Kopie, `owner/name`), `head` (Commit, bis zu dem die Kopie vollständig ist), `gesamt` (Zahl der lesbaren
-   * Dateien im letzten Baum) und `unlesbar` (die shas der Dateien, die kein UTF-8 sind).
+   * Dateien im letzten Baum), `unlesbar` (die shas der Dateien, die kein UTF-8 sind) und `zuletzt` (Zeit des letzten Auffrischens,
+   * nach dem die Kopie vollständig war).
    */
   meta: { key: string; value: string | number | string[] };
 }
@@ -53,6 +56,7 @@ export class Kopie {
   /** Die shas der Dateien, die kein UTF-8 sind: Sie kommen nicht in die Kopie und werden nicht noch einmal geholt. */
   #unlesbar: Set<string>;
   #ohneNetz = false;
+  #zuletzt: number | undefined;
   #lauf: Promise<KopieStand> | null = null;
 
   private constructor(
@@ -62,6 +66,7 @@ export class Kopie {
     head: string | undefined,
     gesamt: number | undefined,
     unlesbar: Set<string>,
+    zuletzt: number | undefined,
   ) {
     this.#name = name;
     this.#db = db;
@@ -71,6 +76,7 @@ export class Kopie {
     this.#gesehen = head;
     this.#gesamt = gesamt;
     this.#unlesbar = unlesbar;
+    this.#zuletzt = zuletzt;
   }
 
   static #verbinde(name: string): Promise<Db> {
@@ -95,11 +101,12 @@ export class Kopie {
         const meta = tx.objectStore('meta');
         await Promise.all([tx.objectStore('dateien').clear(), meta.clear(), meta.put(repo, 'repo'), tx.done]);
       }
-      const [dateien, head, gesamt, unlesbar] = await Promise.all([
+      const [dateien, head, gesamt, unlesbar, zuletzt] = await Promise.all([
         db.getAll('dateien'),
         db.get('meta', 'head'),
         db.get('meta', 'gesamt'),
         db.get('meta', 'unlesbar'),
+        db.get('meta', 'zuletzt'),
       ]);
       return new Kopie(
         name,
@@ -108,6 +115,7 @@ export class Kopie {
         typeof head === 'string' ? head : undefined,
         typeof gesamt === 'number' ? gesamt : undefined,
         new Set(Array.isArray(unlesbar) ? unlesbar : []),
+        typeof zuletzt === 'number' ? zuletzt : undefined,
       );
     } catch (fehler) {
       db.close();
@@ -130,6 +138,7 @@ export class Kopie {
       gesamt: this.#gesamt ?? geladen,
       vollstaendig: this.#head !== undefined && this.#head === this.#gesehen,
       ohneNetz: this.#ohneNetz,
+      ...(this.#zuletzt === undefined ? {} : { zuletzt: this.#zuletzt }),
     };
   }
 
@@ -159,6 +168,7 @@ export class Kopie {
       this.#gesehen = kopf;
       this.#ohneNetz = false;
       if (kopf === this.#head) {
+        await this.#merkeZuletzt();
         melden();
         return this.stand();
       }
@@ -177,6 +187,7 @@ export class Kopie {
       if (!baum.truncated) {
         await this.#db.put('meta', kopf, 'head');
         this.#head = kopf;
+        await this.#merkeZuletzt();
       }
     } catch (fehler) {
       if (fehler instanceof OfflineError) this.#ohneNetz = true;
@@ -203,6 +214,13 @@ export class Kopie {
     }
     melden();
     return this.stand();
+  }
+
+  /** Die Kopie ist jetzt vollständig: Die Zeit dieses Auffrischens kommt in die Datenbank und in den Stand. */
+  async #merkeZuletzt(): Promise<void> {
+    const jetzt = Date.now();
+    await this.#db.put('meta', jetzt, 'zuletzt');
+    this.#zuletzt = jetzt;
   }
 
   /** Merkt `gesamt` und die unlesbaren shas, zuerst im Speicher, dann in einem Zug in der Datenbank. */

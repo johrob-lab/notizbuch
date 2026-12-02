@@ -1,6 +1,5 @@
 import type { JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { csvZeilen } from '../gehirn/daten';
 import type { KopieStand } from '../gehirn/kopie';
 import { erlaubtePfade, quellenAus, quellenZeile, type Quelle } from '../gehirn/quellen';
 import { findePfad, fuehreAus, WERKZEUGE } from '../gehirn/werkzeuge';
@@ -15,10 +14,11 @@ import type { KiModel } from '../lib/settings';
 import type { SyncEngine } from '../sync/engine';
 import type { CopyClient } from '../sync/github';
 import type { AskPage } from './ask';
-import { Round, readOnlyNodes, type Turn } from './askRound';
+import { Round, type Turn } from './askRound';
 import { useRoundActions } from './askTakeover';
 import { routeHash } from './router';
 import { keepFocusAfterTap, watchHand } from './palmGuard';
+import { LeseText } from './LeseText';
 import { useActivation, type Pressable } from './pointerBits';
 import { KOPIE_WARTEN_MS, useKopie } from './useKopie';
 
@@ -92,15 +92,6 @@ async function atMost(promise: Promise<unknown>, ms: number): Promise<void> {
   }
 }
 
-/** Der Text einer CSV als Liste, eine Zeile je Punkt. */
-const csvListe = (text: string) => (
-  <ul>
-    {csvZeilen(text).map((zeile, i) => (
-      <li key={i}>{zeile}</li>
-    ))}
-  </ul>
-);
-
 /**
  * Die Ansicht zum Lesen: die Notiz einer Quelle aus der Kopie, nur zum Lesen, mit dem Abschnitt der Quelle in Sicht. Darunter
  * „Zurück zur Antwort“. Fehlt die Notiz inzwischen in der Kopie, steht ein Satz.
@@ -116,21 +107,10 @@ function Lesen({
   press: (b: Knopf) => JSX.IntrinsicElements['button'];
   onZurueck(): void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = box.current;
-    if (!el || !quelle.abschnitt) return;
-    const gesucht = quelle.abschnitt.trim().toLowerCase();
-    const kopf = [...el.querySelectorAll('h1, h2, h3, h4, h5, h6')].find((h) => (h.textContent ?? '').trim().toLowerCase() === gesucht);
-    kopf?.scrollIntoView({ block: 'start' });
-  }, [quelle, text]);
-  const csv = /\.csv$/i.test(quelle.pfad);
   return (
     <div class="frag-lesen">
       <h3>{quelle.etikett}</h3>
-      <div ref={box} class="frag-antwort frag-lesetext">
-        {text === null ? <p>Diese Notiz ist nicht mehr in der Kopie.</p> : csv ? csvListe(text) : readOnlyNodes(text)}
-      </div>
+      <LeseText pfad={quelle.pfad} text={text} abschnitt={quelle.abschnitt ?? undefined} />
       <button type="button" class="knopf" {...press({ key: 'zurueck', run: onZurueck })}>
         Zurück zur Antwort
       </button>

@@ -82,7 +82,7 @@ test('erstes Laden holt jede Datei einmal', async () => {
   const ergebnis = await kopie.auffrischen(client, (s) => stande.push(s));
   expect(state.textCalls.sort()).toEqual(['a.md', 'b.md', 'c.md']);
   expect(kopie.dateien().map((d) => d.path)).toEqual(['a.md', 'b.md', 'c.md']);
-  expect(kopie.stand()).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(kopie.stand()).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
   expect(ergebnis).toEqual(kopie.stand());
   expect(stande.some((s) => s.geladen < s.gesamt)).toBe(true);
   expect(stande.at(-1)).toMatchObject({ geladen: 3, gesamt: 3 });
@@ -110,7 +110,7 @@ test('nur Geänderte und Neue', async () => {
   expect(kopie.dateien().map((d) => d.path)).toEqual(['a.md', 'b.md', 'd.md']);
   expect(kopie.text('c.md')).toBeNull();
   expect(await pathsInDb()).toEqual(['a.md', 'b.md', 'd.md']);
-  expect(kopie.stand()).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(kopie.stand()).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
 });
 
 test('übersteht einen Neustart', async () => {
@@ -119,7 +119,7 @@ test('übersteht einen Neustart', async () => {
   kopie.close();
   kopie = await Kopie.open(REPO);
   expect(kopie.dateien().map((d) => d.path)).toEqual(['a.md', 'b.md', 'c.md']);
-  expect(kopie.stand()).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(kopie.stand()).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
   expect(state.headCalls).toBe(1);
 });
 
@@ -141,7 +141,7 @@ test('ohne Netz mitten im Laden', async () => {
   state.textCalls.length = 0;
   const danach = await kopie.auffrischen(client);
   expect(state.textCalls).toHaveLength(2);
-  expect(danach).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(danach).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
 });
 
 test('kein Netz schon beim Kopf', async () => {
@@ -195,7 +195,7 @@ test('nur erlaubte Pfade landen in der Kopie', async () => {
   expect(state.textCalls).toEqual(['ok.md']);
   expect(kopie.dateien().map((d) => d.path)).toEqual(['ok.md']);
   expect(await pathsInDb()).toEqual(['ok.md']);
-  expect(stand).toEqual({ geladen: 1, gesamt: 1, vollstaendig: true, ohneNetz: false });
+  expect(stand).toMatchObject({ geladen: 1, gesamt: 1, vollstaendig: true, ohneNetz: false });
 });
 
 test('ein gekürzter Baum löscht nichts und setzt den Kopf nicht', async () => {
@@ -236,7 +236,7 @@ test('beendet Safari die Verbindung, öffnet die Kopie neu und kommt ans Ziel', 
   verbindung().close();
   const { client } = fakeClient({ entries: drei() });
   const stand = await k.auffrischen(client);
-  expect(stand).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(stand).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
   k.close();
 });
 
@@ -278,13 +278,13 @@ test('eine Anfrage ohne Antwort endet nach der Zeitgrenze als ohne Netz, das nä
   }
   // Mit Antwort beginnt ein neuer Lauf und kommt ans Ziel: Der hängende von vorhin blockiert nichts mehr.
   vi.useRealTimers();
-  expect(await kopie.auffrischen(client)).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(await kopie.auffrischen(client)).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
 });
 
 test('ein anderes Repo leert die Kopie, bevor etwas gelesen oder gesucht wird', async () => {
   const { client, state } = fakeClient({ entries: drei() });
   await kopie.auffrischen(client);
-  expect(kopie.stand()).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(kopie.stand()).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
   kopie.close();
   kopie = await Kopie.open('beispiel/anderes-vault');
   expect(kopie.dateien()).toEqual([]);
@@ -294,12 +294,12 @@ test('ein anderes Repo leert die Kopie, bevor etwas gelesen oder gesucht wird', 
   expect(state.headCalls).toBe(1); // geleert wird ohne Anfrage
   // Das neue Repo lädt wie beim ersten Mal: jede Datei, auch bei gleicher sha.
   state.textCalls.length = 0;
-  expect(await kopie.auffrischen(client)).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(await kopie.auffrischen(client)).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
   expect(state.textCalls.sort()).toEqual(['a.md', 'b.md', 'c.md']);
   // Dasselbe Repo noch einmal: Nichts wird geleert.
   kopie.close();
   kopie = await Kopie.open('beispiel/anderes-vault');
-  expect(kopie.stand()).toEqual({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
+  expect(kopie.stand()).toMatchObject({ geladen: 3, gesamt: 3, vollstaendig: true, ohneNetz: false });
 
   // Eine Kopie ohne Angabe des Repos gilt ebenso als fremd.
   const alt = await openDB('notizbuch-gehirn-alt', 1, {
@@ -322,8 +322,8 @@ test('eine Datei, die kein UTF-8 ist, bleibt draußen, und die Kopie wird trotzd
   state.kaputt = ['s2'];
   const stande: KopieStand[] = [];
   const voll = { geladen: 2, gesamt: 2, vollstaendig: true, ohneNetz: false };
-  expect(await kopie.auffrischen(client, (s) => stande.push(s))).toEqual(voll);
-  expect(stande.at(-1)).toEqual(voll);
+  expect(await kopie.auffrischen(client, (s) => stande.push(s))).toMatchObject(voll);
+  expect(stande.at(-1)).toMatchObject(voll);
   expect(state.textCalls.sort()).toEqual(['a.md', 'b.md', 'c.md']);
   expect(kopie.dateien().map((d) => d.path)).toEqual(['a.md', 'c.md']);
   expect(kopie.text('b.md')).toBeNull();
@@ -331,17 +331,17 @@ test('eine Datei, die kein UTF-8 ist, bleibt draußen, und die Kopie wird trotzd
 
   // Derselbe Kopf: keine Anfrage nach Baum oder Blob, auch nicht für die unlesbare Datei.
   state.textCalls.length = 0;
-  expect(await kopie.auffrischen(client)).toEqual(voll);
+  expect(await kopie.auffrischen(client)).toMatchObject(voll);
   expect(state.treeCalls).toBe(1);
   expect(state.textCalls).toEqual([]);
 
   // Nach einem Neustart mit neuem Kopf: nur die geänderte Datei, die unlesbare (gleiche sha) nicht noch einmal.
   kopie.close();
   kopie = await Kopie.open(REPO);
-  expect(kopie.stand()).toEqual(voll);
+  expect(kopie.stand()).toMatchObject(voll);
   state.head = 'h2';
   state.entries = [eintrag('a.md', 's1'), eintrag('b.md', 's2'), eintrag('c.md', 's3neu')];
-  expect(await kopie.auffrischen(client)).toEqual(voll);
+  expect(await kopie.auffrischen(client)).toMatchObject(voll);
   expect(state.textCalls).toEqual(['c.md']);
 
   // Mit neuer sha wird sie wieder geholt und kommt dazu. Wird eine lesbare Datei unlesbar, fliegt ihre alte Fassung hinaus.
@@ -349,7 +349,7 @@ test('eine Datei, die kein UTF-8 ist, bleibt draußen, und die Kopie wird trotzd
   state.head = 'h3';
   state.kaputt = ['s1neu'];
   state.entries = [eintrag('a.md', 's1neu'), eintrag('b.md', 's2neu'), eintrag('c.md', 's3neu')];
-  expect(await kopie.auffrischen(client)).toEqual(voll);
+  expect(await kopie.auffrischen(client)).toMatchObject(voll);
   expect(state.textCalls.sort()).toEqual(['a.md', 'b.md']);
   expect(kopie.dateien().map((d) => d.path)).toEqual(['b.md', 'c.md']);
   expect(kopie.text('a.md')).toBeNull();
@@ -371,4 +371,33 @@ test('loeschen leert die Kopie, danach öffnet sie leer', async () => {
   await Kopie.loeschen(name);
   kopie = await Kopie.open(REPO, name);
   expect(kopie.dateien()).toEqual([]);
+});
+
+test('zuletzt: vor dem ersten Auffrischen undefined, danach die Uhrzeit, nach Neustart und ohne Netz unverändert', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-30T10:00:00Z'));
+  const { client, state } = fakeClient({ entries: drei() });
+  expect(kopie.stand().zuletzt).toBeUndefined();
+  await kopie.auffrischen(client);
+  expect(kopie.stand().zuletzt).toBe(Date.parse('2026-11-30T10:00:00Z'));
+  kopie.close();
+  kopie = await Kopie.open(REPO);
+  expect(kopie.stand().zuletzt).toBe(Date.parse('2026-11-30T10:00:00Z'));
+  vi.setSystemTime(new Date('2026-11-30T12:00:00Z'));
+  state.head = 'h2';
+  state.entries = [eintrag('a.md', 's1'), eintrag('b.md', 'neu'), eintrag('c.md', 's3')];
+  state.failAt = 1;
+  await kopie.auffrischen(client);
+  expect(kopie.stand().ohneNetz).toBe(true);
+  expect(kopie.stand().zuletzt).toBe(Date.parse('2026-11-30T10:00:00Z'));
+});
+
+test('zuletzt: ein Auffrischen mit gleichem Kopf rückt es weiter', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-30T10:00:00Z'));
+  const { client } = fakeClient({ entries: drei() });
+  await kopie.auffrischen(client);
+  vi.setSystemTime(new Date('2026-11-30T15:30:00Z'));
+  await kopie.auffrischen(client);
+  expect(kopie.stand().zuletzt).toBe(Date.parse('2026-11-30T15:30:00Z'));
 });
