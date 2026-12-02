@@ -39,12 +39,17 @@ export const LESEN = {
   stiftWarteMs: 250,
   /** So oft darf Claude bei derselben Zeile gestört oder überlastet sein (ohne Netz zählt nicht), dann bleibt sie ungeprüft. */
   versuche: 5,
+  /** So viele Ablehnungen (falsche Form) in Folge, dann pausiert das Prüfen. */
+  ablehnungen: 5,
 };
+
+/** Der Text der Pause nach `ablehnungen` Ablehnungen in Folge. */
+export const ABLEHNUNG_TEXT = 'Claude nimmt die Zeilen gerade nicht an. Schalte „Prüfen“ aus und wieder ein oder starte die App neu.';
 
 const STUNDE_MS = 3_600_000;
 
 /** Ob „Prüfen“ an ist und ob es pausiert (falscher Schlüssel, Guthaben aufgebraucht, Stunde voll), mit dem Text für den Knopf. */
-export type PruefenZustand = { an: boolean; pause: { grund: KiFailure | 'stunde'; text: string } | null };
+export type PruefenZustand = { an: boolean; pause: { grund: KiFailure | 'stunde' | 'ablehnung'; text: string } | null };
 /**
  * Was eine offene Seite dem Mitleser gibt: ihre Striche, wie sie gerade sind, ihre Felder und die Angaben zur Seite. `ruht` sagt, ob
  * der Stift auf ihr ruht (siehe `stiftRuht`): Solange er auf einer angemeldeten Seite nicht ruht, entstehen keine Zeilen und keine
@@ -158,6 +163,8 @@ export class Mitleser {
   #stundenTimer?: ReturnType<typeof setTimeout>;
   /** Die Anfragen der laufenden Stunde, `nr` ist `Math.floor(jetzt / STUNDE_MS)`. Nur im Programm: Ein Neustart beginnt bei null. */
   #stunde = { nr: -1, zahl: 0 };
+  /** Wie viele Antworten in falscher Form (Ablehnungen) in Folge kamen, eine Lesung setzt auf null. Nur im Programm. */
+  #ablehnungen = 0;
 
   /**
    * Die geladenen Einträge der Seiten, im Programm geändert und von hier gespeichert. Hier steht nur, was sich laden ließ: Ein leerer
@@ -336,6 +343,8 @@ export class Mitleser {
     if (an) {
       // Von früher geht nichts: Es gab nichts mehr vorzumerken, und der neue Zeitraum gibt nur frei, was ab jetzt entsteht.
       this.#beginneZeitraum();
+      this.#ablehnungen = 0;
+      if (this.zustand.value.pause?.grund === 'ablehnung') this.zustand.value = { ...this.zustand.value, pause: null };
       return;
     }
     this.#epoche++;
@@ -530,8 +539,16 @@ export class Mitleser {
   async #auftraegeVon(f: Faellig, eintrag: SeitenEintrag): Promise<Auftrag[]> {
     const stand = this.#offeneSeite(f.path) ?? f.stand ?? (await this.#gespeicherteSeite(f.path));
     if (!stand) return [];
-    const gelesen = new Set(eintrag.zeilen.map((z) => z.schluessel));
     const nachId = new Map(stand.strokes.map((s) => [s.id, s]));
+    // Eine Lesung, von deren Strichen keiner mehr auf der Seite ist (ganz radiert), gibt es nicht mehr: Sie geht nicht als Zeile darüber mit.
+    const uebrig = eintrag.zeilen.filter((z) => z.striche.some((id) => nachId.has(id)));
+    if (uebrig.length !== eintrag.zeilen.length) {
+      eintrag.zeilen = uebrig;
+      const sig = this.#zeilenSignale.get(f.path);
+      if (sig) sig.value = uebrig;
+      void this.#merkeSeite(f.path, eintrag);
+    }
+    const gelesen = new Set(eintrag.zeilen.map((z) => z.schluessel));
     const auftraege: Auftrag[] = [];
     for (const zeile of zeilenVon(stand.strokes, stand.felder)) {
       if (!zeile.striche.some((id) => f.ids.has(id))) continue;
@@ -603,7 +620,6 @@ export class Mitleser {
           this.#merkeWartend(a.path);
           continue;
         }
-        this.#stunde.zahl++;
         const abbruch = new AbortController();
         this.#imFlug = { auftrag: a, abbruch };
         let antwort: LeseAntwort;
@@ -613,6 +629,8 @@ export class Mitleser {
           antwort = { ok: false, grund: 'unavailable', usage: null };
         }
         if (abbruch.signal.aborted) return; // `stop()`: Die Antwort zählt nicht.
+        // Gezählt wird nach der Antwort, und ein Versuch ohne Netz kostet nichts.
+        if (!(!antwort.ok && antwort.grund === 'offline')) this.#stunde.zahl++;
         this.#nimmAntwort(a, antwort);
         this.#imFlug = null;
         this.#merkeWartend(a.path);
@@ -664,6 +682,10 @@ export class Mitleser {
    */
   #nimmAntwort(a: Auftrag, antwort: LeseAntwort): void {
     if (antwort.ok || antwort.grund === 'form') {
+      this.#ablehnungen = antwort.ok ? 0 : this.#ablehnungen + 1;
+      if (this.#ablehnungen >= LESEN.ablehnungen && this.zustand.value.pause === null) {
+        this.zustand.value = { ...this.zustand.value, pause: { grund: 'ablehnung', text: ABLEHNUNG_TEXT } };
+      }
       this.#legeAb(a, antwort.ok ? gelesenAus(a, antwort.lesung) : ohneLesung(a));
       this.#zaehle(antwort.usage);
       return;
