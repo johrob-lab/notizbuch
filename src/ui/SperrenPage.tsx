@@ -4,7 +4,7 @@ import type { Page } from '../ink/types';
 import { excelStandPath, sperrenCsvName, sperrenCsvPath, sperrenJsonPath, sperrenPagePath } from '../lib/filenames';
 import { neuesterStrich } from '../lib/tabelleCsv';
 import { FACHLINIEN, keineListe, mitFachlinie, parseSperrenKey, seitenSchluessel } from '../lib/sperren';
-import { excelStandText, graueSperren, gueltigeEintraege, leseExcelStand, type ExcelLesung } from '../lib/sperrenExcel';
+import { excelStandOhneNetz, excelStandText, graueSperren, gueltigeEintraege, leseExcelStand, type ExcelLesung } from '../lib/sperrenExcel';
 import { sperrenLayout } from '../pages/layouts';
 import type { ReadFile } from '../sync/github';
 import { GraueSperren } from './GraueSperren';
@@ -12,7 +12,7 @@ import { excelStandHolen } from './excelHolen';
 import { PageView, type Kopf, type KopfTools, type PageProps } from './PageView';
 import { routeHash } from './router';
 import { useCsvDownload } from './useCsvDownload';
-import { UNLESBAR, useVaultText } from './useVaultText';
+import { OHNE_NETZ, UNLESBAR, useVaultText } from './useVaultText';
 
 // Eine Seite der Sperren: zwei Monate einer Fachlinie. Über der Fläche steht ein Formular mit der Wahl der Fachlinie (zwei
 // Links, die dieselben zwei Monate der anderen Fachlinie öffnen), dem Knopf für den Download der Liste und dem Stand aus Excel.
@@ -105,10 +105,11 @@ export function SperrenPage({ sperrenKey, readFile, onOpen, ...rest }: Props) {
 
   // Das Grau kommt aus dem Excel-Stand des Jahres, der Liste der Abendroutine und den Plätzen mit Tinte. Die Tinte meldet die
   // Fläche nach jeder Änderung (`onStrokes`). Neu gezeichnet wird nur, wenn sich die belegten Plätze ändern, nicht bei jedem Strich.
-  const excel = useVaultText(rest.engine, excelStandPath(fachlinie, jahr));
+  const excel = useVaultText(rest.engine, excelStandPath(fachlinie, jahr), { ohneNetz: true });
   const liste = useVaultText(rest.engine, sperrenCsvPath(fachlinie, jahr));
   const lesung = useMemo((): ExcelLesung | null | undefined => {
     if (excel === UNLESBAR) return UNLESBARER_STAND;
+    if (excel === OHNE_NETZ) return undefined;
     return excel === undefined || excel === null ? excel : leseExcelStand(excel, { fachlinie, jahr });
   }, [excel, fachlinie, jahr]);
   // Eine Liste, die fehlt oder sich nicht lesen lässt, hat keine gültigen Einträge.
@@ -127,7 +128,7 @@ export function SperrenPage({ sperrenKey, readFile, onOpen, ...rest }: Props) {
     () => (lesung?.ok ? graueSperren(lesung.stand.zeilen, { tage, belegt, gueltig }) : { plaetze: [], mehr: [] }),
     [lesung, tage, belegt, gueltig],
   );
-  const stand = excelStandText(lesung, fachlinie, jahr);
+  const stand = excel === OHNE_NETZ ? excelStandOhneNetz(fachlinie, jahr) : excelStandText(lesung, fachlinie, jahr);
 
   const kopf = useMemo(
     (): Omit<Kopf, 'form'> => ({

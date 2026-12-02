@@ -23,6 +23,8 @@ export const ZEILEN = {
   flach: 0.15,
   /** Abstand in Feldern ohne Linien. */
   blankoAbstand: 7 * MM,
+  /** Ein Strich schmaler und niedriger als das hier ist ein Komma oder Punkt: Er gehört zur Zeile darüber oder fällt weg. */
+  klein: 2.5 * MM,
 };
 
 /** Die Felder des Layouts mit ihren Linien, in der Reihenfolge des Layouts. */
@@ -95,6 +97,29 @@ function gruppenOhneLinien(eintraege: readonly Eintrag[]): Eintrag[][] {
   return [...gruppen.values()];
 }
 
+/**
+ * Gruppen, die nur aus einem kleinen Rahmen bestehen (schmaler und niedriger als `ZEILEN.klein`, wie ein Komma unter der Grundlinie),
+ * kommen zur nächsten anderen Gruppe darüber (größte Oberkante kleiner als ihre), wenn ihre Oberkante höchstens einen halben
+ * Abstand unter deren Unterkante liegt. Sonst fallen sie weg.
+ */
+function kleineZuordnen(gruppen: Eintrag[][], abstand: number): Eintrag[][] {
+  const rahmen = gruppen.map((g) => vereinigt(g.map((e) => e.box)));
+  const klein = rahmen.map((b) => b[2] < ZEILEN.klein && b[3] < ZEILEN.klein);
+  const ergebnis = gruppen.map((g) => [...g]);
+  const weg = new Set<number>();
+  gruppen.forEach((_, i) => {
+    if (!klein[i]) return;
+    weg.add(i);
+    let ziel = -1;
+    gruppen.forEach((__, j) => {
+      if (j === i || klein[j] || rahmen[j][1] >= rahmen[i][1]) return;
+      if (ziel < 0 || rahmen[j][1] > rahmen[ziel][1]) ziel = j;
+    });
+    if (ziel >= 0 && rahmen[i][1] - (rahmen[ziel][1] + rahmen[ziel][3]) <= 0.5 * abstand) ergebnis[ziel].push(...gruppen[i]);
+  });
+  return ergebnis.filter((_, i) => !weg.has(i));
+}
+
 /** Die Wörter einer Zeile: waagrechte Bereiche von links nach rechts, überlappende verbunden, bei einer großen Lücke ein neues Wort. */
 function woerterVon(eintraege: readonly Eintrag[], abstand: number): Wort[] {
   const sortiert = [...eintraege].sort((a, b) => a.box[0] - b.box[0]);
@@ -136,6 +161,9 @@ export function zeilenVon(strokes: readonly Stroke[], felder: readonly LeseFeld[
     } else {
       gruppen = gruppenOhneLinien(jeFeld[i]);
     }
+    // Die Striche einer Zeile bleiben in der Reihenfolge der Seite, auch die dazugekommenen kleinen.
+    const stelle = new Map(jeFeld[i].map((e, n) => [e.id, n]));
+    gruppen = kleineZuordnen(gruppen, abstand).map((g) => g.sort((a, b) => stelle.get(a.id)! - stelle.get(b.id)!));
     const zeilen = gruppen
       // Nur flache Striche (Unterstreichung, Trennstrich) sind keine Schrift.
       .filter((g) => g.some((e) => e.box[3] >= ZEILEN.flach * abstand))

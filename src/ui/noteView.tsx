@@ -13,8 +13,7 @@ import { Icon } from './Toolbar';
 
 /**
  * Was die Bauteile von der Karte brauchen. Die Karte baut die Bauteile nur neu, wenn sich Text, Abschnitte, `editing` oder
- * `answering` ändern, nicht bei jedem Zeichen im Eingabefeld: Was dort getippt wird, steht im Feld selbst (`EditForm`,
- * `AnswerForm`), nicht hier.
+ * `answering` ändern, nicht bei jedem Zeichen im Eingabefeld: Was dort getippt wird, steht im Feld selbst (`FieldForm`), nicht hier.
  */
 export type NoteContext = {
   /** Die Zeilen der Notiz, wie sie in der Datei stehen (mit Markern): Das `data-line` des HTML zählt in ihnen. */
@@ -38,7 +37,7 @@ export type NoteContext = {
   onDraft(text: string): void;
   /** Enter oder „Speichern“, mit dem Text im Feld. */
   onSave(text: string): void;
-  /** Escape oder „Abbrechen“. */
+  /** Escape (im Feld oder auf seinen Knöpfen) oder „Abbrechen“. */
   onCancel(): void;
   /** „Eintragen“ an einer Erinnerung „Betra anmelden“: die Zeile, die Quellzeile, wie sie gezeigt wurde, und die geprüfte Betra-Nr. */
   onBetra(line: number, source: string, nummer: string): void;
@@ -46,7 +45,7 @@ export type NoteContext = {
   onAnswerStart(line: number, source: string): void;
   /** Enter oder „Senden“ im Antwortfeld, mit dem Text im Feld. `true`, wenn die Antwort in der Notiz steht. */
   onAnswer(text: string): Promise<boolean>;
-  /** Escape oder „Abbrechen“ im Antwortfeld. */
+  /** Escape (im Antwortfeld oder auf seinen Knöpfen) oder „Abbrechen“ im Antwortfeld. */
   onAnswerCancel(): void;
 };
 
@@ -114,45 +113,59 @@ function focusAtEnd(el: HTMLInputElement | null): void {
   el.closest('form')?.scrollIntoView?.({ block: 'nearest' });
 }
 
+/** Was die beiden Arten des Felds unterscheidet: Klasse, Name, Platzhalter (nur beim Antworten), Knopf und die Taste der Bildschirmtastatur. */
+const FIELD = {
+  bearbeiten: { klasse: 'bearbeiten', name: 'Text bearbeiten', platzhalter: undefined, knopf: 'Speichern', taste: 'done' },
+  antworten: { klasse: 'antwort-feld', name: 'Antwort', platzhalter: 'Antwort', knopf: 'Senden', taste: 'send' },
+} as const;
+
 /**
- * Das Eingabefeld einer Zeile in Bearbeitung. Es hält den Text selbst, damit bei jedem Zeichen nur dieses Feld neu gezeichnet
- * wird und nicht die ganze Notiz. Beginnt mit dem Text, den die Karte kennt (`ctx.draft`), auch wenn das Feld neu erscheint,
- * weil die Zeile an eine andere Stelle gerückt ist.
+ * Das Eingabefeld zum Bearbeiten einer Zeile (an der Stelle ihres Texts) und zum Antworten unter einem Punkt (in einer eigenen
+ * Zeile unter ihm), ein Bauteil für beides. Es hält den Text selbst, damit bei jedem Zeichen nur dieses Feld neu gezeichnet wird und
+ * nicht die ganze Notiz, und meldet jedes Zeichen an die Karte (`onDraft`): Verschwindet die Zeile, bleibt der Text so zum Kopieren
+ * stehen. Es beginnt mit dem Text, den die Karte kennt (`ctx.draft`: beim Bearbeiten der Text der Zeile, beim Antworten leer), auch
+ * wenn es neu erscheint, weil die Zeile an eine andere Stelle gerückt ist. Escape gehört dem Feld, auch auf seinen Knöpfen: Es
+ * bricht nur das Feld ab (die Karte lässt ein verbrauchtes Escape und eines aus einem Feld zum Tippen liegen, die Großansicht
+ * bleibt offen).
  */
-function EditForm({ ctx, saving }: { ctx: NoteContext; saving: boolean }) {
-  const [draft, setDraft] = useState(() => ctx.draft.current);
-  // Gespeichert wird, was zuletzt getippt wurde, auch wenn das Feld es noch nicht gezeichnet hat.
-  const typed = useRef(draft);
+function FieldForm({ ctx, art, saving }: { ctx: NoteContext; art: 'bearbeiten' | 'antworten'; saving: boolean }) {
+  const [text, setText] = useState(() => ctx.draft.current);
+  // Gespeichert oder gesendet wird, was zuletzt getippt wurde, auch wenn das Feld es noch nicht gezeichnet hat.
+  const typed = useRef(text);
+  const field = FIELD[art];
+  const cancel = () => (art === 'bearbeiten' ? ctx.onCancel() : ctx.onAnswerCancel());
   return (
     <form
-      class="bearbeiten"
+      class={field.klasse}
       onSubmit={(e) => {
         e.preventDefault();
-        ctx.onSave(typed.current);
+        if (art === 'bearbeiten') ctx.onSave(typed.current);
+        else void ctx.onAnswer(typed.current);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        cancel();
       }}
     >
       <input
         type="text"
-        aria-label="Text bearbeiten"
-        value={draft}
+        aria-label={field.name}
+        placeholder={field.platzhalter}
+        value={text}
         autoComplete="off"
-        enterKeyHint="done"
+        enterKeyHint={field.taste}
         ref={focusAtEnd}
         onInput={(e) => {
           typed.current = e.currentTarget.value;
-          setDraft(e.currentTarget.value);
+          setText(e.currentTarget.value);
           ctx.onDraft(e.currentTarget.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return;
-          e.preventDefault();
-          ctx.onCancel();
         }}
       />
       <button type="submit" class="knopf" disabled={saving}>
-        Speichern
+        {field.knopf}
       </button>
-      <button type="button" class="knopf" onClick={() => ctx.onCancel()}>
+      <button type="button" class="knopf" onClick={() => cancel()}>
         Abbrechen
       </button>
     </form>
@@ -165,7 +178,7 @@ function withoutMarkup(text: string): string {
 }
 
 /**
- * Das Feld für die Betra-Nr. an einer Erinnerung „Betra anmelden“. Es hält den Text selbst (wie `EditForm`), damit beim Tippen
+ * Das Feld für die Betra-Nr. an einer Erinnerung „Betra anmelden“. Es hält den Text selbst (wie `FieldForm`), damit beim Tippen
  * nur dieses Feld neu gezeichnet wird. „Eintragen“ prüft, was im Feld steht (`betraNummer`): Ist es keine Betra-Nr., sagt es
  * das Formular, und es wird nichts geschrieben. Der Hinweis bleibt im Baum, auch leer: Eine Meldung, die erst später erscheint,
  * liest die Sprachausgabe nur dann vor.
@@ -204,54 +217,6 @@ function BetraForm({ ctx, line, source, name }: { ctx: NoteContext; line: number
       <span class="betra-hinweis" role="alert">
         {falsch ? BETRA_FALSCH : ''}
       </span>
-    </form>
-  );
-}
-
-/**
- * Das Feld für eine Antwort unter einem Punkt, in einer eigenen Zeile unter ihm. Es hält den Text selbst (wie `BetraForm`), damit
- * beim Tippen nur dieses Feld neu gezeichnet wird, und meldet jedes Zeichen an die Karte (`onDraft`): Verschwindet der Punkt,
- * bleibt der Text so zum Kopieren stehen. Es beginnt mit dem Text, den die Karte kennt (beim Öffnen leer), auch wenn es neu
- * erscheint, weil der Punkt an eine andere Stelle gerückt ist. Escape gehört dem Feld: Es bricht nur die Antwort ab (die Karte
- * lässt ein verbrauchtes Escape und eines aus einem Feld zum Tippen liegen, die Großansicht bleibt offen).
- */
-function AnswerForm({ ctx, saving }: { ctx: NoteContext; saving: boolean }) {
-  const [text, setText] = useState(() => ctx.draft.current);
-  // Gesendet wird, was zuletzt getippt wurde, auch wenn das Feld es noch nicht gezeichnet hat.
-  const typed = useRef(text);
-  return (
-    <form
-      class="antwort-feld"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void ctx.onAnswer(typed.current);
-      }}
-    >
-      <input
-        type="text"
-        aria-label="Antwort"
-        placeholder="Antwort"
-        value={text}
-        autoComplete="off"
-        enterKeyHint="send"
-        ref={focusAtEnd}
-        onInput={(e) => {
-          typed.current = e.currentTarget.value;
-          setText(e.currentTarget.value);
-          ctx.onDraft(e.currentTarget.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape') return;
-          e.preventDefault();
-          ctx.onAnswerCancel();
-        }}
-      />
-      <button type="submit" class="knopf" disabled={saving}>
-        Senden
-      </button>
-      <button type="button" class="knopf" onClick={() => ctx.onAnswerCancel()}>
-        Abbrechen
-      </button>
     </form>
   );
 }
@@ -383,7 +348,7 @@ function item(li: Element, ctx: NoteContext): ComponentChildren {
     checkbox,
     own !== null && box === undefined ? <span class="punkt" aria-hidden="true" /> : null,
     editing && ctx.editing ? (
-      <EditForm ctx={ctx} saving={ctx.editing.saving} />
+      <FieldForm ctx={ctx} art="bearbeiten" saving={ctx.editing.saving} />
     ) : (
       <span class="text">{convertNodes(textNodes.filter((node) => !isCheckbox(node)), ctx, false)}</span>
     ),
@@ -394,7 +359,7 @@ function item(li: Element, ctx: NoteContext): ComponentChildren {
       </button>
     ) : null,
     bubble,
-    answering && ctx.answering ? <AnswerForm ctx={ctx} saving={ctx.answering.saving} /> : null,
+    answering && ctx.answering ? <FieldForm ctx={ctx} art="antworten" saving={ctx.answering.saving} /> : null,
     ...convertNodes(rest, ctx, false),
   );
 }

@@ -7,7 +7,7 @@ import { FAILURE_TEXT, type Usage } from '../../src/ki/claude';
 import { costCents } from '../../src/ki/cost';
 import type { LeseAntwort, leseZeile } from '../../src/lesen/anfrage';
 import type { Marke } from '../../src/lesen/marken';
-import { LESEN, Mitleser, stiftRuht, type SeitenQuelle } from '../../src/lesen/mitleser';
+import { ABLEHNUNG_TEXT, LESEN, Mitleser, stiftRuht, type SeitenQuelle } from '../../src/lesen/mitleser';
 import { openLeseSpeicher, type GeleseneZeile, type LeseSpeicher } from '../../src/lesen/speicher';
 import { WOERTERBUCH_PFAD } from '../../src/lesen/woerterbuch';
 import type { LeseFeld } from '../../src/lesen/zeilen';
@@ -180,7 +180,7 @@ const wartendIst = async (ids: string[]) => {
 };
 
 test('schickt eine Zeile 4 s nach dem letzten Strich', async () => {
-  expect(LESEN).toEqual({ andereZeileMs: 1000, ruheMs: 4000, nochmalMs: 60000, jeStunde: 200, stiftRuhtMs: 500, stiftWarteMs: 250, versuche: 5 });
+  expect(LESEN).toEqual({ andereZeileMs: 1000, ruheMs: 4000, nochmalMs: 60000, jeStunde: 200, stiftRuhtMs: 500, stiftWarteMs: 250, versuche: 5, ablehnungen: 5 });
   const { m, aufrufe } = await mitleser();
   const s = seite(m);
   s.schreibe(strich('a', 0, 10));
@@ -537,6 +537,92 @@ test('höchstens 200 in der Stunde', async () => {
   await bis(() => aufrufe.length === 201);
   expect(linie(aufrufe[200])).toBe('s200');
   expect(m.zustand.value.pause).toBeNull();
+});
+
+test('Versuche ohne Netz zählen nicht zur Grenze je Stunde', async () => {
+  const kasten: LeseFeld = { id: 'kasten', rect: [0, 0, 600, 4100], label: 'Kasten', linien: null };
+  const kastenStrich = (id: string, i: number): Stroke => ({
+    ...strich(id, 0),
+    pts: [
+      { x: 10, y: 20 * i + 2, w: 1 },
+      { x: 20, y: 20 * i + 12, w: 1 },
+      { x: 30, y: 20 * i + 3, w: 1 },
+    ],
+  });
+  let mm!: Mitleser;
+  const { m, aufrufe } = await mitleser({
+    antwort: (a, nr) => {
+      if (nr <= 3) {
+        setImmediate(() => mm.online());
+        return { ok: false, grund: 'offline', usage: null };
+      }
+      return ok(a.n);
+    },
+  });
+  mm = m;
+  const s = seite(m, [kasten]);
+  for (let i = 0; i <= LESEN.jeStunde; i++) s.schreibe(kastenStrich(`s${i}`, i));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zustand.value.pause !== null);
+  expect(aufrufe).toHaveLength(203);
+  expect(m.zustand.value.pause?.grund).toBe('stunde');
+});
+
+test('nach 5 Ablehnungen in Folge pausiert das Prüfen, eine Lesung dazwischen setzt die Zählung zurück', async () => {
+  const form = (): LeseAntwort => ({ ok: false, grund: 'form', usage: USAGE });
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 5 ? ok(a.n) : form()) });
+  const s = seite(m);
+  for (let i = 0; i < 11; i++) s.schreibe(strich(`z${i}`, i));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zustand.value.pause !== null);
+  await ruhig();
+  expect(aufrufe).toHaveLength(10);
+  expect(m.zustand.value.pause).toEqual({ grund: 'ablehnung', text: ABLEHNUNG_TEXT });
+  m.setzeAn(false);
+  m.setzeAn(true);
+  expect(m.zustand.value.pause).toBeNull();
+});
+
+test('eine ganz radierte Zeile geht nicht mehr als Zeile darüber mit und fällt aus dem Speicher', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => ok(a.n, nr === 1 ? 'Erste' : 'Zweite') });
+  const s = seite(m);
+  s.schreibe(strich('e', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  s.striche.splice(0, 1); // radiert
+  s.schreibe(strich('f', 1));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 2);
+  expect(kontext(aufrufe[1])).not.toContain('Erste');
+  expect(m.zeilen(PFAD).value.some((z) => z.text === 'Erste')).toBe(false);
+});
+
+test('ein Stand, der keinen der fälligen Striche kennt, räumt keine Lesung weg', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a) => ok(a.n, 'Erste') });
+  const s = seite(m);
+  s.schreibe(strich('e', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 1);
+  s.schreibe(strich('f', 1));
+  s.abmelden(); // die Zeile mit f ist sofort fällig
+  // Die Seite meldet sich gleich wieder an, einen Moment lang noch mit der Fläche der vorigen Seite (kurz nach einem Seitenwechsel):
+  // Die kennt keinen Strich dieser Seite.
+  let geholt = 0;
+  m.anmelden(PFAD, {
+    page: () => {
+      geholt++;
+      return { kind: 'tag', key: '2026-11-27', meta: {}, strokes: [strich('vorige', 0)] };
+    },
+    felder: [FELD],
+    kontext: () => ({ seite: 'tag', datum: '2026-11-28' }),
+  });
+  await bis(() => geholt > 0);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1); // aus diesem Stand geht keine Anfrage
+  expect(m.zeilen(PFAD).value.map((z) => z.text)).toEqual(['Erste']);
+  expect((await speicher.seite(PFAD)).zeilen.map((z) => z.text)).toEqual(['Erste']);
 });
 
 test('eine Anfrage zur selben Zeit', async () => {

@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { isNotUtf8 } from '../sync/base64';
 import { OfflineError, withTimeout, type CopyClient, type CopyEntry } from '../sync/github';
 import { isCopyPath } from '../sync/paths';
@@ -294,6 +294,19 @@ export class Kopie {
   close(): void {
     this.#geschlossen = true;
     this.#db.close();
+  }
+
+  /**
+   * Löscht die Datenbank der Kopie von diesem Gerät (der Schlüssel wurde entfernt). Eine Kopie dieser Sitzung wird zuerst
+   * geschlossen und aus dem Speicher genommen. Beim nächsten `open` beginnt eine leere.
+   */
+  static async loeschen(name = VORGABE): Promise<void> {
+    const offen = kopieImSpeicher();
+    if (offen && offen.#name === name) {
+      offen.close();
+      setzeKopieImSpeicher(null);
+    }
+    await deleteDB(name);
   }
 }
 

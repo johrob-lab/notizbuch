@@ -359,3 +359,16 @@ test('eine Datei, die kein UTF-8 ist, bleibt draußen, und die Kopie wird trotzd
   expect(await db.get('meta', 'unlesbar')).toEqual(['s1neu']);
   db.close();
 });
+
+test('loeschen leert die Kopie, danach öffnet sie leer', async () => {
+  const name = 'notizbuch-gehirn-loeschen';
+  kopie.close();
+  kopie = await Kopie.open(REPO, name);
+  const { client } = fakeClient({ entries: drei() });
+  await kopie.auffrischen(client);
+  expect(kopie.dateien()).toHaveLength(3);
+  kopie.close();
+  await Kopie.loeschen(name);
+  kopie = await Kopie.open(REPO, name);
+  expect(kopie.dateien()).toEqual([]);
+});

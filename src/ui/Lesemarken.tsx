@@ -29,6 +29,9 @@ export const MARKEN = { unsicher: '#b45309', fehler: '#d32f2f', tippHoehe: 44 };
  */
 export type PruefenHooks = { mitleser: Mitleser | null; an: boolean; pause: string | null; umschalten(): void };
 
+/** Was die Karte sagt, wenn „Ins Wörterbuch“ oder „Ignorieren“ nicht geklappt hat (der Speicher ging nicht). */
+export const KARTE_FEHLER = 'Hat nicht geklappt, bitte noch einmal.';
+
 /** So weit unter dem Rahmen des Worts liegt seine Marke (Seiteneinheiten). */
 const UNTER = 3;
 /** Länge einer halben Welle und wie weit sie ausschlägt (Seiteneinheiten). */
@@ -175,6 +178,8 @@ type KartenProps = {
   /** Wo sie steht (Punkte in der Bühne). `null`, solange sie nicht gemessen ist: So lange ist sie unsichtbar. */
   ort: Punkt | null;
   karte: Ref<HTMLDivElement>;
+  /** Was die Karte nach einem Fehler sagt, sonst leer. */
+  fehler: string;
   onPasst(): void;
   onWoerterbuch(): void;
   onIgnorieren(): void;
@@ -183,9 +188,10 @@ type KartenProps = {
 
 /**
  * Die Karte zu einer Marke, in Punkten auf dem Bildschirm. Unsicher gelesen: was Claude liest, mit „Passt“ und „Ins Wörterbuch“.
- * Ein Fehler: der Vorschlag und seine Art, mit „Ignorieren“ und „Ins Wörterbuch“. Die Taste Escape schließt sie.
+ * Ein Fehler: der Vorschlag und seine Art, mit „Ignorieren“ und „Ins Wörterbuch“. Scheitert eines von beiden, steht `fehler` im
+ * Absatz darunter, der immer da ist, auch leer. Die Taste Escape schließt sie.
  */
-export function WortKarte({ marke, ort, karte, onPasst, onWoerterbuch, onIgnorieren, onSchliessen }: KartenProps) {
+export function WortKarte({ marke, ort, karte, fehler, onPasst, onWoerterbuch, onIgnorieren, onSchliessen }: KartenProps) {
   const titel = useId();
   const unsicher = marke.art === 'unsicher';
   return (
@@ -202,6 +208,9 @@ export function WortKarte({ marke, ort, karte, onPasst, onWoerterbuch, onIgnorie
     >
       <p id={titel}>{unsicher ? `Claude liest: „${marke.text}“` : `Vorschlag: „${marke.vorschlag ?? ''}“`}</p>
       <p>{unsicher ? 'Sonst schreib das Wort neu.' : marke.fehlerArt}</p>
+      <p class="wortkarte-fehler" role="alert">
+        {fehler}
+      </p>
       <div class="wortkarte-knoepfe">
         {unsicher ? (
           <button type="button" class="knopf" onClick={onPasst}>
@@ -302,7 +311,7 @@ export function useMitlesen(o: Seite) {
   const [seite, setSeite] = useState<Page | null>(null);
   /** Zählt, wie oft die Fläche eine Seite gezeigt hat: Danach werden veraltete Bestätigungen gesucht. */
   const [gezeigt, setGezeigt] = useState(0);
-  const [offen, setOffen] = useState<{ schluessel: string; ort: Punkt | null } | null>(null);
+  const [offen, setOffen] = useState<{ schluessel: string; ort: Punkt | null; fehler: string } | null>(null);
   const karte = useRef<HTMLDivElement>(null);
   const felder = useMemo(() => leseFelder(o.layout), [o.layout]);
 
@@ -367,7 +376,7 @@ export function useMitlesen(o: Seite) {
       tippe: (at) => {
         const { marken: jetzt, view } = stand.current;
         const m = markeBei(jetzt, at, MARKEN.tippHoehe / (view?.s ?? 1));
-        setOffen(m ? { schluessel: wortSchluessel(m), ort: null } : null);
+        setOffen(m ? { schluessel: wortSchluessel(m), ort: null, fehler: '' } : null);
         return m !== null;
       },
       ansicht: (view) => {
@@ -431,6 +440,16 @@ export function useMitlesen(o: Seite) {
     if (neu.length) flaeche.setBestaetigt([...da, ...neu]);
   };
   const schliesse = () => setOffen(null);
+  /**
+   * Führt `tu` für die Karte der Marke `schluessel` aus. Gelingt es, geht diese Karte zu (nicht eine andere, die inzwischen aufging),
+   * scheitert es, bleibt sie offen und sagt es (`KARTE_FEHLER`).
+   */
+  const mitFehler = (schluessel: string, tu: () => Promise<void>): void => {
+    tu().then(
+      () => setOffen((o) => (o && o.schluessel === schluessel ? null : o)),
+      () => setOffen((o) => (o && o.schluessel === schluessel ? { ...o, fehler: KARTE_FEHLER } : o)),
+    );
+  };
 
   return {
     griffe,
@@ -447,23 +466,24 @@ export function useMitlesen(o: Seite) {
           marke={marke}
           ort={ort}
           karte={karte}
+          fehler={offen?.fehler ?? ''}
           onPasst={() => {
             bestaetige([marke]);
             schliesse();
           }}
           onWoerterbuch={() => {
-            // Bei einem unsicheren Wort gilt es überall auf der Seite als bestätigt, wo Claude dasselbe unsicher las.
-            if (marke.art === 'unsicher') bestaetige(marken.filter((m) => m.art === 'unsicher' && gleich(m.text) === gleich(marke.text)));
-            void mitleser.insWoerterbuch(marke).catch(() => undefined);
-            schliesse();
+            // Bei einem unsicheren Wort gilt es überall auf der Seite als bestätigt, wo Claude dasselbe unsicher las, aber erst, wenn
+            // der Eintrag im Wörterbuch steht.
+            const gleiche = marke.art === 'unsicher' ? marken.filter((m) => m.art === 'unsicher' && gleich(m.text) === gleich(marke.text)) : [];
+            mitFehler(wortSchluessel(marke), async () => {
+              await mitleser.insWoerterbuch(marke);
+              bestaetige(gleiche);
+            });
           }}
-          onIgnorieren={() => {
-            void mitleser.ignorieren(o.path, marke).catch(() => undefined);
-            schliesse();
-          }}
+          onIgnorieren={() => mitFehler(wortSchluessel(marke), () => mitleser.ignorieren(o.path, marke))}
           onSchliessen={schliesse}
         />
       ) : null,
-    liste: zeigt ? <MarkenListe marken={marken} onWahl={(m) => setOffen({ schluessel: wortSchluessel(m), ort: null })} /> : null,
+    liste: zeigt ? <MarkenListe marken={marken} onWahl={(m) => setOffen({ schluessel: wortSchluessel(m), ort: null, fehler: '' })} /> : null,
   };
 }

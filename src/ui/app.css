@@ -1583,6 +1583,16 @@ body {
   color: #5f6862;
 }
 
+.wortkarte p.wortkarte-fehler {
+  margin: 4px 0 0;
+  color: #a32a24;
+  font-size: 15px;
+}
+
+.wortkarte p.wortkarte-fehler:empty {
+  margin: 0;
+}
+
 .wortkarte-knoepfe {
   display: flex;
   flex-wrap: wrap;

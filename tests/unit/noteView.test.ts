@@ -391,3 +391,51 @@ test('das Antwortfeld behält das Getippte, wenn der Punkt an eine andere Stelle
   expect(field().closest('li')?.getAttribute('data-line')).toBe('2');
   expect(field().value).toBe('Muster folgt');
 });
+
+// ---------- Ein Feld für Bearbeiten und Antworten ----------
+
+/** Der Knopf `text` im Formular `form` des offenen Felds. */
+const fieldButton = (host: HTMLElement, form: string, text: string) => [...host.querySelectorAll<HTMLButtonElement>(`form.${form} button`)].find((b) => b.textContent === text)!;
+
+/** Drückt Escape auf `el`, wie die Tastatur es tut, und gibt das Ereignis zurück. */
+function pressEscape(el: Element): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  el.dispatchEvent(event);
+  return event;
+}
+
+test('Escape on the buttons of an open field cancels only the field', () => {
+  const md = '- [ ] Muster\n- [ ] Probe';
+  const edit = context(md, { editing: { line: 0, saving: false }, draft: { current: 'Muster' } });
+  const editHost = show(renderNote(md), edit);
+  expect(pressEscape(fieldButton(editHost, 'bearbeiten', 'Speichern')).defaultPrevented).toBe(true);
+  expect(edit.onCancel).toHaveBeenCalledTimes(1);
+  expect(pressEscape(fieldButton(editHost, 'bearbeiten', 'Abbrechen')).defaultPrevented).toBe(true);
+  expect(edit.onCancel).toHaveBeenCalledTimes(2);
+  expect(edit.onAnswerCancel).not.toHaveBeenCalled();
+
+  const answer = context(md, { answering: { line: 1, saving: false } });
+  const answerHost = show(renderNote(md), answer);
+  expect(pressEscape(fieldButton(answerHost, 'antwort-feld', 'Senden')).defaultPrevented).toBe(true);
+  expect(answer.onAnswerCancel).toHaveBeenCalledTimes(1);
+  expect(pressEscape(fieldButton(answerHost, 'antwort-feld', 'Abbrechen')).defaultPrevented).toBe(true);
+  expect(answer.onAnswerCancel).toHaveBeenCalledTimes(2);
+  expect(answer.onCancel).not.toHaveBeenCalled();
+});
+
+test('the field to edit and the field to answer keep their names, hints and buttons', () => {
+  const md = '- [ ] Muster\n- [ ] Probe';
+  const edit = show(renderNote(md), context(md, { editing: { line: 0, saving: false }, draft: { current: 'Muster' } }));
+  const editInput = edit.querySelector<HTMLInputElement>('li[data-line="0"] > form.bearbeiten > input[aria-label="Text bearbeiten"]')!;
+  expect(editInput.getAttribute('enterkeyhint')).toBe('done');
+  expect(editInput.hasAttribute('placeholder')).toBe(false);
+  expect([...edit.querySelectorAll('form.bearbeiten button')].map((b) => b.textContent)).toEqual(['Speichern', 'Abbrechen']);
+
+  const answer = show(renderNote(md), context(md, { answering: { line: 1, saving: false } }));
+  const answerInput = answer.querySelector<HTMLInputElement>('li[data-line="1"] > form.antwort-feld > input[aria-label="Antwort"]')!;
+  expect(answerInput.getAttribute('enterkeyhint')).toBe('send');
+  expect(answerInput.getAttribute('placeholder')).toBe('Antwort');
+  expect([...answer.querySelectorAll('form.antwort-feld button')].map((b) => b.textContent)).toEqual(['Senden', 'Abbrechen']);
+  // Das Antwortfeld steht unter dem Punkt, sein Text bleibt zu sehen.
+  expect(answer.querySelector('li[data-line="1"] > .text')?.textContent?.trim()).toBe('Probe');
+});

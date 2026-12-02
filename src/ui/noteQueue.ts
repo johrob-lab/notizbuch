@@ -17,9 +17,12 @@ export function noteQueue(engine: object, path: string): Enqueue {
   return queue;
 }
 
-/** Sagt allen, die bei dieser Engine zuhören, dass die Notiz `path` geschrieben wurde. */
-export function announceNoteWrite(engine: object, path: string): void {
-  for (const listener of [...(listeners.get(engine) ?? [])]) listener(path);
+/**
+ * Sagt allen, die bei dieser Engine zuhören, dass die Notiz `path` geschrieben wurde, nur `ausser` nicht: dem Hörer dessen, der
+ * selbst geschrieben hat und den neuen Stand schon zeigt (die Karte „Morgenbriefing“ läse ihn sonst gleich noch einmal).
+ */
+export function announceNoteWrite(engine: object, path: string, ausser?: (path: string) => void): void {
+  for (const listener of [...(listeners.get(engine) ?? [])]) if (listener !== ausser) listener(path);
 }
 
 /** Hört, wenn bei dieser Engine eine Notiz geschrieben wird. Gibt die Abmeldung zurück. */

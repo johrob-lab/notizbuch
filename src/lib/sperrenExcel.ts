@@ -129,6 +129,11 @@ export function excelStandText(lesung: ExcelLesung | null | undefined, f: Fachli
   return `Excel-Stand vom ${stand.slice(8, 10)}.${stand.slice(5, 7)}.${stand.slice(0, 4)}, ${stand.slice(11, 16)}`;
 }
 
+/** Der Kopf der Sperrenseite, wenn der Excel-Stand weder auf dem Gerät liegt noch sich ohne Netz holen lässt. */
+export function excelStandOhneNetz(f: Fachlinie, jahr: number): string {
+  return `Excel-Stand für ${f} ${jahr}: ohne Netz nicht geladen`;
+}
+
 /**
  * Die Einträge der Liste aus dem Notizbuch, die gültig sind, als `JJJJ-MM-TT|<vergleichsform(Abschnitt)>`.
  * Die Spalten werden an ihren Überschriften gefunden. Wirft nie.

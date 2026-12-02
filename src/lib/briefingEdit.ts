@@ -240,22 +240,29 @@ export function canAnswer(line: string): boolean {
   return parseItem(line)?.box !== undefined && markerValue(line, 'sperre') === null && markerValue(line, 'einlesen') === null;
 }
 
-/** Die Zeile mit dem Kästchen andersherum, damit ein inzwischen abgehakter (oder wieder geöffneter) Punkt gefunden wird. */
-function withBoxToggled(line: string): string {
-  const item = parseItem(line);
-  if (item?.box === undefined) return line;
-  return item.prefix.replace(/\[[ xX]\]/, item.box === ' ' ? '[x]' : '[ ]') + item.body + item.eol;
+/**
+ * Wo steht der Punkt `shown` mit einem anderen Kästchen (`[ ]`, `[x]` oder `[X]`), weil er inzwischen abgehakt oder wieder
+ * geöffnet wurde? An der Stelle `hint`, sonst an der einzigen Stelle, an der es ihn so gibt. `null`, wenn er so fehlt oder mehrfach
+ * vorkommt (wie bei `findLine`): Dann lässt sich nicht sagen, welcher gemeint war.
+ */
+function findWithOtherBox(lines: string[], shown: string, hint: number): number | null {
+  const item = parseItem(shown);
+  if (item?.box === undefined) return null;
+  const others = [' ', 'x', 'X'].filter((box) => box !== item.box).map((box) => item.prefix.replace(/\[[ xX]\]/, `[${box}]`) + item.body + item.eol);
+  if (others.includes(lines[hint])) return hint;
+  const found = lines.flatMap((line, index) => (others.includes(line) ? [index] : []));
+  return found.length === 1 ? found[0] : null;
 }
 
 /**
- * Wo steht der Punkt, an dem man antwortet, jetzt? Genau so, wie man ihn gesehen hat, sonst mit umgedrehtem Kästchen (er wurde
- * inzwischen abgehakt), sonst über seine Kennung `ob:` oder `todo:` (nie über `quelle:`, die viele Zeilen teilen). Die gefundene
- * Zeile muss noch eine Antwort zulassen (`canAnswer`), sonst `null`.
+ * Wo steht der Punkt, an dem man antwortet, jetzt? Genau so, wie man ihn gesehen hat, sonst mit einem anderen Kästchen (er wurde
+ * inzwischen abgehakt, auch mit großem `X`, oder wieder geöffnet), sonst über seine Kennung `ob:` oder `todo:` (nie über `quelle:`,
+ * die viele Zeilen teilen). Die gefundene Zeile muss noch eine Antwort zulassen (`canAnswer`), sonst `null`.
  */
 export function findAnswerPoint(md: string | null, shown: string, hint: number): { line: number; source: string } | null {
   if (md === null) return null;
   const lines = md.split('\n');
-  const exact = findLine(md, shown, hint) ?? findLine(md, withBoxToggled(shown), hint);
+  const exact = findLine(md, shown, hint) ?? findWithOtherBox(lines, shown, hint);
   const found = exact !== null ? { line: exact, source: lines[exact] } : relocate(md, shown, hint, (id) => /^(ob|todo):/.test(id));
   return found !== null && canAnswer(found.source) ? found : null;
 }
