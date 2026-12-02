@@ -54,8 +54,10 @@ export function isSameLine(base: string, side: string): boolean {
 
 /**
  * `side` weicht von `base` nur durch Ersetzen ab: Jede Abweichung tauscht k Zeilen gegen k andere. Das muss auch gelten,
- * wenn man Haken und Marker nicht beachtet (`LineParts.shown`). Eine abgehakte Zeile, die verrutscht ist, weil die Seite
- * davor etwas eingefügt und dahinter etwas gelöscht hat, sieht sonst wie eine Ersetzung aus.
+ * wenn man Haken und Marker nicht beachtet (`LineParts.shown`): Hat die Seite eine Zeile abgehakt und davor etwas
+ * eingefügt und dahinter etwas gelöscht, ist die Zeile verrutscht, sieht Zeile für Zeile aber wie eine Ersetzung aus.
+ * Stelle für Stelle zusammengeführt käme dann eine Zeile zurück, die die andere Seite gelöscht hat, oder eine Antwort
+ * landete unter einem anderen Punkt.
  */
 function onlyReplaces(base: string[], side: string[]): boolean {
   const replaces = (from: string[], to: string[]) => diffIndices(from, to).every((hunk) => hunk.buffer1[1] === hunk.buffer2[1]);
@@ -123,37 +125,66 @@ function combineLine(base: string, a: string, b: string): string | null {
   return withBox(marksB && !marksA ? b : a, boxB && !boxA ? inB.box : inA.box);
 }
 
+/** Zeilen samt den Stellen je sichtbarem Text (`LineParts.shown`), damit eine Suche nicht jede Zeile mit jeder vergleicht. */
+type Indexed = { lines: string[]; places: Map<string, number[]> };
+
+function indexed(lines: string[]): Indexed {
+  const places = new Map<string, number[]>();
+  lines.forEach((line, i) => {
+    const key = partsOf(line).shown;
+    const found = places.get(key);
+    if (found) found.push(i);
+    else places.set(key, [i]);
+  });
+  return { lines, places };
+}
+
+/**
+ * Die Stelle der einen Zeile in `to`, die dieselbe Zeile ist wie `from.lines[at]` (`isSameLine`) und zu keiner anderen
+ * Zeile von `from` passt. Gibt es keine oder mehrere, wäre die Zuordnung geraten: -1. So gehört jede Zeile von `to` zu
+ * höchstens einer Zeile von `from`.
+ */
+function partnerOf(from: Indexed, at: number, to: Indexed): number {
+  const line = from.lines[at];
+  const key = partsOf(line).shown;
+  const partners = (to.places.get(key) ?? []).filter((j) => isSameLine(line, to.lines[j]));
+  if (partners.length !== 1) return -1;
+  const sources = (from.places.get(key) ?? []).filter((i) => isSameLine(from.lines[i], to.lines[partners[0]]));
+  return sources.length === 1 ? partners[0] : -1;
+}
+
 /**
  * Löst einen Konfliktbereich auf, in dem eine Seite nur Haken und Marker geändert hat (`onlyMarks`), auch wenn die andere
  * dort eingefügt oder gelöscht hat, was `resolveLines` nicht kann. Es gilt die Fassung der anderen Seite, und jede Zeile,
  * die sie unverändert gelassen hat, bekommt die Haken und Marker der ersten. Hat die andere Seite eine solche Zeile
- * ebenfalls geändert, geht es nur, wenn sie dort Zeile gegen Zeile getauscht hat und sich beide Fassungen vereinen lassen
- * (`combineLine`). Gelöscht, in mehr oder weniger Zeilen umgeschrieben oder verschieden geändert gibt `null`. Haben beide
- * Seiten nur Haken und Marker geändert, gilt die Fassung von `theirs` mit den Änderungen von `ours`.
+ * ebenfalls geändert, gehört dazu in ihrem Stück die Zeile an derselben Stelle, wenn das Stück Zeile gegen Zeile tauscht,
+ * sonst die eine Zeile, die dieselbe Zeile ist (`partnerOf`); ihre übrigen Zeilen dort bleiben, wie sie sind. Beide
+ * Fassungen vereint `combineLine`. Gelöscht, umgeschrieben, nicht eindeutig zu finden oder verschieden geändert gibt
+ * `null`. Haben beide Seiten nur Haken und Marker geändert, gilt die Fassung von `theirs` mit den Änderungen von `ours`.
  */
 function resolveMarks(ours: string[], base: string[], theirs: string[]): string[] | null {
   const marked = onlyMarks(base, ours) ? ours : onlyMarks(base, theirs) ? theirs : null;
   if (!marked) return null;
   const other = marked === ours ? theirs : ours;
+  const original = indexed(base);
   const lines: string[] = [];
   let next = 0; // die erste Zeile von `base`, die noch nicht übernommen ist
   for (const hunk of diffIndices(base, other)) {
     const [start, length] = hunk.buffer1;
     lines.push(...marked.slice(next, start)); // von `other` unverändert, in der Fassung von `marked`
     next = start + length;
-    const touched = marked.slice(start, next).some((line, i) => line !== base[start + i]);
-    if (!touched) {
-      lines.push(...hunk.buffer2Content);
-      continue;
-    }
-    if (length !== hunk.buffer2[1]) return null;
-    for (let i = 0; i < length; i++) {
-      const markedLine = marked[start + i];
-      const otherLine = hunk.buffer2Content[i];
-      const line = markedLine === base[start + i] ? otherLine : combineLine(base[start + i], markedLine, otherLine);
+    const otherPart = hunk.buffer2Content; // was `other` aus dem Stück gemacht hat
+    const result = [...otherPart];
+    // Hat `other` hier eingefügt oder gelöscht, wird die Fassung gesucht, sonst steht sie an derselben Stelle.
+    const toSearch = length === otherPart.length ? null : indexed(otherPart);
+    for (let i = start; i < next; i++) {
+      if (marked[i] === base[i]) continue;
+      const at = toSearch ? partnerOf(original, i, toSearch) : i - start;
+      const line = at < 0 ? null : combineLine(base[i], marked[i], otherPart[at]);
       if (line === null) return null;
-      lines.push(line);
+      result[at] = line;
     }
+    lines.push(...result);
   }
   lines.push(...marked.slice(next));
   return lines;
@@ -169,13 +200,14 @@ function resolveMarks(ours: string[], base: string[], theirs: string[]): string[
  * dort, wo sich die Änderungen überschneiden oder berühren, Zeilen nur abgehakt oder ihren Markern Wörter angehängt
  * (dieselbe Zeile, `isSameLine`), gilt die Fassung der anderen Seite mit allem, was diese eingefügt, gelöscht oder
  * umgeschrieben hat, und jede Zeile, die die andere Seite unverändert ließ, bekommt die Haken und Marker der ersten.
- * Hat an derselben Zeile die eine Seite nur das Kästchen und die andere nur die Marker geändert, gelten beide.
+ * Hat die andere Seite eine solche Zeile ebenfalls nur abgehakt oder markiert, gelten beide: das Kästchen der einen
+ * und die Marker der anderen, gleiche Änderungen einmal, auch wenn die andere Seite daneben Zeilen eingefügt hat.
  *
  * Alles andere, was sich überschneidet oder berührt, scheitert mit `{ ok: false }`, statt eine Seite still zu
  * verwerfen: dieselbe Zeile verschieden geändert (auch Kästchen oder Marker auf beiden Seiten verschieden), eine
- * abgehakte oder markierte Zeile auf der anderen Seite gelöscht oder umgeschrieben, an derselben Stelle auf beiden
- * Seiten eingefügt, eine Einfügung oder Löschung direkt neben einer Änderung der anderen Seite, die mehr als Haken
- * und Marker ist.
+ * abgehakte oder markierte Zeile auf der anderen Seite gelöscht, umgeschrieben oder nicht genau einmal wiederzufinden,
+ * an derselben Stelle auf beiden Seiten eingefügt, eine Einfügung oder Löschung direkt neben einer Änderung der
+ * anderen Seite, die mehr als Haken und Marker ist.
  *
  * Ohne Vergleich geht es nur, wenn eine Seite nichts geändert hat oder beide gleich sind. Hat sonst eine der
  * drei Fassungen mehr als `MAX_LINES` Zeilen, scheitert es ebenfalls.

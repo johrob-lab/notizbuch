@@ -338,6 +338,31 @@ test('a tick on one side and a new marker word on the other side of the same lin
   expect(mergeText(n(P, Q), n(marked, Q), n(PX, Q))).toEqual({ ok: true, text: both });
 });
 
+test('the same tick on both sides counts once, also when one side adds an answer under the point', () => {
+  const base = n(P, Q, '');
+  const both = n(PX, A1, Q, '');
+  expect(mergeText(base, n(PX, Q, ''), n(PX, A1, Q, ''))).toEqual({ ok: true, text: both });
+  expect(mergeText(base, n(PX, A1, Q, ''), n(PX, Q, ''))).toEqual({ ok: true, text: both });
+});
+
+test('a tick merges with a new marker word and an answer under the point from the other side', () => {
+  const base = n(P, Q, '');
+  const marked = '- [ ] Probe klären %%ob:k3x9 todo:AAMkTEST9%%';
+  const both = n('- [x] Probe klären %%ob:k3x9 todo:AAMkTEST9%%', A1, Q, '');
+  expect(mergeText(base, n(PX, Q, ''), n(marked, A1, Q, ''))).toEqual({ ok: true, text: both });
+  expect(mergeText(base, n(marked, A1, Q, ''), n(PX, Q, ''))).toEqual({ ok: true, text: both });
+});
+
+test('a ticked or marked line that the other side does not have exactly once next to its new lines stays a conflict', () => {
+  // Die andere Seite hat P zweimal (mit verschiedenen neuen Wörtern), dazwischen eine Antwort: Welches P ist es?
+  const twice = n('- [ ] Probe klären %%ob:k3x9 eins%%', A1, '- [ ] Probe klären %%ob:k3x9 zwei%%', Q, '');
+  expect(mergeText(n(P, Q, ''), n(PX, Q, ''), twice)).toEqual({ ok: false });
+  // Dieselbe Antwort steht unter P und unter Q. Die andere Seite löscht Q samt Antwort und setzt die Antwort unter P auf
+  // erledigt. Die Änderung an der gelöschten Antwort darf nicht in der verbliebenen aufgehen.
+  const same = n(P, A1, Q, A1, '');
+  expect(mergeText(same, n(P, A1, Q, A1E, ''), n(P, A1E, '  - Hinweis (02.12.): Beispiel', ''))).toEqual({ ok: false });
+});
+
 test('these stay a conflict: the point rewritten, deleted or with another id, two different boxes, different marker words', () => {
   const base = n(P, Q, '');
   const answered = n(P, A1, Q, '');
