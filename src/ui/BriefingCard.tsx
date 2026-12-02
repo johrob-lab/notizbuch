@@ -87,8 +87,8 @@ type State = {
   rescued: string | null;
   /**
    * Wohin der Fokus geht, sobald kein Feld mehr offen ist (wer mit der Tastatur arbeitet, bleibt bei der Zeile): auf den Stift der
-   * Zeile `line` nach dem Bearbeiten (`stift`), auf die Sprechblase ihres Punkts nach dem Antworten (`antworten`), zu den Feldern
-   * der Betra-Nr. (`betra`).
+   * Zeile `line` nach dem Bearbeiten (`stift`), auf die Sprechblase ihres Punkts nach dem Antworten (`antworten`), nach einer
+   * Betra-Nr. ins nächste Feld für eine unter der Zeile, sonst auf die Karte (`betra`).
    */
   focus: { line: number; ziel: 'stift' | 'antworten' | 'betra' } | null;
   /** Wie viele Vorgänge laufen oder warten. */
@@ -160,6 +160,12 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const draft = useRef('');
   /** Die Nummer des zuletzt geöffneten Felds zum Bearbeiten oder Antworten (`Editing.nr`, `Answering.nr`). */
   const fieldCount = useRef(0);
+  /**
+   * Der Hörer, mit dem die Karte von geschriebenen Notizen erfährt (`onNoteWrite`). Was sie selbst schreibt, meldet sie allen
+   * anderen, ihm nicht (`announceNoteWrite` mit `ausser`): Sie zeigt den neuen Stand schon, und ein zweites Lesen ließe einen
+   * Haken, der gleich danach kommt, kurz umspringen.
+   */
+  const ownListener = useRef<((path: string) => void) | undefined>(undefined);
   /** Die Großansicht („Briefing durchgehen“) ist offen. */
   const [gross, setGross] = useState(false);
 
@@ -197,7 +203,9 @@ export function BriefingCard({ engine, day, rect }: Props) {
       if (paths.some((changed) => normalizePath(changed) === path)) void reload();
     });
     // Das Fenster „Frag Claude“ hat in dieselbe Notiz geschrieben: ebenso neu lesen.
-    const stopWrites = onNoteWrite(engine, (written) => written === path && void reload());
+    const listener = (written: string) => written === path && void reload();
+    ownListener.current = listener;
+    const stopWrites = onNoteWrite(engine, listener);
     return () => {
       gone.current = true;
       stop();
@@ -215,14 +223,24 @@ export function BriefingCard({ engine, day, rect }: Props) {
 
   // Wer mit der Tastatur bearbeitet oder geantwortet hat (Enter, Escape, Abbrechen), bleibt bei der Zeile, statt dass der Fokus ins
   // Leere fällt: auf dem Stift nach dem Bearbeiten, auf der Sprechblase nach dem Antworten (die Knöpfe haben die Klasse ihres
-  // Ziels). Erst, wenn kein Feld mehr offen ist.
+  // Ziels). Nach einer Betra-Nr. geht er ins nächste Feld für eine weiter unten in der Karte, bereit für die nächste Nummer, und
+  // wie beim Erscheinen eines Felds kommt dessen Formular ins Bild. Gibt es keins mehr, geht er auf die Karte selbst. Erst, wenn
+  // kein Feld mehr offen ist.
   useEffect(() => {
     const focus = state.focus;
     if (state.editing !== null || state.answering !== null || focus === null) return;
     update({ focus: null });
-    if (focus.ziel === 'stift' || focus.ziel === 'antworten') {
-      root.current?.querySelector<HTMLElement>(`li[data-line="${focus.line}"] > .${focus.ziel}`)?.focus({ preventScroll: true });
+    const card = root.current;
+    if (!card) return;
+    if (focus.ziel === 'betra') {
+      const next = [...card.querySelectorAll<HTMLInputElement>('li[data-line] > form.betra input')].find(
+        (input) => Number(input.closest('li')?.getAttribute('data-line')) > focus.line,
+      );
+      (next ?? card).focus({ preventScroll: true });
+      next?.closest('form')?.scrollIntoView?.({ block: 'nearest' });
+      return;
     }
+    card.querySelector<HTMLElement>(`li[data-line="${focus.line}"] > .${focus.ziel}`)?.focus({ preventScroll: true });
   }, [state.editing, state.answering, state.focus]);
 
   // Ein Hinweis verschwindet von selbst.
@@ -364,16 +382,20 @@ export function BriefingCard({ engine, day, rect }: Props) {
   /**
    * Trägt die Betra-Nr. an einer Erinnerung „Betra anmelden“ ein, in der Warteschlange wie jede Änderung. Hat sich die Zeile
    * inzwischen geändert, findet `setBetraLine` sie an ihrer Sperre. Gibt es sie nicht mehr, wird nichts geschrieben, und die Karte
-   * sagt es. Steht die Nummer schon so da, gibt es nichts zu schreiben.
+   * sagt es. Steht die Nummer schon so da, gibt es nichts zu schreiben. Ist sie geschrieben, geht der Fokus ins nächste Feld für
+   * eine Betra-Nr. (siehe den Fokus-Effekt).
    */
   const onBetra = (line: number, source: string, nummer: string) => {
     if (locked || current.current.phase !== 'bereit') return;
-    void act((latest) => {
-      const result = setBetraLine(latest, line, source, nummer);
-      if (!result.ok) return 'stale';
-      return result.text === latest ? null : { text: result.text };
-    }).then((outcome) => {
-      if (outcome === 'written') announceNoteWrite(engine, path);
+    void act(
+      (latest) => {
+        const result = setBetraLine(latest, line, source, nummer);
+        if (!result.ok) return 'stale';
+        return result.text === latest ? null : { text: result.text };
+      },
+      { after: () => ({ focus: { line, ziel: 'betra' } }) },
+    ).then((outcome) => {
+      if (outcome === 'written') announceNoteWrite(engine, path, ownListener.current);
     });
   };
 
@@ -414,7 +436,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
       { after: (later) => (later.answering && sending(later) ? { answering: null, focus: { line: later.answering.line, ziel: 'antworten' } } : {}) },
     );
     if (outcome === 'written') {
-      announceNoteWrite(engine, path);
+      announceNoteWrite(engine, path, ownListener.current);
       return true;
     }
     if (outcome === 'stale') {
@@ -503,8 +525,16 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const notice = state.notice;
 
   return (
-    // Groß hat die Karte keinen Ort auf der Seite: Sie füllt den Rahmen der Karten (app.css).
-    <section ref={root} class={gross ? 'karte briefing gross' : 'karte briefing'} aria-label="Morgenbriefing" aria-busy={busy} style={gross ? undefined : cardStyle(rect)}>
+    // Groß hat die Karte keinen Ort auf der Seite: Sie füllt den Rahmen der Karten (app.css). Nach der letzten Betra-Nr. nimmt sie
+    // selbst den Fokus (`tabIndex` -1: Die Tabulatortaste hält nicht an ihr).
+    <section
+      ref={root}
+      tabIndex={-1}
+      class={gross ? 'karte briefing gross' : 'karte briefing'}
+      aria-label="Morgenbriefing"
+      aria-busy={busy}
+      style={gross ? undefined : cardStyle(rect)}
+    >
       {/* Oben rechts, im Fluss der Karte vor dem Inhalt: So liegt nichts unter ihm. */}
       <button type="button" class="knopf durchgehen" onClick={() => setGross((on) => !on)}>
         {gross ? 'Fertig' : 'Briefing durchgehen'}

@@ -390,6 +390,34 @@ test('a window that only reads shows a Betra number but has no field for one', a
   expect([...host.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Eintragen');
 });
 
+test('after Eintragen the focus moves to the next Betra field, after the last one to the card', async () => {
+  const { host } = await mountBetra();
+  enterBetra(host, FUER_ROT, '1234567');
+  await vi.waitFor(() => expect(document.activeElement).toBe(betraField(host, FUER_GELB)));
+  enterBetra(host, FUER_GELB, '2345678');
+  await vi.waitFor(() => expect(document.activeElement).toBe(betraField(host, FUER_NORMAL)));
+  enterBetra(host, FUER_NORMAL, '3456789');
+  await vi.waitFor(() => expect(document.activeElement).toBe(card(host)));
+});
+
+// happy-dom gibt jedem Element den Fokus, der Browser nur einem, das ihn nehmen kann. Die Karte kann es (für den Fokus nach der
+// letzten Betra-Nr.), die Tabulatortaste hält trotzdem nicht an ihr.
+test('die Karte selbst kann den Fokus nehmen, die Tabulatortaste hält nicht an ihr', async () => {
+  const { host } = await mountBetra();
+  expect(card(host).getAttribute('tabindex')).toBe('-1');
+});
+
+test('after Eintragen the card does not read the note again, others still hear of it', async () => {
+  const { fake, host } = await mountBetra();
+  const heard = vi.fn();
+  onNoteWrite(fake.as, heard);
+  const before = fake.engine.lookup.mock.calls.length;
+  enterBetra(host, FUER_ROT, '1234567');
+  await vi.waitFor(() => expect(heard).toHaveBeenCalled());
+  await settled(host);
+  expect(fake.engine.lookup.mock.calls.length).toBe(before);
+});
+
 // ---------- Antworten unter einem Punkt ----------
 
 const NOTE_PATH = '05 Daily Notes/2026-10-29.md';
@@ -491,6 +519,18 @@ describe('Antworten', () => {
     await vi.waitFor(() => expect(host.querySelector('li.antwort')?.textContent).toBe('Antwort (29.10.): Muster folgt'));
     expect(polite(host).textContent).toBe('');
     expect(alert(host).textContent).toBe('');
+  });
+
+  test('nach Senden liest die Karte die Notiz nicht noch einmal, andere hören es weiter', async () => {
+    const { fake, host } = await mountNote();
+    const heard = vi.fn();
+    onNoteWrite(fake.as, heard);
+    await openAnswer(host, NAME1);
+    const before = fake.engine.lookup.mock.calls.length;
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith(NOTE_PATH));
+    await settled(host);
+    expect(fake.engine.lookup.mock.calls.length).toBe(before);
   });
 
   test('nur Leerraum schreibt nichts, das Feld bleibt offen', async () => {
