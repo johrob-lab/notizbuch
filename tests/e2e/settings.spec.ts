@@ -910,6 +910,10 @@ test('removing the key asks and forgets it', async ({ page }) => {
   await mockClaude(page);
   await open(page, { settings: { kiKey: KI_KEY } });
   await expect(askButton(page)).toHaveCount(1);
+  // Das Fenster „Frag Claude“ öffnet die Kopie der Notizen: Ohne diesen Schritt gäbe es nichts zu löschen.
+  await askButton(page).click();
+  const datenbanken = () => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+  await expect.poll(datenbanken).toContain('notizbuch-gehirn');
   await toSettings(page);
   await expect(kiSection(page)).toContainText('Schlüssel: gespeichert');
   await kiSection(page).getByRole('button', { name: 'Schlüssel entfernen' }).click();
@@ -918,9 +922,7 @@ test('removing the key asks and forgets it', async ({ page }) => {
   await expect(kiSection(page)).toContainText('Schlüssel: keiner');
   await expect.poll(async () => (await savedSettings(page)) !== null && !('kiKey' in (await savedSettings(page))!)).toBe(true);
   // Die Kopie der Notizen ist mit dem Schlüssel weg.
-  await expect
-    .poll(async () => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name)))
-    .not.toContain('notizbuch-gehirn');
+  await expect.poll(datenbanken).not.toContain('notizbuch-gehirn');
   // Ohne Schlüssel ist der Knopf „Frag Claude“ weg.
   await toDay(page);
   expect(await hash(page)).toBe(DAY);
