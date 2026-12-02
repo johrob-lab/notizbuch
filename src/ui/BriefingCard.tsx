@@ -144,7 +144,8 @@ type Outcome = 'written' | 'nothing' | 'stale' | 'failed';
 type Props = {
   engine: SyncEngine;
   day: Day;
-  rect: Rect;
+  /** Ort und Größe auf der Seite. Ohne `rect` (Handy-Ansicht) hat die Karte keine feste Lage und keine Großansicht. */
+  rect?: Rect;
 };
 
 export function BriefingCard({ engine, day, rect }: Props) {
@@ -535,15 +536,17 @@ export function BriefingCard({ engine, day, rect }: Props) {
     <section
       ref={root}
       tabIndex={-1}
-      class={gross ? 'karte briefing gross' : 'karte briefing'}
+      class={gross ? 'karte briefing gross' : rect ? 'karte briefing' : 'karte briefing handy'}
       aria-label="Morgenbriefing"
       aria-busy={busy}
-      style={gross ? undefined : cardStyle(rect)}
+      style={gross || !rect ? undefined : cardStyle(rect)}
     >
       {/* Oben rechts, im Fluss der Karte vor dem Inhalt: So liegt nichts unter ihm. */}
-      <button type="button" class="knopf durchgehen" onClick={() => setGross((on) => !on)}>
-        {gross ? 'Fertig' : 'Briefing durchgehen'}
-      </button>
+      {rect && (
+        <button type="button" class="knopf durchgehen" onClick={() => setGross((on) => !on)}>
+          {gross ? 'Fertig' : 'Briefing durchgehen'}
+        </button>
+      )}
       <div class="karten-inhalt">
         {state.phase === 'laden' && <p class="leer">{LOADING}</p>}
         {state.phase === 'offline' && <p class="leer">{OFFLINE}</p>}

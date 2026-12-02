@@ -28,3 +28,24 @@ export function kopieZeile(stand: KopieStand | null, laeuft: boolean, jetzt: num
   if (stand.ohneNetz) return zeit === null ? 'Ohne Netz' : `Ohne Netz, Stand: ${zeit}`;
   return zeit === null ? 'Stand: unbekannt' : `Stand: ${zeit}`;
 }
+
+/** Der Tag im Kopf des Briefings: `Heute, Do 29.10.`, `Gestern, …`, `Morgen, …`, sonst `Sa 31.10.`. */
+export function kopfDatum(tag: Day, heute: Day): string {
+  if (tag === heute) return `Heute, ${formatDayShort(tag)}`;
+  if (tag === addDays(heute, -1)) return `Gestern, ${formatDayShort(tag)}`;
+  if (tag === addDays(heute, 1)) return `Morgen, ${formatDayShort(tag)}`;
+  return formatDayShort(tag);
+}
+
+/** Der Tag nach einem Wechsel von „heute“: Wer auf dem alten Heute stand, folgt dem neuen, wer geblättert hat, bleibt. */
+export function naechsterTag(tag: Day, alteHeute: Day, neueHeute: Day): Day {
+  return tag === alteHeute ? neueHeute : tag;
+}
+
+/**
+ * Wie weit der Rand eines Formulars (`unten`, vom Fenster aus gemessen) unter dem sichtbaren Teil des Bildschirms liegt, wenn die
+ * Tastatur eingeblendet ist (`vv` ist der `visualViewport`). `rand` bleibt als Luft darunter. 0, wenn es sichtbar ist.
+ */
+export function ueberstand(unten: number, vv: { offsetTop: number; height: number }, rand = 8): number {
+  return Math.max(0, unten + rand - (vv.offsetTop + vv.height));
+}

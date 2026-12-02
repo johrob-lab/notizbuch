@@ -439,7 +439,9 @@ export async function openSeeded(page: Page, hash: string, o: OpenOptions = {}):
   );
 
   await page.goto(`/notizbuch/${hash}`);
-  await page.waitForFunction(() => 'currentPage' in (window.__notizbuch ?? {}));
+  // Die Handy-Ansicht hat keine Schreibfläche und damit kein `currentPage`: Dort ist die App bereit, wenn die Reiter stehen.
+  if (o.device === 'iPhone') await page.getByRole('navigation', { name: 'Ansicht' }).waitFor();
+  else await page.waitForFunction(() => 'currentPage' in (window.__notizbuch ?? {}));
   return repo;
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { KopieStand } from '../../src/gehirn/kopie';
-import { kopieZeile, tagUeberschrift } from '../../src/ui/handy/handyText';
+import { kopfDatum, kopieZeile, naechsterTag, tagUeberschrift, ueberstand } from '../../src/ui/handy/handyText';
 
 test('tagUeberschrift', () => {
   expect(tagUeberschrift('2026-10-29', '2026-10-29')).toBe('Heute');
@@ -28,4 +28,27 @@ test('kopieZeile: gestern und ein älterer Tag', () => {
   const alt = Date.parse('2026-11-28T17:03:00Z');
   expect(kopieZeile(stand({ zuletzt: gestern }), false, JETZT)).toBe('Stand: gestern 18:03');
   expect(kopieZeile(stand({ zuletzt: alt }), false, JETZT)).toBe('Stand: 28.11., 18:03');
+});
+
+test('kopfDatum: heute, gestern, morgen, sonst der kurze Tag', () => {
+  expect(kopfDatum('2026-10-29', '2026-10-29')).toBe('Heute, Do 29.10.');
+  expect(kopfDatum('2026-10-28', '2026-10-29')).toBe('Gestern, Mi 28.10.');
+  expect(kopfDatum('2026-10-30', '2026-10-29')).toBe('Morgen, Fr 30.10.');
+  expect(kopfDatum('2026-10-31', '2026-10-29')).toBe('Sa 31.10.');
+});
+
+test('naechsterTag: folgt dem neuen Heute nur, wer nicht geblättert hat', () => {
+  expect(naechsterTag('2026-10-29', '2026-10-29', '2026-10-30')).toBe('2026-10-30');
+  expect(naechsterTag('2026-10-28', '2026-10-29', '2026-10-30')).toBe('2026-10-28');
+  expect(naechsterTag('2026-10-29', '2026-10-29', '2026-10-29')).toBe('2026-10-29');
+});
+
+test('ueberstand: wie weit ein Formular unter der Tastatur liegt', () => {
+  const vv = { offsetTop: 0, height: 400 };
+  expect(ueberstand(450, vv)).toBe(58); // 450 + 8 - 400
+  expect(ueberstand(300, vv)).toBe(0); // oberhalb des Rands
+  expect(ueberstand(392, vv)).toBe(0); // genau am Rand
+  expect(ueberstand(393, vv)).toBe(1);
+  expect(ueberstand(460, { offsetTop: 50, height: 400 })).toBe(18);
+  expect(ueberstand(450, vv, 0)).toBe(50);
 });

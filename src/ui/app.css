@@ -2991,3 +2991,239 @@ body {
   color: #6f7a72;
   text-align: right;
 }
+
+/* ===== Handy-Ansicht (Paket 19) ===== */
+
+/*
+ * Am iPhone (Gerät „iPhone“, HandyApp.tsx): eine Spalte über die ganze Höhe mit Kopf, Inhalt und den Reitern unten. Die Wurzel heißt
+ * `.handy`, die Karte des Briefings ohne feste Lage trägt dieselbe Klasse (`.karte.briefing.handy`): Regeln für die Wurzel stehen
+ * darum als `.inhalt > .handy`, die für ihre Teile als `.handy .handy-…`, die für die Karte als `.karte.briefing.handy`.
+ */
+.inhalt > .handy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  color: #2e3630;
+  touch-action: manipulation;
+}
+
+.handy .handy-kopf {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  background: var(--leiste);
+  border-bottom: 1px solid var(--linie);
+}
+
+.handy .handy-tag {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.handy .handy-titel {
+  flex: 1;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.handy .handy-knopf {
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--linie);
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.handy .handy-datum {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.handy .handy-kopf .status {
+  flex: none;
+}
+
+.handy .handy-inhalt {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  font-size: 17px; /* 16 Punkte und mehr: Darunter zoomt Safari beim Antippen eines Felds */
+  line-height: 1.4;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.handy .handy-kopie {
+  margin: 16px 0 0;
+  color: #5f6862;
+}
+
+.handy .handy-reiter {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 max(0px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(0px, env(safe-area-inset-left));
+  background: var(--leiste);
+  border-top: 1px solid var(--linie);
+}
+
+.handy .handy-reiter-knopf {
+  flex: 1;
+  min-height: 48px;
+  border: 0;
+  border-top: 3px solid transparent;
+  background: transparent;
+  color: #5f6862;
+  font: inherit;
+  font-size: 16px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.handy .handy-reiter-knopf[aria-current='page'] {
+  border-top-color: var(--gruen);
+  color: var(--gruen);
+  font-weight: 600;
+}
+
+/* Die Karte des Briefings in der Ansicht: im Fluss statt auf der Seite, so breit wie der Inhalt und ohne den Rand für den Namen. */
+.karte.briefing.handy {
+  position: static;
+  flex: none;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  font-size: 17px;
+}
+
+.karte.briefing.handy .karten-inhalt {
+  flex: none;
+  overflow: visible;
+}
+
+.karte.briefing.handy .knopf {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  font-size: 17px;
+}
+
+.karte.briefing.handy input[type='text'] {
+  height: 44px;
+  font-size: 17px;
+}
+
+.handy .handy-termine h2 {
+  margin: 16px 0 4px;
+  font-size: 18px;
+}
+
+.handy .handy-termine ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handy .handy-termine li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--linie);
+}
+
+.handy .suche-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.handy .suche-form label {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.handy .suche-form input {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--linie);
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+}
+
+.handy .knopf {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--linie);
+  border-radius: 22px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+}
+
+.handy .suche-stand {
+  margin: 0 0 8px;
+  color: #5f6862;
+  font-size: 14px;
+}
+
+.handy .suche-treffer {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.handy .suche-treffer-knopf {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--linie);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.handy .suche-zeile {
+  color: #5f6862;
+  font-size: 15px;
+}
