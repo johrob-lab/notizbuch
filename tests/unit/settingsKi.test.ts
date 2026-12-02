@@ -116,7 +116,7 @@ test('removing asks first', async () => {
   await act(() => {
     button(yes.host, 'Schlüssel entfernen')!.click();
   });
-  expect(confirmDialog).toHaveBeenCalledWith({ frage: 'Den KI-Schlüssel von diesem iPad entfernen?', ja: 'Entfernen' });
+  expect(confirmDialog).toHaveBeenCalledWith({ frage: 'Den KI-Schlüssel und die Kopie deiner Notizen von diesem iPad entfernen?', ja: 'Entfernen' });
   await vi.waitFor(() => expect(yes.onKiRemove).toHaveBeenCalledTimes(1));
 
   vi.mocked(confirmDialog).mockResolvedValueOnce(false);

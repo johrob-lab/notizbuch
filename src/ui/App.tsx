@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Kopie } from '../gehirn/kopie';
 import { SMOOTHING } from '../ink/types';
 import { checkKey, FAILURE_TEXT } from '../ki/claude';
 import { Mitleser } from '../lesen/mitleser';
@@ -417,6 +418,12 @@ export function App() {
       const { kiKey: _removed, ...rest } = current.settings;
       return { ...current, settings: rest };
     });
+    // Die Kopie der Notizen gehört zum Schlüssel: Ein Fehler hier bleibt still, der Schlüssel ist trotzdem weg.
+    try {
+      await Kopie.loeschen();
+    } catch {
+      /* still */
+    }
   };
 
   /**

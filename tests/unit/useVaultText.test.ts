@@ -3,7 +3,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { SyncEngine } from '../../src/sync/engine';
 import { announceNoteWrite } from '../../src/ui/noteQueue';
-import { UNLESBAR, useVaultText } from '../../src/ui/useVaultText';
+import { OHNE_NETZ, UNLESBAR, useVaultText } from '../../src/ui/useVaultText';
 
 // Der Haken `useVaultText` mit einer erfundenen Engine: Hier lässt sich zählen, wie oft gelesen wird, und eine Änderung von einem
 // anderen Gerät auslösen.
@@ -15,6 +15,7 @@ function fakeEngine(text: string | null = 'a') {
   const listeners = new Set<(paths: string[]) => void>();
   const engine = {
     read: vi.fn(async (_path: string): Promise<string | null> => text),
+    lookup: vi.fn(async (_path: string): Promise<{ text: string | null; unknown: boolean }> => ({ text, unknown: false })),
     addRemoteChangeListener: vi.fn((listener: (paths: string[]) => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -24,19 +25,19 @@ function fakeEngine(text: string | null = 'a') {
   return { engine, change, as: engine as unknown as SyncEngine };
 }
 
-function Text(props: { engine: SyncEngine; path: string }) {
-  const text = useVaultText(props.engine, props.path);
-  return h('p', { id: 'text' }, text === UNLESBAR ? 'UNLESBAR' : String(text));
+function Text(props: { engine: SyncEngine; path: string; ohneNetz?: boolean }) {
+  const text = useVaultText(props.engine, props.path, props.ohneNetz ? { ohneNetz: true } : undefined);
+  return h('p', { id: 'text' }, text === UNLESBAR ? 'UNLESBAR' : text === OHNE_NETZ ? 'OHNE_NETZ' : String(text));
 }
 
 const hosts: HTMLElement[] = [];
 
 /** Zeichnet den Text; `act` führt dabei auch die Effekte des Haken aus. */
-function mount(engine: SyncEngine, path = PFAD): HTMLElement {
+function mount(engine: SyncEngine, path = PFAD, ohneNetz = false): HTMLElement {
   const host = document.createElement('div');
   document.body.append(host);
   hosts.push(host);
-  act(() => render(h(Text, { engine, path }), host));
+  act(() => render(h(Text, { engine, path, ohneNetz }), host));
   return host;
 }
 
@@ -204,4 +205,35 @@ test('eine andere Engine und ein anderer Pfad beginnen mit undefined, nach einer
   await settle();
   missing.engine.read.mockImplementation(() => later().promise);
   expect(shown(mount(missing.as))).toBe('null');
+});
+
+test('mit ohneNetz: ohne Netz und ohne Datei auf dem Gerät kommt OHNE_NETZ, mit dem Netz der Text', async () => {
+  const { engine, as } = fakeEngine();
+  engine.lookup.mockResolvedValueOnce({ text: null, unknown: true }).mockResolvedValueOnce({ text: 'Muster', unknown: false });
+  const host = mount(as, PFAD, true);
+  await settle();
+  expect(shown(host)).toBe('OHNE_NETZ');
+  act(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await settle();
+  expect(shown(host)).toBe('Muster');
+  expect(engine.read).not.toHaveBeenCalled();
+});
+
+test('ohne die Wahl bleibt es null wie bisher', async () => {
+  const { engine, as } = fakeEngine();
+  engine.lookup.mockResolvedValue({ text: null, unknown: true });
+  engine.read.mockResolvedValue(null);
+  const host = mount(as);
+  await settle();
+  expect(shown(host)).toBe('null');
+});
+
+test('ohne Netz, aber mit der Datei auf dem Gerät kommt ihr Text', async () => {
+  const { engine, as } = fakeEngine();
+  engine.lookup.mockResolvedValue({ text: 'Muster', unknown: false });
+  const host = mount(as, PFAD, true);
+  await settle();
+  expect(shown(host)).toBe('Muster');
 });

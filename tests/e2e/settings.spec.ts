@@ -913,10 +913,14 @@ test('removing the key asks and forgets it', async ({ page }) => {
   await toSettings(page);
   await expect(kiSection(page)).toContainText('Schlüssel: gespeichert');
   await kiSection(page).getByRole('button', { name: 'Schlüssel entfernen' }).click();
-  await expect(page.getByText('Den KI-Schlüssel von diesem iPad entfernen?')).toBeVisible();
+  await expect(page.getByText('Den KI-Schlüssel und die Kopie deiner Notizen von diesem iPad entfernen?')).toBeVisible();
   await page.getByRole('button', { name: 'Entfernen', exact: true }).click();
   await expect(kiSection(page)).toContainText('Schlüssel: keiner');
   await expect.poll(async () => (await savedSettings(page)) !== null && !('kiKey' in (await savedSettings(page))!)).toBe(true);
+  // Die Kopie der Notizen ist mit dem Schlüssel weg.
+  await expect
+    .poll(async () => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name)))
+    .not.toContain('notizbuch-gehirn');
   // Ohne Schlüssel ist der Knopf „Frag Claude“ weg.
   await toDay(page);
   expect(await hash(page)).toBe(DAY);

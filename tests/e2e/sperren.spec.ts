@@ -452,6 +452,15 @@ test.describe('Excel-Stand', () => {
     await expect(page.locator('.graue-sperren')).toHaveCount(0);
   });
 
+  test('without network and without a stored Excel state the head says so, with the network back it shows the state', async ({ page }) => {
+    const repo = await openSeeded(page, '#/sperren/IB-2029-03', { offline: true });
+    await expect(stand(page)).toHaveText('Excel-Stand für IB 2029: ohne Netz nicht geladen');
+    await expect(page.locator('.graue-sperren')).toHaveCount(0);
+    repo.offline = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(stand(page)).toHaveText('Noch kein Excel-Stand für IB 2029');
+  });
+
   test('a broken file says so, nothing is grey, and a stroke is still saved', async ({ page }) => {
     const kaputt = excelCsv(ZEILEN_2027).replace('Fachlinie;Datum;', 'Fachlinie;Tag;');
     await openSeeded(page, MAERZ, { files: { ...files, [EXCEL_2027]: kaputt } });

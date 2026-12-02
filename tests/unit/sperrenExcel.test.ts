@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   ausNotizbuch,
   EXCEL_KOPF,
+  excelStandOhneNetz,
   excelStandText,
   grauerText,
   graueSperren,
@@ -341,4 +342,8 @@ describe('uebernommenText', () => {
     expect(uebernommenText(stand(223, 0))).toBe('Excel-Stand übernommen: 223 Sperren, davon 0 aus dem Notizbuch.');
     expect(uebernommenText(stand(1, 1))).toBe('Excel-Stand übernommen: 1 Sperre, davon 1 aus dem Notizbuch.');
   });
+});
+
+test('excelStandOhneNetz sagt, dass der Stand ohne Netz nicht geladen ist', () => {
+  expect(excelStandOhneNetz('IB', 2027)).toBe('Excel-Stand für IB 2027: ohne Netz nicht geladen');
 });
