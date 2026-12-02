@@ -156,7 +156,7 @@ test('the token is a password field that the browser does not fill in or remembe
 test('the repository and the device come from a short list, and the expiry starts a year from today', async ({ page }) => {
   await openFresh(page);
   await expect(repository(page).locator('option')).toHaveText(['johrob-lab/2-gehirn', 'johrob-lab/2-gehirn-test']);
-  await expect(device(page).locator('option')).toHaveText(['iPad', 'Firmen-PC']);
+  await expect(device(page).locator('option')).toHaveText(['iPad', 'iPhone', 'Firmen-PC']);
   await expect(device(page)).toHaveValue('iPad');
   await expect(until(page)).toHaveValue('2027-10-29');
   await expect(until(page)).toHaveAttribute('type', 'date');
@@ -345,4 +345,21 @@ test('a second window that finishes the setup later changes and clears nothing, 
   expect(repo.puts).toEqual([]);
   expect(other.puts).toEqual([]);
   expect(JSON.stringify(await savedSettings(second))).not.toContain('ANDERER');
+});
+
+// ---------- Gerät „iPhone“ ----------
+
+test.describe('am iPhone', () => {
+  // `screen` ist eine Option des Browser-Kontexts: Sie setzt window.screen, woran der Vorschlag hängt.
+  test.use({ viewport: { width: 390, height: 844 }, contextOptions: { screen: { width: 390, height: 844 } }, hasTouch: true });
+
+  test('die Einrichtung schlägt iPhone vor', async ({ page }) => {
+    await openFresh(page, { tokens: [TOKEN] });
+    await expect(device(page)).toHaveValue('iPhone');
+  });
+});
+
+test('die Einrichtung schlägt am üblichen Bildschirm iPad vor', async ({ page }) => {
+  await openFresh(page, { tokens: [TOKEN] });
+  await expect(device(page)).toHaveValue('iPad');
 });

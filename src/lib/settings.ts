@@ -68,7 +68,7 @@ export function pruefenAn(s: { pruefen?: unknown } | null | undefined): boolean 
 export type Settings = {
   token: string;
   repo: string;
-  device: 'iPad' | 'Firmen-PC';
+  device: 'iPad' | 'Firmen-PC' | 'iPhone';
   smoothing: keyof typeof SMOOTHING;
   prediction: boolean;
   /** Ort des Schnellwechsel-Knopfs als Anteil (0 bis 1) der freien Fläche, von links und von oben. Ohne Angabe unten rechts. */

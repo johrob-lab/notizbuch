@@ -38,6 +38,8 @@ type Props = {
   pruefenZaehler?: () => Promise<PruefenZaehler>;
   /** Warum das Prüfen gerade pausiert (der Text aus dem Zustand des Mitlesers), sonst nichts: Dann fehlt die Zeile dazu. */
   pruefenPause?: string | null;
+  /** Die schmale Fassung am iPhone: nur das Gerät, der Zugang und die Version. Alles andere gehört zum Stift oder zur KI am iPad. */
+  handy?: boolean;
 };
 
 type Option<T extends string> = { value: T; label: string };
@@ -64,6 +66,7 @@ const KI_MODELS: Option<KiModel>[] = [
 ];
 const DEVICES: Option<Settings['device']>[] = [
   { value: 'iPad', label: 'iPad' },
+  { value: 'iPhone', label: 'iPhone' },
   { value: 'Firmen-PC', label: 'Firmen-PC' },
 ];
 
@@ -238,7 +241,7 @@ function KiSection({
   );
 }
 
-export function SettingsPage({ settings, warning, passive, onChange, onAccess, onKiKey, onKiRemove, pruefenZaehler, pruefenPause }: Props) {
+export function SettingsPage({ settings, warning, passive, onChange, onAccess, onKiKey, onKiRemove, pruefenZaehler, pruefenPause, handy }: Props) {
   const [changing, setChanging] = useState(false);
   const [problem, setProblem] = useState('');
 
@@ -252,36 +255,44 @@ export function SettingsPage({ settings, warning, passive, onChange, onAccess, o
       <h1>Einstellungen</h1>
       {/* Im zweiten Fenster eines Geräts ist alles gesperrt: Gespeichert wird nur vom Fenster, das schreiben darf. */}
       <fieldset class="einstellungen-gruppe" disabled={passive}>
-        <Choice title="Glättung" name="glaettung" value={settings.smoothing} options={SMOOTHING} hint={SMOOTHING_HINT} onPick={(smoothing) => pick({ smoothing })} />
-        <Choice
-          title="Vorhersage"
-          name="vorhersage"
-          value={settings.prediction ? 'an' : 'aus'}
-          options={ON_OFF}
-          onPick={(next) => pick({ prediction: next === 'an' })}
-        />
+        {!handy && (
+          <>
+            <Choice title="Glättung" name="glaettung" value={settings.smoothing} options={SMOOTHING} hint={SMOOTHING_HINT} onPick={(smoothing) => pick({ smoothing })} />
+            <Choice
+              title="Vorhersage"
+              name="vorhersage"
+              value={settings.prediction ? 'an' : 'aus'}
+              options={ON_OFF}
+              onPick={(next) => pick({ prediction: next === 'an' })}
+            />
+          </>
+        )}
         <Choice title="Gerät" name="geraet" value={settings.device} options={DEVICES} onPick={(device) => pick({ device })} />
-        <Choice
-          title="Werkzeuge im Vollbild"
-          name="vollbild-werkzeuge"
-          value={vollbildOf(settings).werkzeuge}
-          options={VOLLBILD_TOOLS}
-          onPick={(werkzeuge) => pick({ vollbild: { ...vollbildOf(settings), werkzeuge } })}
-        />
-        <Choice
-          title="Kritzeln löscht"
-          name="kritzeln"
-          value={inkPrefs.value.scribble ? 'an' : 'aus'}
-          options={ON_OFF}
-          onPick={(next) => setInkPrefs({ scribble: next === 'an' })}
-        />
-        <Choice
-          title="Messung anzeigen"
-          name="messung"
-          value={settings.messung ? 'an' : 'aus'}
-          options={ON_OFF}
-          onPick={(next) => pick({ messung: next === 'an' })}
-        />
+        {!handy && (
+          <>
+            <Choice
+              title="Werkzeuge im Vollbild"
+              name="vollbild-werkzeuge"
+              value={vollbildOf(settings).werkzeuge}
+              options={VOLLBILD_TOOLS}
+              onPick={(werkzeuge) => pick({ vollbild: { ...vollbildOf(settings), werkzeuge } })}
+            />
+            <Choice
+              title="Kritzeln löscht"
+              name="kritzeln"
+              value={inkPrefs.value.scribble ? 'an' : 'aus'}
+              options={ON_OFF}
+              onPick={(next) => setInkPrefs({ scribble: next === 'an' })}
+            />
+            <Choice
+              title="Messung anzeigen"
+              name="messung"
+              value={settings.messung ? 'an' : 'aus'}
+              options={ON_OFF}
+              onPick={(next) => pick({ messung: next === 'an' })}
+            />
+          </>
+        )}
         <p class="einstellungen-fehler" role="alert">
           {problem}
         </p>
@@ -316,7 +327,7 @@ export function SettingsPage({ settings, warning, passive, onChange, onAccess, o
           )}
         </section>
 
-        {settings.device === 'iPad' && (
+        {!handy && settings.device === 'iPad' && (
           <KiSection settings={settings} onKiKey={onKiKey} onKiRemove={onKiRemove} onPick={pick} pruefenZaehler={pruefenZaehler} pruefenPause={pruefenPause} />
         )}
       </fieldset>
