@@ -541,7 +541,10 @@ export class Mitleser {
     if (!stand) return [];
     const nachId = new Map(stand.strokes.map((s) => [s.id, s]));
     // Eine Lesung, von deren Strichen keiner mehr auf der Seite ist (ganz radiert), gibt es nicht mehr: Sie geht nicht als Zeile darüber mit.
-    const uebrig = eintrag.zeilen.filter((z) => z.striche.some((id) => nachId.has(id)));
+    // Weggeräumt wird nur, wenn der Stand einen der fälligen Striche kennt. Kennt er keinen, ist er vielleicht noch die Fläche der vorigen
+    // Seite (kurz nach einem Seitenwechsel), und aus ihm geht ohnehin keine Anfrage.
+    const kenntFaellige = [...f.ids].some((id) => nachId.has(id));
+    const uebrig = kenntFaellige ? eintrag.zeilen.filter((z) => z.striche.some((id) => nachId.has(id))) : eintrag.zeilen;
     if (uebrig.length !== eintrag.zeilen.length) {
       eintrag.zeilen = uebrig;
       const sig = this.#zeilenSignale.get(f.path);

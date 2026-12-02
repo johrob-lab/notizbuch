@@ -109,7 +109,9 @@ function withBox(line: string, box: string | undefined): string {
  * Vereint zwei Fassungen `a` und `b` derselben Zeile (`isSameLine`), die beide aus `base` entstanden sind. Kästchen und
  * Marker (als Ganzes) zählen je für sich: Hat die eine Seite das Kästchen geändert und die andere die Marker, gelten beide,
  * also die Zeile mit den Markern und dem Kästchen der anderen Seite. Gleiche Fassungen gelten einmal. `null`, wenn beide
- * Seiten das Kästchen oder die Marker verschieden geändert haben oder eine Fassung nicht mehr dieselbe Zeile ist.
+ * Seiten das Kästchen oder die Marker verschieden geändert haben oder eine Fassung nicht mehr dieselbe Zeile ist. Leerraum
+ * am Ende und ein `\r` am Zeilenende kommen mit der Fassung, deren Zeile gilt: Was die andere daran geändert hat (etwa `\r\n`
+ * zu `\n`), geht verloren.
  */
 function combineLine(base: string, a: string, b: string): string | null {
   if (a === b) return a;
@@ -139,6 +141,11 @@ function indexed(lines: string[]): Indexed {
   return { lines, places };
 }
 
+/** Ob `line` dieselbe Zeile ist wie genau eine Zeile von `from` (`isSameLine`). Sonst wäre geraten, aus welcher sie entstand. */
+function fitsOnce(from: Indexed, line: string): boolean {
+  return (from.places.get(partsOf(line).shown) ?? []).filter((i) => isSameLine(from.lines[i], line)).length === 1;
+}
+
 /**
  * Die Stelle der einen Zeile in `to`, die dieselbe Zeile ist wie `from.lines[at]` (`isSameLine`) und zu keiner anderen
  * Zeile von `from` passt. Gibt es keine oder mehrere, wäre die Zuordnung geraten: -1. So gehört jede Zeile von `to` zu
@@ -146,21 +153,19 @@ function indexed(lines: string[]): Indexed {
  */
 function partnerOf(from: Indexed, at: number, to: Indexed): number {
   const line = from.lines[at];
-  const key = partsOf(line).shown;
-  const partners = (to.places.get(key) ?? []).filter((j) => isSameLine(line, to.lines[j]));
-  if (partners.length !== 1) return -1;
-  const sources = (from.places.get(key) ?? []).filter((i) => isSameLine(from.lines[i], to.lines[partners[0]]));
-  return sources.length === 1 ? partners[0] : -1;
+  const partners = (to.places.get(partsOf(line).shown) ?? []).filter((j) => isSameLine(line, to.lines[j]));
+  return partners.length === 1 && fitsOnce(from, to.lines[partners[0]]) ? partners[0] : -1;
 }
 
 /**
  * Löst einen Konfliktbereich auf, in dem eine Seite nur Haken und Marker geändert hat (`onlyMarks`), auch wenn die andere
  * dort eingefügt oder gelöscht hat, was `resolveLines` nicht kann. Es gilt die Fassung der anderen Seite, und jede Zeile,
  * die sie unverändert gelassen hat, bekommt die Haken und Marker der ersten. Hat die andere Seite eine solche Zeile
- * ebenfalls geändert, gehört dazu in ihrem Stück die Zeile an derselben Stelle, wenn das Stück Zeile gegen Zeile tauscht,
- * sonst die eine Zeile, die dieselbe Zeile ist (`partnerOf`); ihre übrigen Zeilen dort bleiben, wie sie sind. Beide
- * Fassungen vereint `combineLine`. Gelöscht, umgeschrieben, nicht eindeutig zu finden oder verschieden geändert gibt
- * `null`. Haben beide Seiten nur Haken und Marker geändert, gilt die Fassung von `theirs` mit den Änderungen von `ours`.
+ * ebenfalls geändert, gehört dazu in ihrem Stück die Zeile an derselben Stelle, wenn das Stück Zeile gegen Zeile tauscht und
+ * die Zeile dort so lautet wie auf der ersten Seite oder zu genau einer Zeile von `base` passt (`fitsOnce`), sonst die eine
+ * Zeile, die dieselbe Zeile ist (`partnerOf`); ihre übrigen Zeilen dort bleiben, wie sie sind. Beide Fassungen vereint
+ * `combineLine`. Gelöscht, umgeschrieben, nicht eindeutig zu finden oder verschieden geändert gibt `null`. Haben beide
+ * Seiten nur Haken und Marker geändert, gilt die Fassung von `theirs` mit den Änderungen von `ours`.
  */
 function resolveMarks(ours: string[], base: string[], theirs: string[]): string[] | null {
   const marked = onlyMarks(base, ours) ? ours : onlyMarks(base, theirs) ? theirs : null;
@@ -180,7 +185,10 @@ function resolveMarks(ours: string[], base: string[], theirs: string[]): string[
     for (let i = start; i < next; i++) {
       if (marked[i] === base[i]) continue;
       const at = toSearch ? partnerOf(original, i, toSearch) : i - start;
-      const line = at < 0 ? null : combineLine(base[i], marked[i], otherPart[at]);
+      // An derselben Stelle gilt wie beim Suchen: Lautet die Zeile von `other` dort anders als die von `marked`, muss sie zu genau
+      // einer Zeile von `base` passen. Sonst kann `other` die Zeile auch gelöscht und eine mit gleichem Text an ihre Stelle gerückt haben.
+      const unclear = !toSearch && otherPart[at] !== marked[i] && !fitsOnce(original, otherPart[at]);
+      const line = at < 0 || unclear ? null : combineLine(base[i], marked[i], otherPart[at]);
       if (line === null) return null;
       result[at] = line;
     }

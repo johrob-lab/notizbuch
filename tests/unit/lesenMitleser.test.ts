@@ -598,6 +598,33 @@ test('eine ganz radierte Zeile geht nicht mehr als Zeile darüber mit und fällt
   expect(m.zeilen(PFAD).value.some((z) => z.text === 'Erste')).toBe(false);
 });
 
+test('ein Stand, der keinen der fälligen Striche kennt, räumt keine Lesung weg', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a) => ok(a.n, 'Erste') });
+  const s = seite(m);
+  s.schreibe(strich('e', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 1);
+  s.schreibe(strich('f', 1));
+  s.abmelden(); // die Zeile mit f ist sofort fällig
+  // Die Seite meldet sich gleich wieder an, einen Moment lang noch mit der Fläche der vorigen Seite (kurz nach einem Seitenwechsel):
+  // Die kennt keinen Strich dieser Seite.
+  let geholt = 0;
+  m.anmelden(PFAD, {
+    page: () => {
+      geholt++;
+      return { kind: 'tag', key: '2026-11-27', meta: {}, strokes: [strich('vorige', 0)] };
+    },
+    felder: [FELD],
+    kontext: () => ({ seite: 'tag', datum: '2026-11-28' }),
+  });
+  await bis(() => geholt > 0);
+  await ruhig();
+  expect(aufrufe).toHaveLength(1); // aus diesem Stand geht keine Anfrage
+  expect(m.zeilen(PFAD).value.map((z) => z.text)).toEqual(['Erste']);
+  expect((await speicher.seite(PFAD)).zeilen.map((z) => z.text)).toEqual(['Erste']);
+});
+
 test('eine Anfrage zur selben Zeit', async () => {
   let freigeben!: () => void;
   const ersteHaengt = new Promise<void>((resolve) => (freigeben = resolve));

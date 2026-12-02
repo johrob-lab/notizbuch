@@ -363,6 +363,28 @@ test('a ticked or marked line that the other side does not have exactly once nex
   expect(mergeText(same, n(P, A1, Q, A1E, ''), n(P, A1E, '  - Hinweis (02.12.): Beispiel', ''))).toEqual({ ok: false });
 });
 
+test('a tick goes onto the line in its place on the other side only if that line fits exactly one line from before', () => {
+  // Die eine Seite hakt den schlichten Punkt ab. Die andere hat an seiner Stelle den Punkt mit ob:k3x9 und einem neuen Wort, darunter
+  // einen neuen Punkt. Ebenso gut kann sie den schlichten Punkt gelöscht und den mit ob:k3x9 markiert haben: Der Haken säße dann auf
+  // einem Punkt, den niemand abgehakt hat.
+  const plain = n('- [ ] Probe klären', P, Q);
+  const ticked = n('- [x] Probe klären', P, Q);
+  const unclear = n('- [ ] Probe klären %%ob:k3x9 gemeldet%%', '- [ ] Beispiel neu', Q);
+  expect(mergeText(plain, ticked, unclear)).toEqual({ ok: false });
+  expect(mergeText(plain, unclear, ticked)).toEqual({ ok: false });
+  // Passt die Zeile zu genau einer Zeile von vorher, gilt der Haken weiter: Der Text kommt nur einmal vor, oder bei gleichem Text
+  // fehlt ihr ein Wort aus den Markern der anderen (ob:k3x9).
+  const once = n('- [ ] Muster anrufen', P, Q);
+  const onceMarked = n('- [ ] Muster anrufen %%todo:AAMkTEST9%%', '- [ ] Beispiel neu', Q);
+  const onceBoth = n('- [x] Muster anrufen %%todo:AAMkTEST9%%', '- [ ] Beispiel neu', Q);
+  expect(mergeText(once, n('- [x] Muster anrufen', P, Q), onceMarked)).toEqual({ ok: true, text: onceBoth });
+  expect(mergeText(once, onceMarked, n('- [x] Muster anrufen', P, Q))).toEqual({ ok: true, text: onceBoth });
+  const marked = n('- [ ] Probe klären %%gemeldet%%', '- [ ] Beispiel neu', Q);
+  const both = n('- [x] Probe klären %%gemeldet%%', '- [ ] Beispiel neu', Q);
+  expect(mergeText(plain, ticked, marked)).toEqual({ ok: true, text: both });
+  expect(mergeText(plain, marked, ticked)).toEqual({ ok: true, text: both });
+});
+
 test('these stay a conflict: the point rewritten, deleted or with another id, two different boxes, different marker words', () => {
   const base = n(P, Q, '');
   const answered = n(P, A1, Q, '');

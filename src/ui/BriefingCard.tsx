@@ -233,6 +233,11 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const card = root.current;
     if (!card) return;
     if (focus.ziel === 'betra') {
+      // Das Schreiben kann dauern (`lookupFresh` fragt GitHub). Hat inzwischen ein anderes Eingabefeld als das, aus dem eingetragen
+      // wurde, den Fokus, bleibt er dort: Sonst gingen die nächsten Tasten ins nächste Feld für eine Betra-Nr.
+      const active = document.activeElement;
+      const sent = card.querySelector(`li[data-line="${focus.line}"] > form.betra`);
+      if ((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && !sent?.contains(active)) return;
       const next = [...card.querySelectorAll<HTMLInputElement>('li[data-line] > form.betra input')].find(
         (input) => Number(input.closest('li')?.getAttribute('data-line')) > focus.line,
       );

@@ -400,6 +400,57 @@ test('after Eintragen the focus moves to the next Betra field, after the last on
   await vi.waitFor(() => expect(document.activeElement).toBe(card(host)));
 });
 
+test('after Eintragen the focus stays in another field that took it while the number was being written', async () => {
+  const { fake, host } = await mountBetra();
+  const addField = host.querySelector<HTMLInputElement>('input[aria-label="Ergänzung"]')!;
+  // Das Schreiben dauert (`lookupFresh` fragt GitHub), inzwischen tippt man in einem anderen Feld: einem späteren für eine
+  // Betra-Nr. oder „Ergänzen“. Dort bleibt der Fokus, sonst gingen die nächsten Tasten ins nächste Feld für eine Betra-Nr.
+  for (const [name, nummer, other] of [
+    [FUER_ROT, '1234567', () => betraField(host, FUER_NORMAL)!],
+    [FUER_GELB, '2345678', () => addField],
+  ] as const) {
+    const gate = deferred();
+    fake.engine.lookupFresh.mockImplementationOnce(async () => {
+      await gate.promise;
+      return fake.state.answer;
+    });
+    const writes = fake.engine.write.mock.calls.length;
+    enterBetra(host, name, nummer);
+    await vi.waitFor(() => expect(card(host).getAttribute('aria-busy')).toBe('true'));
+    other().focus();
+    gate.release();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(writes + 1));
+    await settled(host);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(betraField(host, name)).toBeNull(); // eingetragen
+    expect(document.activeElement).toBe(other());
+  }
+});
+
+test('after Eintragen twice in a row the focus still moves on from the field it was entered from', async () => {
+  const { fake, host } = await mountBetra();
+  // Das zweite Mal wartet hinter dem ersten, so lange zeigt die Karte den alten Stand: Das Feld, aus dem eingetragen wurde, ist
+  // noch da und hat den Fokus. Der geht trotzdem ins nächste Feld.
+  const first = deferred();
+  const second = deferred();
+  for (const gate of [first, second]) {
+    fake.engine.lookupFresh.mockImplementationOnce(async () => {
+      await gate.promise;
+      return fake.state.answer;
+    });
+  }
+  enterBetra(host, FUER_ROT, '1234567');
+  enterBetra(host, FUER_ROT, '1234567');
+  betraField(host, FUER_ROT)!.focus();
+  first.release();
+  await vi.waitFor(() => expect(document.activeElement).toBe(betraField(host, FUER_GELB)));
+  second.release();
+  await settled(host);
+  expect(betraField(host, FUER_ROT)).toBeNull();
+  expect(document.activeElement).toBe(betraField(host, FUER_GELB));
+  expect(fake.engine.write).toHaveBeenCalledTimes(1); // beim zweiten Mal stand die Nummer schon da
+});
+
 // happy-dom gibt jedem Element den Fokus, der Browser nur einem, das ihn nehmen kann. Die Karte kann es (für den Fokus nach der
 // letzten Betra-Nr.), die Tabulatortaste hält trotzdem nicht an ihr.
 test('die Karte selbst kann den Fokus nehmen, die Tabulatortaste hält nicht an ihr', async () => {
