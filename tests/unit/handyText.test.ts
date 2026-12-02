@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { KopieStand } from '../../src/gehirn/kopie';
-import { kopfDatum, kopieZeile, naechsterTag, tagUeberschrift, ueberstand } from '../../src/ui/handy/handyText';
+import { kopfDatum, kopieZeile, naechsterTag, tagUeberschrift, tastaturHoehe, ueberstand } from '../../src/ui/handy/handyText';
 
 test('tagUeberschrift', () => {
   expect(tagUeberschrift('2026-10-29', '2026-10-29')).toBe('Heute');
@@ -51,4 +51,12 @@ test('ueberstand: wie weit ein Formular unter der Tastatur liegt', () => {
   expect(ueberstand(393, vv)).toBe(1);
   expect(ueberstand(460, { offsetTop: 50, height: 400 })).toBe(18);
   expect(ueberstand(450, vv, 0)).toBe(50);
+});
+
+test('tastaturHoehe: wie weit die Tastatur das Fenster von unten verdeckt', () => {
+  expect(tastaturHoehe(844, { offsetTop: 0, height: 844 })).toBe(0); // keine Tastatur
+  expect(tastaturHoehe(844, { offsetTop: 0, height: 508 })).toBe(336); // 844 - 508
+  expect(tastaturHoehe(844, { offsetTop: 120, height: 508 })).toBe(216); // iOS hat den sichtbaren Teil nach unten geschoben: 844 - 628
+  expect(tastaturHoehe(844, { offsetTop: 0, height: 507.5 })).toBe(336.5);
+  expect(tastaturHoehe(844, { offsetTop: 400, height: 508 })).toBe(0); // reicht der sichtbare Teil weiter als das Fenster, nie weniger als 0
 });

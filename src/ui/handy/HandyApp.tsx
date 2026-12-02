@@ -7,7 +7,7 @@ import { BriefingCard } from '../BriefingCard';
 import { StatusPill } from '../StatusPill';
 import { useKopie } from '../useKopie';
 import { useMeldungen } from '../useMeldungen';
-import { kopfDatum, kopieZeile, naechsterTag, ueberstand } from './handyText';
+import { kopfDatum, kopieZeile, naechsterTag, tastaturHoehe, ueberstand } from './handyText';
 import { SucheReiter } from './SucheReiter';
 import { TermineReiter } from './TermineReiter';
 
@@ -93,16 +93,26 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
     if (inhalt.current) inhalt.current.scrollTop = stellen.current[ansicht] ?? 0;
   }, [ansicht]);
 
-  // Die Tastatur verkleinert nur den sichtbaren Teil (`visualViewport`), nicht das Fenster: Liegt der Fokus in einem Formular
-  // (Ergänzen im Briefing, Suchen), scrollt der Inhalt so weit, dass das Formular über der Tastatur steht.
+  // Die Tastatur verkleinert nur den sichtbaren Teil (`visualViewport`), nicht das Fenster: Der Inhalt reicht weiter bis unter die
+  // Tastatur, und ein Formular an seinem Ende (Ergänzen im Briefing, der Zugang in den Einstellungen) ließe sich nicht über sie
+  // schieben. Liegt der Fokus in einem Formular im Inhalt, bekommt der Inhalt darum unten so viel Platz dazu, wie die Tastatur
+  // verdeckt (`--tastatur`, app.css), und scrollt so weit, dass das Formular samt seinen Knöpfen über ihr steht. Geht die Tastatur zu
+  // oder der Fokus aus dem Formular, fällt der Platz wieder weg.
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
     const nachziehen = () => {
-      const feld = document.activeElement;
       const liste = inhalt.current;
+      if (!liste) return;
+      const feld = document.activeElement;
       const form = feld instanceof HTMLElement ? feld.closest('form') : null;
-      if (!liste || !form || !liste.contains(form)) return;
+      if (!form || !liste.contains(form)) {
+        liste.style.removeProperty('--tastatur');
+        return;
+      }
+      const tastatur = tastaturHoehe(window.innerHeight, vv);
+      if (tastatur > 0) liste.style.setProperty('--tastatur', `${tastatur}px`);
+      else liste.style.removeProperty('--tastatur');
       liste.scrollTop += ueberstand(form.getBoundingClientRect().bottom, vv);
     };
     vv.addEventListener('resize', nachziehen);

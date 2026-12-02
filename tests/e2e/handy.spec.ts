@@ -319,3 +319,55 @@ test('kommt die App wieder in den Vordergrund, frischt sie die Kopie der Notizen
     await expect(page.getByRole('button', { name: /Neue Notiz Muster/ })).toBeVisible({ timeout: 500 });
   }).toPass({ timeout: 8000 });
 });
+
+// ---------- Tastatur ----------
+
+/**
+ * Spielt die Tastatur des iPhones: Sie verkleinert nur den sichtbaren Teil (`visualViewport`) um `hoehe`, das Fenster bleibt so hoch,
+ * wie es ist. 0 nimmt sie wieder weg.
+ */
+const tastatur = (page: Page, hoehe: number) =>
+  page.evaluate((h) => {
+    const vv = window.visualViewport!;
+    Object.defineProperty(vv, 'height', { configurable: true, get: () => window.innerHeight - h });
+    Object.defineProperty(vv, 'offsetTop', { configurable: true, get: () => 0 });
+    vv.dispatchEvent(new Event('resize'));
+  }, hoehe);
+const untenFrei = (page: Page) => inhalt(page).evaluate((el) => getComputedStyle(el).paddingBottom);
+const unterkante = async (locator: Locator) => {
+  const box = (await locator.boundingBox())!;
+  return box.y + box.height;
+};
+
+test('die Tastatur schiebt Ergänzen samt Hinzufügen über ihren Rand, auch ganz unten in einem kurzen Briefing', async ({ page }) => {
+  const punkte = Array.from({ length: 6 }, (_, i) => `- [ ] Musterpunkt ${i + 1} %%todo:AAMkKURZ${i + 1}%%`);
+  await start(page, { ...FILES, [NOTE]: noteWith(...punkte) });
+  await expect(page.getByRole('checkbox', { name: /Musterpunkt 6/ })).toBeVisible();
+  // So, wie es am iPhone vorkam: Das Briefing füllt den Inhalt nicht ganz, es gibt nichts zu scrollen, und Hinzufügen liegt dort,
+  // wo gleich die Tastatur kommt.
+  expect(await inhalt(page).evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  expect(await unterkante(page.getByRole('button', { name: 'Hinzufügen' }))).toBeGreaterThan(844 - 336);
+  expect(await untenFrei(page)).toBe('8px');
+  await page.getByLabel('Ergänzung').focus();
+  await tastatur(page, 336);
+  // Unten bekommt der Inhalt so viel Platz, wie die Tastatur verdeckt (zu den 8px, die er immer hat).
+  await expect.poll(() => untenFrei(page)).toBe('344px');
+  await expect.poll(() => unterkante(page.getByRole('button', { name: 'Hinzufügen' }))).toBeLessThanOrEqual(844 - 336);
+  expect(await unterkante(page.getByLabel('Ergänzung'))).toBeLessThanOrEqual(844 - 336);
+  // Die Tastatur geht zu: Der Platz fällt wieder weg.
+  await tastatur(page, 0);
+  await expect.poll(() => untenFrei(page)).toBe('8px');
+});
+
+test('in den Einstellungen schiebt die Tastatur das Formular des Zugangs samt Knöpfen über ihren Rand', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByRole('button', { name: 'Zugang ändern' }).click();
+  await page.getByLabel('Token', { exact: true }).focus();
+  await tastatur(page, 336);
+  await expect.poll(() => untenFrei(page)).toBe('344px');
+  await expect.poll(() => unterkante(page.getByRole('button', { name: 'Prüfen und speichern' }))).toBeLessThanOrEqual(844 - 336);
+  expect(await unterkante(page.getByRole('button', { name: 'Abbrechen' }))).toBeLessThanOrEqual(844 - 336);
+  await tastatur(page, 0);
+  await expect.poll(() => untenFrei(page)).toBe('8px');
+});

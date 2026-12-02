@@ -3085,7 +3085,8 @@ body {
   flex-direction: column;
   min-height: 0;
   box-sizing: border-box;
-  padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  /* Unten kommt bei offener Tastatur ihre Höhe dazu (`--tastatur`, setzt HandyApp.tsx): So lässt sich auch das letzte Formular über sie schieben. */
+  padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + var(--tastatur, 0px)) max(12px, env(safe-area-inset-left));
   overflow-x: hidden;
   overflow-y: auto;
   overflow-wrap: anywhere;

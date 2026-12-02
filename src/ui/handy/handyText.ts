@@ -49,3 +49,12 @@ export function naechsterTag(tag: Day, alteHeute: Day, neueHeute: Day): Day {
 export function ueberstand(unten: number, vv: { offsetTop: number; height: number }, rand = 8): number {
   return Math.max(0, unten + rand - (vv.offsetTop + vv.height));
 }
+
+/**
+ * Wie hoch die Tastatur den unteren Teil des Fensters verdeckt: was vom Fenster (`fenster` ist `innerHeight`) unter dem sichtbaren
+ * Teil liegt (`vv` ist der `visualViewport`). Am iPhone wird mit der Tastatur nur der sichtbare Teil kleiner, das Fenster bleibt. 0 ohne
+ * Tastatur.
+ */
+export function tastaturHoehe(fenster: number, vv: { offsetTop: number; height: number }): number {
+  return Math.max(0, fenster - (vv.offsetTop + vv.height));
+}
