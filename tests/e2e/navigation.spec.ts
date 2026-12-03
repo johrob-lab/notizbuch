@@ -212,7 +212,7 @@ test('a meeting address opens the meeting page, with the top bar and the month t
 test('month tabs open a month, mark the current one and take no room from the page', async ({ page }) => {
   await openSeeded(page, DAY);
   const tabs = page.getByRole('navigation', { name: 'Monate' }).getByRole('link');
-  await expect(tabs).toHaveText(['JAN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ']);
+  await expect(tabs).toHaveText(['JÄN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ']);
   await expect(page.locator('.reiter[aria-current="true"]')).toHaveText('OKT');
   // Die Reiter schweben über dem Rand der Seite: Die Seite behält ihre ganze Breite.
   expect((await viewOf(page)).scale).toBeCloseTo((1200 - 32) / 1192, 3);
