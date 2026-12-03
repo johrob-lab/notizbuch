@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { openSeeded, queued, sendToBackground, shareRepos } from './helpers/app';
+import { networkBack, openSeeded, queued, sendToBackground, shareRepos } from './helpers/app';
 import { pen, viewOf } from './helpers/pointer';
 import { touchscreen } from './helpers/touch';
 
@@ -681,4 +681,47 @@ test('Escape on Abbrechen of the answer field closes only the field in the big b
   await expect(page.getByLabel('Antwort', { exact: true })).toHaveCount(0);
   await expect(briefing(page)).toHaveClass(/\bgross\b/);
   await expect(button(page, `Antworten: ${NAME1}`)).toBeFocused();
+});
+
+// ---------- Eine Antwort löschen ----------
+
+const ANSWER = '  - Antwort (29.10.): Muster folgt %%antwort%%';
+const WITH_ANSWER = NOTE_TEXT.replace(`${TASK1}\n`, `${TASK1}\n${ANSWER}\n`);
+const ANSWER_NAME = 'Antwort (29.10.): Muster folgt';
+
+/** Stift der Antwort, Feld leeren, Speichern, Rückfrage mit „Löschen“ beantworten. */
+async function deleteTheAnswer(page: Page): Promise<void> {
+  await pencil(page, ANSWER_NAME).click();
+  await editField(page).fill('');
+  await button(page, 'Speichern').click();
+  const dialog = page.getByRole('dialog', { name: 'Antwort löschen?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await expect(editField(page)).toHaveCount(0);
+  await expect(briefing(page).locator('li.antwort')).toHaveCount(0);
+}
+
+test('an answer can be deleted after a question', async ({ page }) => {
+  const repo = await openSeeded(page, DAY, { files: { [NOTE]: WITH_ANSWER } });
+  await expect(briefing(page).locator('li.antwort')).toHaveText(/Antwort \(29\.10\.\): Muster folgt/);
+  await deleteTheAnswer(page);
+  await settled(page);
+  await sendToBackground(page);
+  await expect.poll(() => repo.puts.filter((put) => put.path === NOTE).at(-1)?.text).toBe(NOTE_TEXT);
+  expect(repo.unhandled).toEqual([]);
+});
+
+test('an answer deleted without network stays deleted and goes up later', async ({ page }) => {
+  const repo = await openSeeded(page, DAY, { files: { [NOTE]: WITH_ANSWER } });
+  await expect(briefing(page).locator('li.antwort')).toHaveCount(1);
+  repo.offline = true;
+  await deleteTheAnswer(page);
+  await settled(page);
+  await expect.poll(() => queuedText(page, NOTE)).toBe(NOTE_TEXT);
+  await page.reload();
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await expect(briefing(page).locator('li.antwort')).toHaveCount(0);
+  repo.offline = false;
+  await networkBack(page);
+  await expect.poll(() => repo.puts.filter((put) => put.path === NOTE).at(-1)?.text).toBe(NOTE_TEXT);
 });

@@ -1,6 +1,6 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { addToNote, answerLine, cleanAnswer, editLine, findAnswerPoint, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
+import { addToNote, answerLine, answerParentLine, answerState, cleanAnswer, deleteAnswerLine, editLine, findAnswerPoint, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
 import { parseSections, visibleText } from '../lib/dailyNote';
 import { todayVienna, type Day } from '../lib/dates';
 import { dailyNotePath } from '../lib/filenames';
@@ -11,6 +11,7 @@ import type { SyncEngine } from '../sync/engine';
 import { normalizePath } from '../sync/paths';
 import { AddForm } from './AddForm';
 import { cardStyle } from './cardStyle';
+import { confirmDialog } from './Dialog';
 import { noteToVNodes, type NoteContext } from './noteView';
 import { retryCues } from './retryCues';
 import { announceNoteWrite, noteQueue, onNoteWrite } from './noteQueue';
@@ -156,6 +157,10 @@ export function BriefingCard({ engine, day, rect }: Props) {
   // Der Zustand auch außerhalb des Zeichnens: Ein Vorgang, der auf die Platte wartet, liest und ändert ihn danach.
   const current = useRef(state);
   const gone = useRef(false);
+  /** Bricht die offene Rückfrage „Antwort löschen?“ ab, wenn die Karte verschwindet (zurück-Wischen mitten in der Frage). */
+  const askAbort = useRef<AbortController | null>(null);
+  /** Der Punkt über der Antwort, die gerade gelöscht wird (im Vorgang bestimmt, im Text, auf den er wirkt). */
+  const parentOfDeleted = useRef<number | null>(null);
   const root = useRef<HTMLElement>(null);
   /** Was im Eingabefeld der Bearbeitung oder der Antwort steht. Das Feld hält es selbst, die Karte erfährt es hier, ohne neu zu zeichnen. */
   const draft = useRef('');
@@ -209,6 +214,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const stopWrites = onNoteWrite(engine, listener);
     return () => {
       gone.current = true;
+      askAbort.current?.abort();
       stop();
       stopWrites();
     };
@@ -359,6 +365,47 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const onCancel = () => update((now) => ({ editing: null, focus: now.editing ? { line: now.editing.line, ziel: 'stift' } : null }));
 
   /**
+   * Fragt „Antwort löschen?“ für das Feld mit der Nummer `nr`, dessen Text geleert wurde. „Abbrechen“ lässt das Feld leer offen und
+   * gibt ihm den Fokus zurück (der Dialog gibt ihn sonst an den Knopf, von dem man kam). „Löschen“ nimmt die Zeile in der
+   * Warteschlange aus der Notiz (`deleteAnswerLine`, wie jede Änderung vom neuesten Text aus). Während der Frage kann sich das Feld
+   * geändert haben: Ist es nicht mehr dasselbe, passiert nichts. Der Fokus geht auf die Sprechblase des Punkts darüber, wenn das
+   * Feld noch dasselbe ist.
+   */
+  const onDelete = async (nr: number) => {
+    const controller = new AbortController();
+    askAbort.current = controller;
+    const yes = await confirmDialog({ frage: 'Antwort löschen?', ja: 'Löschen', signal: controller.signal });
+    if (askAbort.current === controller) askAbort.current = null;
+    if (gone.current) return;
+    const editing = current.current.editing;
+    if (!editing || editing.nr !== nr) return;
+    if (!yes) {
+      root.current?.querySelector<HTMLElement>('form.bearbeiten input, form.bearbeiten textarea')?.focus({ preventScroll: true });
+      return;
+    }
+    if (editing.saving) return;
+    const { line, source } = editing;
+    update({ editing: { ...editing, saving: true } });
+    void act(
+      (latest) => {
+        const result = deleteAnswerLine(latest, line, source);
+        if (!result.ok || latest === null) return 'stale';
+        const parent = answerParentLine(latest, line);
+        parentOfDeleted.current = parent;
+        return { text: result.text };
+      },
+      {
+        after: (later) => {
+          if (later.editing?.nr !== nr) return {};
+          const parent = parentOfDeleted.current;
+          return { editing: null, ...(parent === null ? {} : { focus: { line: parent, ziel: 'antworten' as const } }) };
+        },
+        saves: nr,
+      },
+    );
+  };
+
+  /**
    * Speichert die Bearbeitung, in der Warteschlange wie jede Änderung. Ist sie geschrieben, geht das Feld zu. Das alles betrifft nur
    * das Feld, aus dem gespeichert wurde: Hat jemand während des Speicherns abgebrochen und ein neues Feld geöffnet (Bearbeiten oder
    * Antworten), bleibt das neue, wie es ist (das Speichern selbst läuft zu Ende, es lässt sich nicht zurückholen).
@@ -367,8 +414,12 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const now = current.current;
     const editing = now.editing;
     if (locked || !editing || editing.saving || now.phase !== 'bereit') return;
-    // Ohne sichtbaren Text bliebe von der Zeile nichts: Gelöscht wird hier nie, das Feld bleibt offen.
-    if (text.replace(/%%/g, '').trim() === '') return;
+    // Ohne sichtbaren Text bliebe von der Zeile nichts. Gelöscht wird nur eine noch nicht verarbeitete Antwort, und erst nach der
+    // Rückfrage (`onDelete`). Bei allem anderen bleibt das Feld offen.
+    if (text.replace(/%%/g, '').trim() === '') {
+      if (answerState(editing.source) === 'neu') void onDelete(editing.nr);
+      return;
+    }
     const focus: State['focus'] = { line: editing.line, ziel: 'stift' };
     // Unverändert: Es gibt nichts zu schreiben, und die Zeile bliebe nicht einmal Byte für Byte gleich (Marker wandern ans Ende).
     if (text.trim() === visibleText(editing.source)) {
