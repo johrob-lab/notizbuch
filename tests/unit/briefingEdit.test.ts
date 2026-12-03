@@ -405,3 +405,6 @@ test('answerParentLine findet den Punkt über Antworten und Hinweisen, sonst nul
   expect(answerParentLine(NOTE, 2)).toBe(0);
   expect(answerParentLine('## Abschnitt\n  - Antwort (29.10.): ohne Punkt %%antwort%%\n', 1)).toBeNull();
 });
+test('deleteAnswerLine löscht keinen Punkt, auch wenn er den Marker antwort trägt', () => {
+  expect(deleteAnswerLine('- [ ] Punkt %%antwort%%\n', 0, '- [ ] Punkt %%antwort%%')).toEqual({ ok: false });
+});

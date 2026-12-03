@@ -302,7 +302,8 @@ export function answerLine(latest: string | null, line: number, shown: string, t
  * Die Zeile geht samt ihrem Zeilenende, alle anderen Zeilen bleiben Byte für Byte.
  */
 export function deleteAnswerLine(latest: string | null, line: number, shown: string): Change {
-  if (!sameLine(latest, line, shown) || answerState(shown) !== 'neu') return NOTHING;
+  // Auch der Marker allein genügt nicht: Ein Punkt, der von Hand `%%antwort%%` trägt, ist keine Antwortzeile.
+  if (!sameLine(latest, line, shown) || answerState(shown) !== 'neu' || !isAnswerOrHint(shown)) return NOTHING;
   const lines = latest.split('\n');
   lines.splice(line, 1);
   return { ok: true, text: lines.join('\n') };

@@ -1,7 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { addToNote, answerLine, answerParentLine, answerState, cleanAnswer, deleteAnswerLine, editLine, findAnswerPoint, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
-import { parseSections, visibleText } from '../lib/dailyNote';
+import { isAnswerOrHint, parseSections, visibleText } from '../lib/dailyNote';
 import { todayVienna, type Day } from '../lib/dates';
 import { dailyNotePath } from '../lib/filenames';
 import { renderNote } from '../lib/markdown';
@@ -262,6 +262,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     return () => clearTimeout(timer);
   }, [state.notice]);
 
+  // Escape in einer Rückfrage (<dialog>) gehört der Rückfrage: Sie antwortet mit „nein“, die Großansicht bleibt offen.
   // Escape schließt die Großansicht, wo auch immer der Fokus steht, außer in einem Feld zum Tippen: Dort gehört Escape dem Feld (in
   // der Bearbeitung verwirft es das Getippte). Ein Kästchen, das man mit der Maus angeklickt hat, behält den Fokus: Dort schließt
   // Escape wie überall. Hat schon jemand anderes Escape verbraucht, bleibt sie offen.
@@ -269,6 +270,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     if (!gross) return;
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || takesText(e.target)) return;
+      if (e.target instanceof Element && e.target.closest('dialog')) return;
       e.preventDefault();
       setGross(false);
     };
@@ -417,7 +419,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     // Ohne sichtbaren Text bliebe von der Zeile nichts. Gelöscht wird nur eine noch nicht verarbeitete Antwort, und erst nach der
     // Rückfrage (`onDelete`). Bei allem anderen bleibt das Feld offen.
     if (text.replace(/%%/g, '').trim() === '') {
-      if (answerState(editing.source) === 'neu') void onDelete(editing.nr);
+      if (answerState(editing.source) === 'neu' && isAnswerOrHint(editing.source)) void onDelete(editing.nr);
       return;
     }
     const focus: State['focus'] = { line: editing.line, ziel: 'stift' };

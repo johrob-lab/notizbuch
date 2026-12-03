@@ -725,3 +725,20 @@ test('an answer deleted without network stays deleted and goes up later', async 
   await networkBack(page);
   await expect.poll(() => repo.puts.filter((put) => put.path === NOTE).at(-1)?.text).toBe(NOTE_TEXT);
 });
+
+test('Escape on the delete question in the big view closes only the question', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [NOTE]: WITH_ANSWER } });
+  await expect(briefing(page).locator('li.antwort')).toHaveCount(1);
+  await button(page, 'Briefing durchgehen').click();
+  await twoFrames(page);
+  await pencil(page, ANSWER_NAME).click();
+  await editField(page).fill('');
+  await button(page, 'Speichern').click();
+  const dialog = page.getByRole('dialog', { name: 'Antwort löschen?' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(briefing(page)).toHaveClass(/\bgross\b/);
+  await expect(editField(page)).toHaveValue('');
+  await expect(editField(page)).toBeFocused();
+});
