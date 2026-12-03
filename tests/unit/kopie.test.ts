@@ -4,7 +4,7 @@ import { openDB } from 'idb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Kopie, kopieImSpeicher, setzeKopieImSpeicher, type KopieStand } from '../../src/gehirn/kopie';
 import { base64ToUtf8 } from '../../src/sync/base64';
-import { CALL_TIMEOUT_MS, OfflineError, type CopyClient, type CopyEntry } from '../../src/sync/github';
+import { CALL_TIMEOUT_MS, OfflineError, RateLimitError, type CopyClient, type CopyEntry } from '../../src/sync/github';
 
 // Alles hier ist erfunden, auch die Repos. Die Datenbank liegt im Speicher (fake-indexeddb), pro Test eine frische.
 
@@ -151,6 +151,21 @@ test('kein Netz schon beim Kopf', async () => {
   };
   const stand = await kopie.auffrischen(client);
   expect(stand).toEqual({ geladen: 0, gesamt: 0, vollstaendig: false, ohneNetz: true });
+});
+
+test('ein Ratenlimit beim Auffrischen gilt wie ohne Netz', async () => {
+  const { client, state } = fakeClient({ entries: drei() });
+  const vorher = await kopie.auffrischen(client);
+  expect(vorher.zuletzt).toBeDefined();
+  expect(vorher.ohneNetz).toBe(false);
+  state.head = 'h2';
+  client.headSha = async () => {
+    throw new RateLimitError();
+  };
+  const stand = await kopie.auffrischen(client);
+  expect(stand.ohneNetz).toBe(true);
+  expect(kopie.stand().ohneNetz).toBe(true);
+  expect(stand.zuletzt).toBe(vorher.zuletzt);
 });
 
 test('andere Fehler lassen die Kopie, wie sie ist, und werfen nicht', async () => {

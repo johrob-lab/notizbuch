@@ -596,6 +596,19 @@ test('a Betra number goes into the marker of its line', async ({ page }) => {
   expect(repo.unhandled).toEqual([]);
 });
 
+test('after the last Betra number the card holds the focus without a frame', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [NOTE]: NOTE_TEXT.replace(LAST_POINT, `${LAST_POINT}${ROT}\n`) } });
+  const field = page.getByLabel(BETRA_FIELD, { exact: true });
+  await expect(field).toBeVisible();
+  await field.focus();
+  await page.keyboard.type('1234567');
+  await page.keyboard.press('Enter');
+  await expect(briefing(page).getByText('Betra-Nr. 1234567', { exact: true })).toBeVisible();
+  const card = page.locator('section[aria-label="Morgenbriefing"]');
+  await expect(card).toBeFocused();
+  expect(await card.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+});
+
 test('on an iPad in portrait the big briefing puts field, button and pen of a reminder together under its text', async ({ page }) => {
   // Bei dieser Breite passten Text, Feld und Knopf gerade noch in eine Zeile, der Stift nicht mehr: Er bräche allein um.
   await page.setViewportSize({ width: 834, height: 1194 });

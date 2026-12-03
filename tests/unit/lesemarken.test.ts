@@ -8,7 +8,7 @@ import type { Mitleser } from '../../src/lesen/mitleser';
 import type { GeleseneZeile } from '../../src/lesen/speicher';
 import type { LeseFeld } from '../../src/lesen/zeilen';
 import { tagLayout, type Rect } from '../../src/pages/layouts';
-import { geaenderteWoerter, kartenOrt, KARTE_FEHLER, markeBei, MARKEN, seitenKontext, useMitlesen, wellenPfad } from '../../src/ui/Lesemarken';
+import { geaenderteWoerter, kartenOrt, KARTE_FEHLER, laufendeAktionen, markeBei, MARKEN, seitenKontext, useMitlesen, wellenPfad, WortKarte } from '../../src/ui/Lesemarken';
 
 // Die reinen Rechnungen hinter den Markierungen: wo mitgelesen wird und mit welchen Angaben, welche Marke ein Tipp trifft, wo die
 // Karte steht und wie die Wellenlinie läuft. Alle Wörter sind erfunden.
@@ -303,4 +303,47 @@ test('gelingt es, geht die Karte zu', async () => {
   await druecke('Ins Wörterbuch');
   expect(ins).toHaveBeenCalledTimes(1);
   expect(host.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test('laufendeAktionen lässt für dieselbe Marke nur einen Aufruf zugleich laufen', async () => {
+  const aktionen = laufendeAktionen();
+  let fertig!: () => void;
+  const tu = vi.fn(() => new Promise<void>((resolve) => (fertig = resolve)));
+  const erster = aktionen.starte('a', tu);
+  const zweiter = aktionen.starte('a', tu);
+  expect(tu).toHaveBeenCalledTimes(1);
+  expect(zweiter).toBeNull();
+  // Eine andere Marke läuft daneben.
+  const andere = vi.fn(async () => undefined);
+  await aktionen.starte('b', andere);
+  expect(andere).toHaveBeenCalledTimes(1);
+  fertig();
+  await erster;
+  // Nach Erfolg läuft ein neuer Aufruf wieder.
+  const danach = vi.fn(async () => undefined);
+  await aktionen.starte('a', danach);
+  expect(danach).toHaveBeenCalledTimes(1);
+  // Nach einem Fehler auch.
+  await aktionen.starte('a', async () => Promise.reject(new Error('Speicher')))?.catch(() => undefined);
+  const nochmal = vi.fn(async () => undefined);
+  expect(aktionen.starte('a', nochmal)).not.toBeNull();
+  expect(nochmal).toHaveBeenCalledTimes(1);
+});
+
+test('die Wortkarte sperrt ihre Knöpfe, solange etwas läuft', () => {
+  const aus = () => undefined;
+  const zeige = (art: 'unsicher' | 'fehler', beschaeftigt: boolean) => {
+    const marke = art === 'unsicher' ? { ...MARKE, art } : MARKE;
+    act(() =>
+      render(
+        h(WortKarte, { marke, ort: null, karte: { current: null }, fehler: '', beschaeftigt, onPasst: aus, onWoerterbuch: aus, onIgnorieren: aus, onSchliessen: aus }),
+        host,
+      ),
+    );
+    return [...host.querySelectorAll('button')].map((b) => b.disabled);
+  };
+  for (const art of ['unsicher', 'fehler'] as const) {
+    expect(zeige(art, true)).toEqual([true, true]);
+    expect(zeige(art, false)).toEqual([false, false]);
+  }
 });

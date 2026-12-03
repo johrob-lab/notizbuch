@@ -180,6 +180,8 @@ type KartenProps = {
   karte: Ref<HTMLDivElement>;
   /** Was die Karte nach einem Fehler sagt, sonst leer. */
   fehler: string;
+  /** Eine Aktion dieser Karte läuft: Die Knöpfe sind gesperrt, damit ein zweiter Tipp sie nicht noch einmal startet. */
+  beschaeftigt: boolean;
   onPasst(): void;
   onWoerterbuch(): void;
   onIgnorieren(): void;
@@ -191,7 +193,7 @@ type KartenProps = {
  * Ein Fehler: der Vorschlag und seine Art, mit „Ignorieren“ und „Ins Wörterbuch“. Scheitert eines von beiden, steht `fehler` im
  * Absatz darunter, der immer da ist, auch leer. Die Taste Escape schließt sie.
  */
-export function WortKarte({ marke, ort, karte, fehler, onPasst, onWoerterbuch, onIgnorieren, onSchliessen }: KartenProps) {
+export function WortKarte({ marke, ort, karte, fehler, beschaeftigt, onPasst, onWoerterbuch, onIgnorieren, onSchliessen }: KartenProps) {
   const titel = useId();
   const unsicher = marke.art === 'unsicher';
   return (
@@ -213,20 +215,36 @@ export function WortKarte({ marke, ort, karte, fehler, onPasst, onWoerterbuch, o
       </p>
       <div class="wortkarte-knoepfe">
         {unsicher ? (
-          <button type="button" class="knopf" onClick={onPasst}>
+          <button type="button" class="knopf" disabled={beschaeftigt} onClick={onPasst}>
             Passt
           </button>
         ) : (
-          <button type="button" class="knopf" onClick={onIgnorieren}>
+          <button type="button" class="knopf" disabled={beschaeftigt} onClick={onIgnorieren}>
             Ignorieren
           </button>
         )}
-        <button type="button" class="knopf" onClick={onWoerterbuch}>
+        <button type="button" class="knopf" disabled={beschaeftigt} onClick={onWoerterbuch}>
           Ins Wörterbuch
         </button>
       </div>
     </div>
   );
+}
+
+/**
+ * Merkt sich, für welche Marken gerade eine Aktion läuft. `starte` führt `tu` aus und gibt das Versprechen zurück, solange für
+ * `schluessel` nichts läuft, sonst `null` und `tu` läuft nicht: So startet ein schneller Doppeltipp die Aktion nur einmal. Nach
+ * Erfolg und nach einem Fehler ist der Schlüssel wieder frei.
+ */
+export function laufendeAktionen(): { starte(schluessel: string, tu: () => Promise<void>): Promise<void> | null } {
+  const laufend = new Set<string>();
+  return {
+    starte(schluessel, tu) {
+      if (laufend.has(schluessel)) return null;
+      laufend.add(schluessel);
+      return tu().finally(() => laufend.delete(schluessel));
+    },
+  };
 }
 
 /** Die Marken für Sprachausgabe und Tastatur, unsichtbar, bis jemand mit der Tastatur hineinkommt. Ein Knopf öffnet die Karte. */
@@ -313,6 +331,9 @@ export function useMitlesen(o: Seite) {
   const [gezeigt, setGezeigt] = useState(0);
   const [offen, setOffen] = useState<{ schluessel: string; ort: Punkt | null; fehler: string } | null>(null);
   const karte = useRef<HTMLDivElement>(null);
+  const [aktionen] = useState(() => laufendeAktionen());
+  /** Eine Aktion der offenen Karte läuft (Ins Wörterbuch, Ignorieren): Die Karte sperrt dann ihre Knöpfe. */
+  const [beschaeftigt, setBeschaeftigt] = useState(false);
   const felder = useMemo(() => leseFelder(o.layout), [o.layout]);
 
   // Gelesen im Zeichnen, abonniert die Seite die Signale. Derselbe Pfad gibt dasselbe Signal, und ließ sich der Speicher nicht
@@ -445,9 +466,18 @@ export function useMitlesen(o: Seite) {
    * scheitert es, bleibt sie offen und sagt es (`KARTE_FEHLER`).
    */
   const mitFehler = (schluessel: string, tu: () => Promise<void>): void => {
-    tu().then(
-      () => setOffen((o) => (o && o.schluessel === schluessel ? null : o)),
-      () => setOffen((o) => (o && o.schluessel === schluessel ? { ...o, fehler: KARTE_FEHLER } : o)),
+    const lauf = aktionen.starte(schluessel, tu);
+    if (!lauf) return;
+    setBeschaeftigt(true);
+    lauf.then(
+      () => {
+        setOffen((o) => (o && o.schluessel === schluessel ? null : o));
+        setBeschaeftigt(false);
+      },
+      () => {
+        setOffen((o) => (o && o.schluessel === schluessel ? { ...o, fehler: KARTE_FEHLER } : o));
+        setBeschaeftigt(false);
+      },
     );
   };
 
@@ -467,6 +497,7 @@ export function useMitlesen(o: Seite) {
           ort={ort}
           karte={karte}
           fehler={offen?.fehler ?? ''}
+          beschaeftigt={beschaeftigt}
           onPasst={() => {
             bestaetige([marke]);
             schliesse();

@@ -1690,6 +1690,14 @@ body {
   padding-top: 6px;
 }
 
+/*
+ * Nach dem letzten Betra-Feld landet der Fokus auf der Karte selbst (`tabIndex={-1}`). Das ist nur ein Landeplatz der Tastatur,
+ * die Karte ist kein Bedienelement: Der Fokus bleibt, nur der Rahmen um die ganze Karte entfällt.
+ */
+.karte.briefing:focus {
+  outline: none;
+}
+
 .karte .durchgehen {
   flex: none;
   align-self: flex-end;
@@ -3447,4 +3455,22 @@ body {
   flex: none;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+/*
+ * iPhone (und iPad): Das Datumsfeld „Gültig bis“ ragt sonst über den rechten Rand. Die Regel gilt nur in iOS-Safari, Chromium
+ * kennt `-webkit-touch-callout` nicht.
+ */
+@supports (-webkit-touch-callout: none) {
+  .feld input[type='date'] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .feld input[type='date']::-webkit-date-and-time-value {
+    text-align: left;
+  }
 }
