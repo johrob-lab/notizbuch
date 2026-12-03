@@ -557,7 +557,7 @@ test('on the office PC the Tab key does not reach the button Ganze Seite under t
   await page.keyboard.press('Tab');
   await expect(button(page, 'Hinzufügen')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Januar 2026', exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Jänner 2026', exact: true })).toBeFocused();
   // Klein ist der Knopf wieder da.
   await button(page, 'Fertig').click();
   await expect(button(page, 'Ganze Seite')).toBeVisible();

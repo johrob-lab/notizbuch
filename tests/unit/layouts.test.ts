@@ -371,7 +371,7 @@ test('the background is well-formed SVG, covers the page with paper and names it
   const monat = monatLayout('2026-10').background();
   expect(monat).toContain('Oktober 2026');
   for (const name of ['Montag', 'Sonntag', 'KW 40', 'KW 44']) expect(monat, name).toContain(name);
-  expect(wocheLayout('2026-W53').background()).toContain('28. Dezember 2026 bis 3. Januar 2027');
+  expect(wocheLayout('2026-W53').background()).toContain('28. Dezember 2026 bis 3. Jänner 2027');
 });
 
 test('holidays are marked with the planner colours: text #a8674f on #f8efea', () => {

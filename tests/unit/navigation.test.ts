@@ -100,7 +100,7 @@ test('the month tabs run from January to December of the year and open the month
     Array.from({ length: 12 }, (_, i) => `#/monat/2026-${String(i + 1).padStart(2, '0')}`),
   );
   expect(tabs.map((t) => t.textContent)).toEqual(['JAN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ']);
-  expect(tabs[0].getAttribute('aria-label')).toBe('Januar 2026');
+  expect(tabs[0].getAttribute('aria-label')).toBe('Jänner 2026');
   expect(tabs[2].getAttribute('aria-label')).toBe('März 2026');
   expect(tabs[11].getAttribute('aria-label')).toBe('Dezember 2026');
   // Jeder Reiter führt auf eine Adresse, die der Router liest

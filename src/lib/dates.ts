@@ -4,9 +4,9 @@ export type Day = string;
 const DAY_MS = 86_400_000;
 const WEEKDAY_NAMES = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
-/** Die Monatsnamen, Januar zuerst (Index 0). Sie gehören zur Rechnung mit Tagen und stehen darum hier, nicht bei den Seiten. */
+/** Die Monatsnamen, Jänner zuerst (Index 0). Sie gehören zur Rechnung mit Tagen und stehen darum hier, nicht bei den Seiten. */
 export const MONTHS: readonly string[] = [
-  'Januar',
+  'Jänner',
   'Februar',
   'März',
   'April',
@@ -106,7 +106,7 @@ export function isoWeekKey(d: Day): string {
 /** Die sieben Tage einer Woche, Montag bis Sonntag. */
 export function weekDays(weekKey: string): Day[] {
   const [year, week] = weekKey.split('-W');
-  // Der 4. Januar liegt immer in Woche 1.
+  // Der 4. Jänner liegt immer in Woche 1.
   const monday = addDays(mondayOf(`${year}-01-04`), (Number(week) - 1) * 7);
   return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 }

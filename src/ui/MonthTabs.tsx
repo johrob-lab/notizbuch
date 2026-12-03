@@ -3,7 +3,7 @@ import { MONTHS } from '../lib/dates';
 const SHORT = ['JAN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ'];
 
 type Props = {
-  /** Die Reiter gehören zu diesem Jahr: Januar bis Dezember. */
+  /** Die Reiter gehören zu diesem Jahr: Jänner bis Dezember. */
   year: number;
   /** Der Monat der Seite, die gerade offen ist, als `YYYY-MM`. Sein Reiter ist hervorgehoben. */
   current: string;
