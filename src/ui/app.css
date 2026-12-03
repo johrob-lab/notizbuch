@@ -3297,3 +3297,154 @@ body {
 .karte.briefing.handy form.ergaenzen input[type='text'] {
   flex: 1 1 100%;
 }
+
+/* ===== Vorbereitet auf Tabellenseiten (Paket 20) ===== */
+
+/*
+ * Die vorbereiteten Punkte auf Tabellenseiten (VorbereitetKnopf.tsx): Der Knopf „Vorbereitet (n)“ steht im Kopf der Besprechung
+ * nach „Für Excel herunterladen“. Offen hängt seine Karte unter dem Kopf, rechts bündig mit dem Knopf (der Streifen der Monatsreiter
+ * bleibt frei wie im Kopf), über der Bühne. Mit z-index 3 liegt sie wie das Fenster „Frag Claude“ über Seite, Karten und
+ * Monatsreitern (2) und unter der Leiste oben (4); das Fenster kommt später im Baum und liegt darum über ihr. Sie ist in Punkten
+ * des Bildschirms gebaut, nicht in Seiteneinheiten, und wandert nicht mit der Seite. Jeden Zeiger, der auf ihr aufsetzt, nimmt sie
+ * selbst an: Der Stift schreibt nicht unter ihr. Höchstens 60 % der Fensterhöhe, eine längere Liste blättert in ihr.
+ */
+.kopf {
+  position: relative; /* der Anker der Karte: Sie hängt an der Unterkante des Kopfs */
+}
+
+.vorbereitet-karte {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: max(56px, env(safe-area-inset-right));
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(460px, calc(100% - 80px));
+  max-height: 60vh;
+  padding: 6px 12px 12px;
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+  background: #fff;
+  color: #2e3630;
+  font-size: 16px;
+  line-height: 1.35;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.25);
+  touch-action: manipulation;
+}
+
+.vorbereitet-karte ul {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.vorbereitet-karte li {
+  display: flex;
+  align-items: flex-start;
+}
+
+/* Der Text steht in der Höhe des Kästchens: Eine Zeile liegt auf seiner Mitte, eine längere geht darunter weiter. */
+.vorbereitet-karte li > span:last-child {
+  min-width: 0;
+  padding: 11px 0;
+  overflow-wrap: anywhere;
+}
+
+.vorbereitet-karte li.titel {
+  margin-top: 4px;
+  font-weight: 700;
+}
+
+.vorbereitet-karte li.erledigt > span:last-child {
+  color: #5f6862;
+  text-decoration: line-through;
+}
+
+/* Text ohne Kästchen: ein Punkt in der Spalte der Kästchen. */
+.vorbereitet-karte .punkt {
+  flex: 0 0 44px;
+  height: 44px;
+  background: radial-gradient(circle at 22px 22px, currentColor 0 3px, transparent 3.5px);
+}
+
+.vorbereitet-karte .haken {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 7px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vorbereitet-karte .haken:disabled {
+  cursor: default;
+}
+
+.vorbereitet-karte .haken:focus-visible {
+  outline: 2px solid var(--gruen);
+  outline-offset: -2px;
+}
+
+.vorbereitet-karte .haken svg {
+  display: block;
+  width: 30px;
+  height: 30px;
+}
+
+.vorbereitet-karte .haken .kasten {
+  fill: #fff;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.vorbereitet-karte .haken .strich {
+  fill: none;
+  stroke: var(--gruen);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vorbereitet-karte .karten-hinweis {
+  flex: none;
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  border: 1px solid #ecd9a0;
+  border-radius: 10px;
+  background: var(--hinweis);
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.vorbereitet-karte .karten-hinweis.fehler {
+  border-color: #f0b4ad;
+  background: var(--fehler);
+}
+
+/* Leer nimmt die Meldung keinen Platz, bleibt aber im Baum: Eine Meldung, die erst später erscheint, liest die Sprachausgabe nur vor, wenn es sie schon gab. */
+.vorbereitet-karte .karten-hinweis:empty {
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+}
+
+.vorbereitet-knoepfe {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
