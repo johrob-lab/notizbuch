@@ -1,4 +1,4 @@
-import { appendErgaenzung, editItemText, isAnswerOrHint, isItemLine, newDailyNote, parseItem, splitMarkers, toggleTask } from './dailyNote';
+import { appendErgaenzung, editItemText, isAnswerOrHint, isItemLine, newDailyNote, parseItem, splitMarkers, toggleTask, visibleText } from './dailyNote';
 import type { Day } from './dates';
 
 // Was die Karte „Morgenbriefing“ an der Tagesnotiz ändert. Jede Änderung geht vom neuesten Text der Notiz aus (nicht von dem,
@@ -297,13 +297,22 @@ export function answerLine(latest: string | null, line: number, shown: string, t
 }
 
 /**
+ * Darf die App diese Zeile löschen? Nur eine noch nicht verarbeitete Antwort: eine eingerückte Unterzeile, deren sichtbarer Text
+ * mit `Antwort (` beginnt und die einen Marker genau `antwort` trägt (`answerState` ist `'neu'`). Der Marker allein genügt nicht:
+ * Ein Punkt oder ein Hinweis, der von Hand `%%antwort%%` trägt, ist keine Antwort. Hinweise löscht die App nie. Danach richten
+ * sich die Rückfrage der Karte und das Löschen selbst (`deleteAnswerLine`).
+ */
+export function isDeletableAnswer(line: string): boolean {
+  return answerState(line) === 'neu' && isAnswerOrHint(line) && visibleText(line).startsWith('Antwort (');
+}
+
+/**
  * Nimmt die Antwortzeile `line` aus der Notiz, die man als `shown` gesehen hat. Nur eine noch nicht verarbeitete Antwort
- * (`answerState` ist `'neu'`) an ihrer Stelle: Punkte, Hinweise, verarbeitete Antworten und alles andere bleiben, `ok: false`.
+ * (`isDeletableAnswer`) an ihrer Stelle: Punkte, Hinweise, verarbeitete Antworten und alles andere bleiben, `ok: false`.
  * Die Zeile geht samt ihrem Zeilenende, alle anderen Zeilen bleiben Byte für Byte.
  */
 export function deleteAnswerLine(latest: string | null, line: number, shown: string): Change {
-  // Auch der Marker allein genügt nicht: Ein Punkt, der von Hand `%%antwort%%` trägt, ist keine Antwortzeile.
-  if (!sameLine(latest, line, shown) || answerState(shown) !== 'neu' || !isAnswerOrHint(shown)) return NOTHING;
+  if (!sameLine(latest, line, shown) || !isDeletableAnswer(shown)) return NOTHING;
   const lines = latest.split('\n');
   lines.splice(line, 1);
   return { ok: true, text: lines.join('\n') };

@@ -16,6 +16,7 @@ import {
   editLine,
   findLine,
   idsOf,
+  isDeletableAnswer,
   relocate,
   setBetraLine,
   sperreOf,
@@ -407,4 +408,15 @@ test('answerParentLine findet den Punkt über Antworten und Hinweisen, sonst nul
 });
 test('deleteAnswerLine löscht keinen Punkt, auch wenn er den Marker antwort trägt', () => {
   expect(deleteAnswerLine('- [ ] Punkt %%antwort%%\n', 0, '- [ ] Punkt %%antwort%%')).toEqual({ ok: false });
+});
+test('deleteAnswerLine löscht keinen Hinweis, auch wenn er den Marker antwort trägt', () => {
+  const md = '- [ ] Muster Punkt\n  - Hinweis (29.10.): Muster Hinweis %%antwort%%\n';
+  expect(deleteAnswerLine(md, 1, '  - Hinweis (29.10.): Muster Hinweis %%antwort%%')).toEqual({ ok: false });
+});
+test('isDeletableAnswer gilt nur für eine noch nicht verarbeitete Antwort, nie für einen Hinweis oder Punkt mit dem Marker', () => {
+  expect(isDeletableAnswer('  - Antwort (29.10.): Muster folgt %%antwort%%')).toBe(true);
+  expect(isDeletableAnswer('  - Antwort (29.10.): Muster folgt %%antwort%%\r')).toBe(true);
+  expect(isDeletableAnswer('  - Antwort (29.10.): Muster folgt %%antwort erledigt%%')).toBe(false);
+  expect(isDeletableAnswer('  - Hinweis (29.10.): Muster Hinweis %%antwort%%')).toBe(false);
+  expect(isDeletableAnswer('- [ ] Punkt %%antwort%%')).toBe(false);
 });

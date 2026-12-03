@@ -1,7 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { addToNote, answerLine, answerParentLine, answerState, cleanAnswer, deleteAnswerLine, editLine, findAnswerPoint, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
-import { isAnswerOrHint, parseSections, visibleText } from '../lib/dailyNote';
+import { addToNote, answerLine, answerParentLine, cleanAnswer, deleteAnswerLine, editLine, findAnswerPoint, isDeletableAnswer, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
+import { parseSections, visibleText } from '../lib/dailyNote';
 import { todayVienna, type Day } from '../lib/dates';
 import { dailyNotePath } from '../lib/filenames';
 import { renderNote } from '../lib/markdown';
@@ -367,13 +367,17 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const onCancel = () => update((now) => ({ editing: null, focus: now.editing ? { line: now.editing.line, ziel: 'stift' } : null }));
 
   /**
-   * Fragt „Antwort löschen?“ für das Feld mit der Nummer `nr`, dessen Text geleert wurde. „Abbrechen“ lässt das Feld leer offen und
-   * gibt ihm den Fokus zurück (der Dialog gibt ihn sonst an den Knopf, von dem man kam). „Löschen“ nimmt die Zeile in der
-   * Warteschlange aus der Notiz (`deleteAnswerLine`, wie jede Änderung vom neuesten Text aus). Während der Frage kann sich das Feld
-   * geändert haben: Ist es nicht mehr dasselbe, passiert nichts. Der Fokus geht auf die Sprechblase des Punkts darüber, wenn das
-   * Feld noch dasselbe ist.
+   * Fragt „Antwort löschen?“ für das Feld mit der Nummer `nr`, dessen Text geleert wurde. `asked` ist die Antwortzeile, wie das Feld
+   * sie beim Fragen kennt. „Abbrechen“ lässt das Feld leer offen und gibt ihm den Fokus zurück (der Dialog gibt ihn sonst an den
+   * Knopf, von dem man kam). „Löschen“ nimmt die Zeile in der Warteschlange aus der Notiz (`deleteAnswerLine`, wie jede Änderung
+   * vom neuesten Text aus). Während der Frage kann sich das Feld geändert haben: Ist es nicht mehr dasselbe, passiert nichts. Wurde
+   * die Antwort inzwischen woanders umgeschrieben, wird nichts gelöscht, das Feld bleibt leer offen, und die Karte sagt es. Nur
+   * verrutscht darf sie sein: Dann wird sie an ihrer neuen Stelle gelöscht. Der Fokus geht danach auf die Sprechblase des Punkts
+   * darüber, wenn das Feld noch dasselbe ist.
    */
-  const onDelete = async (nr: number) => {
+  const onDelete = async (nr: number, asked: string) => {
+    // Es ist schon eine Frage offen: keine zweite. `askAbort` kennt nur eine, die andere bliebe beim Verlassen der Karte stehen.
+    if (askAbort.current !== null) return;
     const controller = new AbortController();
     askAbort.current = controller;
     const yes = await confirmDialog({ frage: 'Antwort löschen?', ja: 'Löschen', signal: controller.signal });
@@ -386,6 +390,11 @@ export function BriefingCard({ engine, day, rect }: Props) {
       return;
     }
     if (editing.saving) return;
+    // Gelöscht wird nur die Antwort, die beim Fragen im Feld stand: Hat sich ihr Text geändert, sagt es die Karte.
+    if (editing.source !== asked) {
+      update({ notice: { text: STALE_NOTICE, alert: false } });
+      return;
+    }
     const { line, source } = editing;
     update({ editing: { ...editing, saving: true } });
     void act(
@@ -419,7 +428,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     // Ohne sichtbaren Text bliebe von der Zeile nichts. Gelöscht wird nur eine noch nicht verarbeitete Antwort, und erst nach der
     // Rückfrage (`onDelete`). Bei allem anderen bleibt das Feld offen.
     if (text.replace(/%%/g, '').trim() === '') {
-      if (answerState(editing.source) === 'neu' && isAnswerOrHint(editing.source)) void onDelete(editing.nr);
+      if (isDeletableAnswer(editing.source)) void onDelete(editing.nr, editing.source);
       return;
     }
     const focus: State['focus'] = { line: editing.line, ziel: 'stift' };

@@ -1021,4 +1021,54 @@ describe('Antwort löschen', () => {
     await vi.waitFor(() => expect(polite(host).textContent).toBe(STALE_NOTICE));
     expect(fake.engine.write).not.toHaveBeenCalled();
   });
+
+  // Die Antwort ändert sich, während die Frage offen ist (ein anderes Gerät schreibt sie um): Gelöscht wird nur, was man gesehen hat.
+
+  test('wurde die Antwort während der Frage woanders umgeschrieben, löscht Löschen nichts und die Karte sagt es', async () => {
+    // Die Antwort trägt hier eine Kennung: So findet die Karte sie beim Neulesen trotz neuem Text wieder, und das Feld bleibt mit der
+    // neuen Fassung offen (ohne Kennung ginge es gleich zu, siehe `shown`). Die Uhr ist unecht, damit der Hinweis vom Neulesen ablaufen kann.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const tagged = withAnswer.replace('Muster folgt %%antwort%%', 'Muster folgt %%antwort%% %%ob:m1x2%%');
+      const rewritten = tagged.replace('Muster folgt', 'Muster anders'); // noch unverarbeitet, nur der Text ist ein anderer
+      const fake = fakeEngine({ text: tagged, unknown: false });
+      const host = mount(fake.as);
+      await loaded(host);
+      await settled(host);
+      await emptyAnswer(host);
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+      changedElsewhere(fake, rewritten);
+      await vi.waitFor(() => expect(polite(host).textContent).toBe(STALE_NOTICE));
+      expect(editField(host)).not.toBeNull();
+      // Die Frage steht länger offen, als ein Hinweis stehen bleibt (8 Sekunden): Der Hinweis vom Neulesen ist weg.
+      vi.advanceTimersByTime(8000);
+      await vi.waitFor(() => expect(polite(host).textContent).toBe(''));
+      dialogButton('Löschen').click();
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(0));
+      await settled(host);
+      await vi.advanceTimersByTimeAsync(30);
+      expect(fake.engine.write).not.toHaveBeenCalled();
+      expect(polite(host).textContent).toBe(STALE_NOTICE);
+      // Das Feld bleibt leer offen. Noch einmal Speichern fragt neu, und Löschen nimmt dann die Antwort, wie sie jetzt dasteht.
+      expect(editField(host)!.value).toBe('');
+      saveEdit(host, '');
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+      dialogButton('Löschen').click();
+      await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note, 'md'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('ein zweites Speichern, solange die Frage offen ist, stellt keine zweite, und verschwindet die Karte, bleibt keine Frage stehen', async () => {
+    const { fake, host } = await mountAnswer();
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    saveEdit(host, '');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(dialogs()).toHaveLength(1);
+    render(null, host); // zurück-Wischen mitten in der Frage
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(0));
+    expect(fake.engine.write).not.toHaveBeenCalled();
+  });
 });
