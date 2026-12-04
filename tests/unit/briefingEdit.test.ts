@@ -6,7 +6,9 @@ import {
   answerLine,
   answerState,
   canAnswer,
+  answerParentLine,
   cleanAnswer,
+  deleteAnswerLine,
   findAnswerPoint,
   BETRA_FALSCH,
   betraNummer,
@@ -14,6 +16,7 @@ import {
   editLine,
   findLine,
   idsOf,
+  isDeletableAnswer,
   relocate,
   setBetraLine,
   sperreOf,
@@ -375,4 +378,45 @@ test('findAnswerPoint mit anderem Kästchen nimmt zuerst die gesehene Stelle und
   expect(findAnswerPoint('- [ ] Muster\n- [X] Probe klären\n', '- [x] Probe klären', 0)).toEqual({ line: 1, source: '- [X] Probe klären' });
   // An der gesehenen Stelle steht ein anderer Punkt, und es gibt ihn zweimal mit anderem Kästchen: Welcher gemeint war, lässt sich nicht sagen.
   expect(findAnswerPoint('- [ ] Muster\n- [X] Probe klären\n- [x] Probe klären\n', '- [ ] Probe klären', 0)).toBeNull();
+});
+
+// ---------- Eine Antwort löschen ----------
+
+const NOTE = '- [ ] Muster Punkt\n  - Antwort (29.10.): Erste %%antwort%%\n  - Antwort (29.10.): Zweite %%antwort%%\n- [ ] Nächster Punkt\n';
+test('deleteAnswerLine nimmt genau die Antwortzeile heraus', () => {
+  expect(deleteAnswerLine(NOTE, 2, '  - Antwort (29.10.): Zweite %%antwort%%')).toEqual({
+    ok: true, text: '- [ ] Muster Punkt\n  - Antwort (29.10.): Erste %%antwort%%\n- [ ] Nächster Punkt\n' });
+});
+test('deleteAnswerLine lässt CRLF der anderen Zeilen', () => {
+  const crlf = NOTE.replace(/\n/g, '\r\n');
+  expect(deleteAnswerLine(crlf, 1, '  - Antwort (29.10.): Erste %%antwort%%\r')).toEqual({
+    ok: true, text: '- [ ] Muster Punkt\r\n  - Antwort (29.10.): Zweite %%antwort%%\r\n- [ ] Nächster Punkt\r\n' });
+});
+test('deleteAnswerLine löscht nichts, wenn die Zeile anders dasteht', () => {
+  expect(deleteAnswerLine(NOTE, 1, '  - Antwort (29.10.): Anders %%antwort%%')).toEqual({ ok: false });
+  expect(deleteAnswerLine(null, 1, '  - Antwort (29.10.): Erste %%antwort%%')).toEqual({ ok: false });
+});
+test('deleteAnswerLine löscht keine verarbeitete Antwort, keinen Hinweis und keinen Punkt', () => {
+  const md = '- [ ] P\n  - Antwort (29.10.): A %%antwort erledigt%%\n  - Hinweis (29.10.): H\n';
+  expect(deleteAnswerLine(md, 1, '  - Antwort (29.10.): A %%antwort erledigt%%')).toEqual({ ok: false });
+  expect(deleteAnswerLine(md, 2, '  - Hinweis (29.10.): H')).toEqual({ ok: false });
+  expect(deleteAnswerLine(md, 0, '- [ ] P')).toEqual({ ok: false });
+});
+test('answerParentLine findet den Punkt über Antworten und Hinweisen, sonst null', () => {
+  expect(answerParentLine(NOTE, 2)).toBe(0);
+  expect(answerParentLine('## Abschnitt\n  - Antwort (29.10.): ohne Punkt %%antwort%%\n', 1)).toBeNull();
+});
+test('deleteAnswerLine löscht keinen Punkt, auch wenn er den Marker antwort trägt', () => {
+  expect(deleteAnswerLine('- [ ] Punkt %%antwort%%\n', 0, '- [ ] Punkt %%antwort%%')).toEqual({ ok: false });
+});
+test('deleteAnswerLine löscht keinen Hinweis, auch wenn er den Marker antwort trägt', () => {
+  const md = '- [ ] Muster Punkt\n  - Hinweis (29.10.): Muster Hinweis %%antwort%%\n';
+  expect(deleteAnswerLine(md, 1, '  - Hinweis (29.10.): Muster Hinweis %%antwort%%')).toEqual({ ok: false });
+});
+test('isDeletableAnswer gilt nur für eine noch nicht verarbeitete Antwort, nie für einen Hinweis oder Punkt mit dem Marker', () => {
+  expect(isDeletableAnswer('  - Antwort (29.10.): Muster folgt %%antwort%%')).toBe(true);
+  expect(isDeletableAnswer('  - Antwort (29.10.): Muster folgt %%antwort%%\r')).toBe(true);
+  expect(isDeletableAnswer('  - Antwort (29.10.): Muster folgt %%antwort erledigt%%')).toBe(false);
+  expect(isDeletableAnswer('  - Hinweis (29.10.): Muster Hinweis %%antwort%%')).toBe(false);
+  expect(isDeletableAnswer('- [ ] Punkt %%antwort%%')).toBe(false);
 });

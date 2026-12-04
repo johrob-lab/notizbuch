@@ -949,3 +949,126 @@ test('with a rect the card stays as before', async () => {
   expect(card(host).getAttribute('style')).toContain('width: 600px');
   expect([...host.querySelectorAll('button')].some((b) => b.textContent === 'Briefing durchgehen')).toBe(true);
 });
+
+// ---------- Eine Antwort löschen ----------
+
+describe('Antwort löschen', () => {
+  const ANSWER = '  - Antwort (29.10.): Muster folgt %%antwort%%';
+  const withAnswer = note.replace(`${TASK1}\n`, `${TASK1}\n${ANSWER}\n`);
+  const ANSWER_NAME = 'Antwort (29.10.): Muster folgt';
+  const dialogs = () => [...document.body.querySelectorAll<HTMLDialogElement>('dialog.rueckfrage')];
+  const dialogButton = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>('dialog.rueckfrage button')].find((b) => b.textContent === text)!;
+
+  async function mountAnswer() {
+    const fake = fakeEngine({ text: withAnswer, unknown: false });
+    const host = mount(fake.as);
+    await loaded(host);
+    await settled(host);
+    return { fake, host };
+  }
+
+  /** Stift der Antwort, Feld leeren, Speichern. */
+  async function emptyAnswer(host: HTMLElement) {
+    await openEdit(host, ANSWER_NAME);
+    saveEdit(host, '');
+  }
+
+  afterEach(() => {
+    for (const d of dialogs()) d.remove();
+  });
+
+  test('ein geleertes Feld einer Antwort fragt „Antwort löschen?“, Abbrechen lässt das Feld leer offen mit dem Cursor darin', async () => {
+    const { fake, host } = await mountAnswer();
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    expect(dialogs()[0].textContent).toContain('Antwort löschen?');
+    expect(dialogButton('Abbrechen')).toBeDefined();
+    expect(dialogButton('Löschen')).toBeDefined();
+    dialogButton('Abbrechen').click();
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(0));
+    await vi.waitFor(() => expect(document.activeElement).toBe(editField(host)));
+    expect(editField(host)!.value).toBe('');
+    expect(fake.engine.write).not.toHaveBeenCalled();
+  });
+
+  test('Löschen nimmt die Antwort aus der Tagesnotiz, das Feld geht zu und der Fokus steht auf der Sprechblase des Punkts', async () => {
+    const { fake, host } = await mountAnswer();
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    dialogButton('Löschen').click();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note, 'md'));
+    await settled(host);
+    expect(editField(host)).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME1)));
+  });
+
+  test('ein geleertes Feld eines Punkts fragt nichts und schreibt nichts', async () => {
+    const { fake, host } = await mountAnswer();
+    await openEdit(host, NAME1);
+    saveEdit(host, '');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(dialogs()).toHaveLength(0);
+    expect(editField(host)).not.toBeNull();
+    expect(fake.engine.write).not.toHaveBeenCalled();
+  });
+
+  test('hat die Abendroutine die Antwort inzwischen verarbeitet, löscht Löschen nichts und die Karte sagt es', async () => {
+    const { fake, host } = await mountAnswer();
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    fake.state.answer = { text: withAnswer.replace('%%antwort%%', '%%antwort erledigt%%'), unknown: false };
+    dialogButton('Löschen').click();
+    await vi.waitFor(() => expect(polite(host).textContent).toBe(STALE_NOTICE));
+    expect(fake.engine.write).not.toHaveBeenCalled();
+  });
+
+  // Die Antwort ändert sich, während die Frage offen ist (ein anderes Gerät schreibt sie um): Gelöscht wird nur, was man gesehen hat.
+
+  test('wurde die Antwort während der Frage woanders umgeschrieben, löscht Löschen nichts und die Karte sagt es', async () => {
+    // Die Antwort trägt hier eine Kennung: So findet die Karte sie beim Neulesen trotz neuem Text wieder, und das Feld bleibt mit der
+    // neuen Fassung offen (ohne Kennung ginge es gleich zu, siehe `shown`). Die Uhr ist unecht, damit der Hinweis vom Neulesen ablaufen kann.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const tagged = withAnswer.replace('Muster folgt %%antwort%%', 'Muster folgt %%antwort%% %%ob:m1x2%%');
+      const rewritten = tagged.replace('Muster folgt', 'Muster anders'); // noch unverarbeitet, nur der Text ist ein anderer
+      const fake = fakeEngine({ text: tagged, unknown: false });
+      const host = mount(fake.as);
+      await loaded(host);
+      await settled(host);
+      await emptyAnswer(host);
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+      changedElsewhere(fake, rewritten);
+      await vi.waitFor(() => expect(polite(host).textContent).toBe(STALE_NOTICE));
+      expect(editField(host)).not.toBeNull();
+      // Die Frage steht länger offen, als ein Hinweis stehen bleibt (8 Sekunden): Der Hinweis vom Neulesen ist weg.
+      vi.advanceTimersByTime(8000);
+      await vi.waitFor(() => expect(polite(host).textContent).toBe(''));
+      dialogButton('Löschen').click();
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(0));
+      await settled(host);
+      await vi.advanceTimersByTimeAsync(30);
+      expect(fake.engine.write).not.toHaveBeenCalled();
+      expect(polite(host).textContent).toBe(STALE_NOTICE);
+      // Das Feld bleibt leer offen. Noch einmal Speichern fragt neu, und Löschen nimmt dann die Antwort, wie sie jetzt dasteht.
+      expect(editField(host)!.value).toBe('');
+      saveEdit(host, '');
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+      dialogButton('Löschen').click();
+      await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note, 'md'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('ein zweites Speichern, solange die Frage offen ist, stellt keine zweite, und verschwindet die Karte, bleibt keine Frage stehen', async () => {
+    const { fake, host } = await mountAnswer();
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    saveEdit(host, '');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(dialogs()).toHaveLength(1);
+    render(null, host); // zurück-Wischen mitten in der Frage
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(0));
+    expect(fake.engine.write).not.toHaveBeenCalled();
+  });
+});

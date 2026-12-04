@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tickLine } from '../../src/lib/briefingEdit';
-import { splitBase, vorbereitetFuer } from '../../src/lib/vorbereitet';
+import { knopfText, splitBase, vorbereitetFuer, type VorbereitetZeile } from '../../src/lib/vorbereitet';
 
 const NOTE = [
   '---',
@@ -74,6 +74,25 @@ describe('vorbereitetFuer', () => {
     const result = tickLine(md, task.line, task.source);
     expect(result.ok && result.text.split('\r\n')[13]).toBe('- [x] Liste [[Projekt A|prüfen]] %%ob:ab12%%');
   });
+});
+
+const aufgabe = (text: string, done: boolean, line: number): VorbereitetZeile => ({
+  art: 'aufgabe',
+  text,
+  done,
+  line,
+  source: `- [${done ? 'x' : ' '}] ${text}`,
+});
+const titel: VorbereitetZeile = { art: 'titel', text: 'Zwischentitel' };
+const hinweis: VorbereitetZeile = { art: 'text', text: 'Hinweis' };
+
+it('knopfText zählt offene Aufgaben, ✓ wenn alle erledigt, ohne Aufgaben nur Vorbereitet, ohne Zeilen nichts', () => {
+  const heading = '08:00 Thema';
+  expect(knopfText(null)).toBeNull();
+  expect(knopfText({ heading, zeilen: [] })).toBeNull();
+  expect(knopfText({ heading, zeilen: [titel, aufgabe('Eins', false, 4), aufgabe('Zwei', true, 5), aufgabe('Drei', false, 6)] })).toBe('Vorbereitet (2)');
+  expect(knopfText({ heading, zeilen: [aufgabe('Eins', true, 4), hinweis, aufgabe('Zwei', true, 6)] })).toBe('Vorbereitet ✓');
+  expect(knopfText({ heading, zeilen: [titel, hinweis] })).toBe('Vorbereitet');
 });
 
 describe('vorbereitetFuer mit Antworten', () => {

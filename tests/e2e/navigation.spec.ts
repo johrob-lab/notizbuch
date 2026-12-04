@@ -212,7 +212,7 @@ test('a meeting address opens the meeting page, with the top bar and the month t
 test('month tabs open a month, mark the current one and take no room from the page', async ({ page }) => {
   await openSeeded(page, DAY);
   const tabs = page.getByRole('navigation', { name: 'Monate' }).getByRole('link');
-  await expect(tabs).toHaveText(['JAN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ']);
+  await expect(tabs).toHaveText(['JÄN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ']);
   await expect(page.locator('.reiter[aria-current="true"]')).toHaveText('OKT');
   // Die Reiter schweben über dem Rand der Seite: Die Seite behält ihre ganze Breite.
   expect((await viewOf(page)).scale).toBeCloseTo((1200 - 32) / 1192, 3);
@@ -225,8 +225,8 @@ test('month tabs open a month, mark the current one and take no room from the pa
 
 test('month tabs show the year of the page', async ({ page }) => {
   await openSeeded(page, '#/tag/2027-01-05');
-  await expect(link(page, 'Januar 2027')).toHaveAttribute('aria-current', 'true');
-  await expect(link(page, 'Januar 2026')).toHaveCount(0);
+  await expect(link(page, 'Jänner 2027')).toHaveAttribute('aria-current', 'true');
+  await expect(link(page, 'Jänner 2026')).toHaveCount(0);
   await link(page, 'Juni 2027').click();
   await waitForPageOf(page, 'monat', '2027-06');
 });
@@ -234,7 +234,7 @@ test('month tabs show the year of the page', async ({ page }) => {
 test('the month tabs of a week follow its Thursday: KW 01 whose Monday is in the old year shows January of the new year', async ({ page }) => {
   await openSeeded(page, '#/woche/2026-W01'); // Montag, 29.12.2025, bis Sonntag, 4.1.2026
   await waitForPageOf(page, 'woche', '2026-W01');
-  await expect(link(page, 'Januar 2026')).toHaveAttribute('aria-current', 'true');
+  await expect(link(page, 'Jänner 2026')).toHaveAttribute('aria-current', 'true');
   await expect(link(page, 'Dezember 2025')).toHaveCount(0);
 });
 

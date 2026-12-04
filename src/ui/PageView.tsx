@@ -83,6 +83,11 @@ export type KopfTools = {
   current(): Page;
   /** Die Seite wird gelöscht: Von ihr wird nichts mehr gespeichert. Endet, wenn kein Speichern mehr läuft. */
   retire(): Promise<void>;
+  /**
+   * Das Tor gegen Handballen der Seite. Was das Formular über die Bühne legt und Zeiger annimmt (die Karte der vorbereiteten Punkte
+   * auf Tabellenseiten), fragt dasselbe Tor: Die Hand, die beim Schreiben aufliegt, löst dort nichts aus.
+   */
+  filter: GestureFilter;
 };
 
 /** Eine Seite, deren Kopfdaten man ändern kann (die Besprechung): Sie bekommt ein Formular über der Fläche. */
@@ -111,8 +116,11 @@ type Props = PageProps & {
   /**
    * Bauteile, die über der Schreibfläche liegen und mit der Seite wandern und zoomen (die Karten der Tagesseite). Sie
    * stehen in Seiteneinheiten, 1192 mal 1590 Punkte groß. Der Stift schreibt nicht in den Rechtecken der Karten (`Layout.cards`).
+   * Eine Seite mit Kopfdaten kann sie nach ihnen richten: Dann ist `overlay` eine Funktion der Kopfdaten, die gerade gelten (die
+   * Besprechung zeigt die vorbereiteten Punkte nur auf Notizseiten). Die Ebene der Karten bleibt dabei stehen, auch wenn die
+   * Funktion nichts zeigt: Was nach einem Wechsel der Art dazukommt, liegt so gleich an seiner Stelle.
    */
-  overlay?: ComponentChildren;
+  overlay?: ComponentChildren | ((meta: Record<string, string>) => ComponentChildren);
   /**
    * SVG nur für den Bildschirm, über dem Hintergrund und der Markierung für heute: die Geburtstage, Termine und Prioritäten in
    * Woche und Monat und die Geburtstage in der Kopfzeile der Tagesseite. Es kommt nie in die Datei. Ändert es sich, zeigt die
@@ -588,6 +596,7 @@ export function PageView(p: Props) {
     },
     current: () => surface.current?.getPage() ?? kopf.complete({ kind: layout.kind, key: layout.key, meta: {}, strokes: [] }),
     retire: () => sessionRef.current?.retire() ?? Promise.resolve(),
+    filter: palm,
   };
 
   return (
@@ -647,7 +656,7 @@ export function PageView(p: Props) {
             {lesen.ebene}
             {overlay && (
               <div class="karten" ref={cards}>
-                {overlay}
+                {typeof overlay === 'function' ? overlay(meta) : overlay}
               </div>
             )}
             {lesen.karte}

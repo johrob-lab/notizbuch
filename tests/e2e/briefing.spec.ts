@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { openSeeded, queued, sendToBackground, shareRepos } from './helpers/app';
+import { networkBack, openSeeded, queued, sendToBackground, shareRepos } from './helpers/app';
 import { pen, viewOf } from './helpers/pointer';
 import { touchscreen } from './helpers/touch';
 
@@ -557,7 +557,7 @@ test('on the office PC the Tab key does not reach the button Ganze Seite under t
   await page.keyboard.press('Tab');
   await expect(button(page, 'Hinzufügen')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Januar 2026', exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Jänner 2026', exact: true })).toBeFocused();
   // Klein ist der Knopf wieder da.
   await button(page, 'Fertig').click();
   await expect(button(page, 'Ganze Seite')).toBeVisible();
@@ -594,6 +594,19 @@ test('a Betra number goes into the marker of its line', async ({ page }) => {
   await expect.poll(() => repo.puts.length).toBe(1);
   expect(repo.puts[0]).toMatchObject({ path: NOTE, text: expected });
   expect(repo.unhandled).toEqual([]);
+});
+
+test('after the last Betra number the card holds the focus without a frame', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [NOTE]: NOTE_TEXT.replace(LAST_POINT, `${LAST_POINT}${ROT}\n`) } });
+  const field = page.getByLabel(BETRA_FIELD, { exact: true });
+  await expect(field).toBeVisible();
+  await field.focus();
+  await page.keyboard.type('1234567');
+  await page.keyboard.press('Enter');
+  await expect(briefing(page).getByText('Betra-Nr. 1234567', { exact: true })).toBeVisible();
+  const card = page.locator('section[aria-label="Morgenbriefing"]');
+  await expect(card).toBeFocused();
+  expect(await card.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
 });
 
 test('on an iPad in portrait the big briefing puts field, button and pen of a reminder together under its text', async ({ page }) => {
@@ -681,4 +694,64 @@ test('Escape on Abbrechen of the answer field closes only the field in the big b
   await expect(page.getByLabel('Antwort', { exact: true })).toHaveCount(0);
   await expect(briefing(page)).toHaveClass(/\bgross\b/);
   await expect(button(page, `Antworten: ${NAME1}`)).toBeFocused();
+});
+
+// ---------- Eine Antwort löschen ----------
+
+const ANSWER = '  - Antwort (29.10.): Muster folgt %%antwort%%';
+const WITH_ANSWER = NOTE_TEXT.replace(`${TASK1}\n`, `${TASK1}\n${ANSWER}\n`);
+const ANSWER_NAME = 'Antwort (29.10.): Muster folgt';
+
+/** Stift der Antwort, Feld leeren, Speichern, Rückfrage mit „Löschen“ beantworten. */
+async function deleteTheAnswer(page: Page): Promise<void> {
+  await pencil(page, ANSWER_NAME).click();
+  await editField(page).fill('');
+  await button(page, 'Speichern').click();
+  const dialog = page.getByRole('dialog', { name: 'Antwort löschen?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await expect(editField(page)).toHaveCount(0);
+  await expect(briefing(page).locator('li.antwort')).toHaveCount(0);
+}
+
+test('an answer can be deleted after a question', async ({ page }) => {
+  const repo = await openSeeded(page, DAY, { files: { [NOTE]: WITH_ANSWER } });
+  await expect(briefing(page).locator('li.antwort')).toHaveText(/Antwort \(29\.10\.\): Muster folgt/);
+  await deleteTheAnswer(page);
+  await settled(page);
+  await sendToBackground(page);
+  await expect.poll(() => repo.puts.filter((put) => put.path === NOTE).at(-1)?.text).toBe(NOTE_TEXT);
+  expect(repo.unhandled).toEqual([]);
+});
+
+test('an answer deleted without network stays deleted and goes up later', async ({ page }) => {
+  const repo = await openSeeded(page, DAY, { files: { [NOTE]: WITH_ANSWER } });
+  await expect(briefing(page).locator('li.antwort')).toHaveCount(1);
+  repo.offline = true;
+  await deleteTheAnswer(page);
+  await settled(page);
+  await expect.poll(() => queuedText(page, NOTE)).toBe(NOTE_TEXT);
+  await page.reload();
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await expect(briefing(page).locator('li.antwort')).toHaveCount(0);
+  repo.offline = false;
+  await networkBack(page);
+  await expect.poll(() => repo.puts.filter((put) => put.path === NOTE).at(-1)?.text).toBe(NOTE_TEXT);
+});
+
+test('Escape on the delete question in the big view closes only the question', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [NOTE]: WITH_ANSWER } });
+  await expect(briefing(page).locator('li.antwort')).toHaveCount(1);
+  await button(page, 'Briefing durchgehen').click();
+  await twoFrames(page);
+  await pencil(page, ANSWER_NAME).click();
+  await editField(page).fill('');
+  await button(page, 'Speichern').click();
+  const dialog = page.getByRole('dialog', { name: 'Antwort löschen?' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(briefing(page)).toHaveClass(/\bgross\b/);
+  await expect(editField(page)).toHaveValue('');
+  await expect(editField(page)).toBeFocused();
 });

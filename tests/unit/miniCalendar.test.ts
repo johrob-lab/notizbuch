@@ -106,7 +106,7 @@ test('every cell has the number of its day', () => {
 test('the month title is the German month name and the year', () => {
   expect(monthTitle('2026-10')).toBe('Oktober 2026');
   expect(monthTitle('2027-03')).toBe('März 2027');
-  expect(monthTitle('2026-01')).toBe('Januar 2026');
+  expect(monthTitle('2026-01')).toBe('Jänner 2026');
 });
 
 const geb = (date: string, name: string, art: 'Geburtstag' | 'Jahrestag' = 'Geburtstag'): Geburtstag => ({ date, name, art });

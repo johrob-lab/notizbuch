@@ -1,11 +1,12 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { serializePage } from '../../src/ink/svg';
-import { besprechungLayout } from '../../src/pages/layouts';
+import { besprechungLayout, meetingLayout } from '../../src/pages/layouts';
 import { openSeeded, queued } from './helpers/app';
-import { pen } from './helpers/pointer';
+import { centerOf, palm, pen } from './helpers/pointer';
 
 // Vorbereitete Punkte auf Seite 1 einer Besprechung: Sie kommen aus der Tagesnotiz (Abschnitt „Besprechungen (vorbereitet)“),
-// stehen nur auf dem Bildschirm, lassen sich abhaken und lassen den Stift durch.
+// stehen nur auf dem Bildschirm, lassen sich abhaken und lassen den Stift durch. Auf Tabellenseiten stehen sie nicht über der
+// Tabelle, sondern hinter dem Knopf „Vorbereitet (n)“ im Kopf.
 
 const test = base.extend<{ fixedToday: void; browserErrors: void }>({
   fixedToday: [
@@ -63,6 +64,26 @@ function pageText(n: number): string {
 
 const files = { [PAGE1]: pageText(1), [PAGE2]: pageText(2), [NOTE]: NOTE_TEXT };
 
+/** Eine Tabellenseite der Besprechung, wie `tablePageText` in tabelle.spec.ts. */
+function tablePageText(n: number): string {
+  const meta = { thema: 'Abstimmung Beispiel 2027', datum: TODAY, zeit: '08:00', ort: '', projekt: '', seitennr: String(n), art: 'tabelle' };
+  const layout = meetingLayout(meta);
+  return serializePage({ kind: 'besprechung', key: BASE, meta, strokes: [] }, layout.fields, layout.background());
+}
+
+/** Für die Tabellenseiten: zwei offene Aufgaben, eine erledigte, ein Zwischentitel und ein Hinweis. */
+const TABLE_NOTE = NOTE_TEXT.replace(TASK, `${TASK}\n- [ ] Muster für die Tabelle anlegen`);
+const OPEN_CARD = 'section.vorbereitet-karte';
+const BOX = '[role="checkbox"][aria-label="Liste der Sperren prüfen"]';
+/** Ein Strich in Zeile 3 der Tabelle, links, weit weg von der Karte. */
+const ROW_3: [number, number][] = [
+  [300, 360],
+  [420, 370],
+];
+
+const knopf = (page: Page) => page.getByRole('button', { name: /^Vorbereitet/ });
+const strokeCount = (page: Page) => page.evaluate(() => window.__notizbuch.currentPage().strokes.length);
+
 test('shows the prepared points on page 1 and ticks one in the daily note', async ({ page }) => {
   await openSeeded(page, hashOf(1), { files });
   await expect(card(page)).toBeVisible();
@@ -119,4 +140,82 @@ test('answers and hints under a prepared point do not show on the meeting page',
   await expect(card(page).getByText('Beispiel', { exact: true })).toHaveCount(0);
   await checkbox(page, 'Liste der Sperren prüfen').click();
   await expect.poll(async () => (await queued(page))[NOTE]).toBe(withAnswer.replace(TASK, '- [x] Liste der Sperren prüfen'));
+});
+
+test('a table page shows no prepared points over the table but a button in its head', async ({ page }) => {
+  await openSeeded(page, hashOf(1), { files: { [PAGE1]: tablePageText(1), [NOTE]: TABLE_NOTE } });
+  // Erst wenn der Knopf steht, ist die Seite als Tabelle gelesen und die Tagesnotiz auch.
+  await expect(knopf(page)).toHaveText('Vorbereitet (2)');
+  await expect(knopf(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('section.karte.vorbereitet')).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
+  // Im Kopf gleich nach „Für Excel herunterladen“.
+  const buttons = await page.locator('.kopf .seitenleiste > button').evaluateAll((els) => els.map((el) => el.textContent));
+  expect(buttons.slice(-2)).toEqual(['Für Excel herunterladen', 'Vorbereitet (2)']);
+});
+
+test('the card on a table page ticks a point and the notes page shows it ticked', async ({ page }) => {
+  await openSeeded(page, hashOf(2), { files: { [PAGE1]: pageText(1), [PAGE2]: tablePageText(2), [NOTE]: TABLE_NOTE } });
+  await knopf(page).click();
+  await expect(knopf(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(card(page).getByText('Sperren 2027')).toBeVisible();
+  await expect(card(page).getByText('Hinweis ohne Kästchen')).toBeVisible();
+  await expect(checkbox(page, 'Termin fixiert')).toBeChecked();
+  // Die Karte hängt unter dem Kopf, über der Tabelle.
+  const kopf = (await page.locator('.kopf').boundingBox())!;
+  expect((await card(page).boundingBox())!.y).toBeGreaterThanOrEqual(kopf.y + kopf.height);
+  if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT });
+
+  await checkbox(page, 'Liste der Sperren prüfen').click();
+  await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeChecked();
+  const ticked = TABLE_NOTE.replace(TASK, '- [x] Liste der Sperren prüfen');
+  await expect.poll(async () => (await queued(page))[NOTE]).toBe(ticked);
+  await expect(knopf(page)).toHaveText('Vorbereitet (1)');
+
+  await card(page).getByRole('button', { name: 'Schließen', exact: true }).click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(knopf(page)).toBeFocused();
+
+  await page.evaluate((h) => void (window.location.hash = h), hashOf(1));
+  await page.waitForFunction(() => window.__notizbuch?.currentPage?.().meta.seitennr === '1');
+  await expect(page.locator('section.karte.vorbereitet')).toBeVisible();
+  await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeChecked();
+  await expect(checkbox(page, 'Muster für die Tabelle anlegen')).not.toBeChecked();
+  await expect(knopf(page)).toHaveCount(0);
+});
+
+test('the pen draws nothing on the open card', async ({ page }) => {
+  await openSeeded(page, hashOf(1), { files: { [PAGE1]: tablePageText(1), [NOTE]: TABLE_NOTE } });
+  await knopf(page).click();
+  await expect(card(page)).toBeVisible();
+  // In der Mitte der Karte trifft ein Zeiger die Karte, nicht die Schreibfläche darunter.
+  const c = await centerOf(page, OPEN_CARD);
+  expect(await page.evaluate(({ x, y }) => document.querySelector('section.vorbereitet-karte')!.contains(document.elementFromPoint(x, y)), c)).toBe(true);
+  await pen(page).dragOn(OPEN_CARD, -160, 60);
+  await page.waitForTimeout(200);
+  expect(await strokeCount(page)).toBe(0);
+  expect((await queued(page))[PAGE1]).toBeUndefined();
+  await expect(card(page)).toBeVisible();
+});
+
+test('a hand resting on the open card while the pen writes ticks nothing', async ({ page }) => {
+  await openSeeded(page, hashOf(1), { files: { [PAGE1]: tablePageText(1), [NOTE]: TABLE_NOTE } });
+  await knopf(page).click();
+  await expect(page.locator(BOX)).toBeVisible();
+  const c = await centerOf(page, BOX);
+  const hand = palm(page);
+  await hand.downOn(BOX, c.x, c.y);
+  await pen(page).stroke(ROW_3);
+  await page.waitForTimeout(300); // Finger gelten erst 250 ms nach dem Abheben des Stifts wieder
+  await hand.upOn(BOX, c.x, c.y);
+  // Aus dem Tipp der Hand macht der Browser am Ende einen Klick an derselben Stelle. Die künstlichen Zeigerereignisse bringen ihn
+  // nicht mit, darum kommt er hier von Hand: Er darf nichts abhaken.
+  await page.locator(BOX).dispatchEvent('click', { clientX: c.x, clientY: c.y });
+  await expect.poll(() => strokeCount(page)).toBe(1); // der Stift hat geschrieben
+  await page.waitForTimeout(300);
+  await expect(page.locator(BOX)).toHaveAttribute('aria-checked', 'false');
+  expect((await queued(page))[NOTE]).toBeUndefined();
+  // Ein Tipp danach hakt ab wie sonst.
+  await checkbox(page, 'Liste der Sperren prüfen').click();
+  await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeChecked();
 });

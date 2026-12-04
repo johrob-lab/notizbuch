@@ -5,8 +5,8 @@ import { plain } from './prioritaeten';
 
 // Punkte, die Claude für eine Besprechung vorbereitet hat (aus Einladungen, Mails, Abstimmungen). Sie stehen in der Tagesnotiz
 // der Besprechung im Abschnitt `## Besprechungen (vorbereitet)`, je Besprechung ein Block `### HH:MM Thema` (die Uhrzeit darf
-// fehlen). Die Besprechungsseite zeigt sie auf Seite 1 über den Linien, wie geschrieben, nie in der Datei der Seite. Reine
-// Rechnung ohne DOM und ohne Netz.
+// fehlen). Eine Notizseite der Besprechung zeigt sie über den Linien, wie geschrieben, eine Tabellenseite hinter einem Knopf im
+// Kopf, nie in der Datei der Seite. Reine Rechnung ohne DOM und ohne Netz.
 
 /** Die Überschrift des Abschnitts in der Tagesnotiz. */
 export const VORBEREITET = 'Besprechungen (vorbereitet)';
@@ -112,4 +112,22 @@ export function vorbereitetFuer(md: string | null, base: string): VorbereitetBlo
     zeilen.push(bold ? { art: 'titel', text: plain(bold[2]) } : { art: 'text', text });
   }
   return { heading: block.heading, zeilen };
+}
+
+/**
+ * Was der Knopf im Kopf einer Tabellenseite sagt: `Vorbereitet (n)` mit n offenen Aufgaben, `Vorbereitet ✓`, wenn alle abgehakt
+ * sind, nur `Vorbereitet`, wenn der Block keine Aufgaben hat (nur Zwischentitel und Text). Ohne Block oder ohne Zeilen `null`:
+ * Dann gibt es den Knopf nicht.
+ */
+export function knopfText(block: VorbereitetBlock | null): string | null {
+  if (!block || block.zeilen.length === 0) return null;
+  let aufgaben = 0;
+  let offen = 0;
+  for (const zeile of block.zeilen) {
+    if (zeile.art !== 'aufgabe') continue;
+    aufgaben++;
+    if (!zeile.done) offen++;
+  }
+  if (aufgaben === 0) return 'Vorbereitet';
+  return offen === 0 ? 'Vorbereitet ✓' : `Vorbereitet (${offen})`;
 }

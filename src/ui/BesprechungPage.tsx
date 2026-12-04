@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Page } from '../ink/types';
 import { isValidDay } from '../lib/dates';
@@ -25,6 +26,7 @@ import { PageView, type Kopf, type KopfTools, type PageProps } from './PageView'
 import { routeHash, type Steps } from './router';
 import { useCsvDownload } from './useCsvDownload';
 import { VorbereitetCard } from './VorbereitetCard';
+import { VorbereitetKnopf } from './VorbereitetKnopf';
 
 // Eine Seite einer Besprechung: Über der Schreibfläche steht ein Formular für Thema, Datum, Zeit, Ort und Projekt, daneben
 // die Leiste für die Seiten (welche Seite von wie vielen, neue Seite, Seite löschen). Das Formular ist HTML und nicht auf
@@ -71,13 +73,15 @@ type FormProps = {
   problem: string;
   /** Der Hinweis zum Herunterladen der CSV (kein Fehler, darum eigener Absatz). */
   hinweis: string;
+  /** Der Knopf zu den vorbereiteten Punkten, nur auf Tabellenseiten nach „Für Excel herunterladen“ (`VorbereitetKnopf`). */
+  vorbereitet?: ComponentChildren;
   onAdd(): void;
   onDelete(): void;
   onArt(select: HTMLSelectElement): void;
   onDownload(): void;
 };
 
-function Form({ tools, projects, label, readOnly, locked, problem, hinweis, onAdd, onDelete, onArt, onDownload }: FormProps) {
+function Form({ tools, projects, label, readOnly, locked, problem, hinweis, vorbereitet, onAdd, onDelete, onArt, onDownload }: FormProps) {
   const { meta } = tools;
   // Solange die Seite nicht gelesen ist, lässt sich nichts ändern: Sonst entstünde neben einer Seite, die man noch nicht sieht, eine zweite.
   const ready = tools.phase === 'bereit' && !locked;
@@ -167,6 +171,7 @@ function Form({ tools, projects, label, readOnly, locked, problem, hinweis, onAd
             Für Excel herunterladen
           </button>
         )}
+        {istTabelle(meta) && vorbereitet}
       </div>
       {hinweis && (
         <p class="kopfhinweis" role="status">
@@ -353,6 +358,7 @@ export function BesprechungPage({ base: address, n, listDir, readFile, onSteps, 
         locked={locked}
         problem={problem}
         hinweis={hinweis}
+        vorbereitet={<VorbereitetKnopf engine={engine} base={base} filter={tools.filter} />}
         onAdd={() => void addPage(tools)}
         onDelete={() => void deletePage(tools)}
         onArt={(select) => void changeArt(tools, select)}
@@ -363,8 +369,12 @@ export function BesprechungPage({ base: address, n, listDir, readFile, onSteps, 
     ),
   };
 
-  // Über den Linien stehen die Punkte, die Claude für diese Besprechung in der Tagesnotiz vorbereitet hat, ab Seite 1.
-  const overlay = <VorbereitetCard engine={engine} base={base} seite={n} rect={vorbereitetRect()} />;
+  // Über den Linien stehen die Punkte, die Claude für diese Besprechung in der Tagesnotiz vorbereitet hat, ab Seite 1. Auf einer
+  // Tabellenseite lägen sie quer über der Tabelle: Dort stehen sie hinter dem Knopf im Kopf (`VorbereitetKnopf`). Die Art kennt
+  // erst die gelesene Seite, darum hängt das an den Kopfdaten, die gerade gelten. Im Vollbild gibt es den Kopf nicht und damit
+  // auch den Knopf nicht, wie „Für Excel herunterladen“.
+  const overlay = (meta: Record<string, string>) =>
+    istTabelle(meta) ? null : <VorbereitetCard engine={engine} base={base} seite={n} rect={vorbereitetRect()} />;
 
   return <PageView key={attempt} {...rest} readOnly={readOnly} layout={layout} path={path} kopf={head} overlay={overlay} />;
 }

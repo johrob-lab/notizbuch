@@ -1,5 +1,5 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { bringToForeground, networkBack, openSeeded, sendToBackground, type OpenOptions } from './helpers/app';
+import { bringToForeground, networkBack, openSeeded, queued, sendToBackground, type OpenOptions } from './helpers/app';
 
 // Die Handy-Ansicht (Gerät „iPhone“): Briefing, Termine und Suche in einer schmalen Spalte mit Reitern unten. GitHub antwortet aus
 // dem erfundenen Mini-Vault (tests/fixtures/vault/) und den Dateien hier. Heute ist in allen Tests der 29.10.2026, 12:00 Uhr (Wiener
@@ -370,4 +370,20 @@ test('in den Einstellungen schiebt die Tastatur das Formular des Zugangs samt Kn
   expect(await unterkante(page.getByRole('button', { name: 'Abbrechen' }))).toBeLessThanOrEqual(844 - 336);
   await tastatur(page, 0);
   await expect.poll(() => untenFrei(page)).toBe('8px');
+});
+
+// ---------- Eine Antwort löschen ----------
+
+test('an answer can be deleted on the iPhone', async ({ page }) => {
+  const answer = '  - Antwort (29.10.): Muster folgt %%antwort%%';
+  const [first, ...others] = POINTS;
+  await start(page, { [TERMINE]: TERMINE_TEXT, [NOTE]: noteWith(first, answer, ...others) });
+  await page.getByRole('button', { name: 'Bearbeiten: Antwort (29.10.): Muster folgt', exact: true }).click();
+  await page.getByLabel('Text bearbeiten', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Antwort löschen?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await expect(page.getByText('Antwort (29.10.): Muster folgt')).toHaveCount(0);
+  await expect.poll(async () => (await queued(page))[NOTE]).toBe(FILES[NOTE]);
 });

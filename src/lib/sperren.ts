@@ -89,11 +89,9 @@ export function neuerSperrenKey(key: string): string | null {
   return s ? sperrenKey(s) : null;
 }
 
-const SPERREN_MONATE = MONTHS.map((m, i) => (i === 0 ? 'Jänner' : m));
-
-/** Name des Monats `JJJJ-MM` auf der Sperrenseite: Hier heißt der erste Monat „Jänner“ (sonst im Notizbuch „Januar“). */
+/** Name des Monats `JJJJ-MM` auf der Sperrenseite, aus `MONTHS` (der erste Monat heißt Jänner). */
 export function sperrenMonatsname(monthKey: string): string {
-  return SPERREN_MONATE[Number(monthKey.slice(5, 7)) - 1] ?? '';
+  return MONTHS[Number(monthKey.slice(5, 7)) - 1] ?? '';
 }
 
 /** Hinweis am Knopf „Für Excel herunterladen“, wenn es die Liste der Fachlinie für das Jahr noch nicht gibt. */

@@ -1,6 +1,6 @@
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { isNotUtf8 } from '../sync/base64';
-import { OfflineError, withTimeout, type CopyClient, type CopyEntry } from '../sync/github';
+import { OfflineError, RateLimitError, withTimeout, type CopyClient, type CopyEntry } from '../sync/github';
 import { isCopyPath } from '../sync/paths';
 
 // Die Kopie des Vaults am iPad: Text jeder Notiz, die Claude durchsuchen darf, in einer eigenen IndexedDB.
@@ -190,7 +190,8 @@ export class Kopie {
         await this.#merkeZuletzt();
       }
     } catch (fehler) {
-      if (fehler instanceof OfflineError) this.#ohneNetz = true;
+      // Ein Ratenlimit gilt wie ohne Netz: Der alte Stand ist dann nicht frisch (wie `isStop` in der Engine).
+      if (fehler instanceof OfflineError || fehler instanceof RateLimitError) this.#ohneNetz = true;
       else if (nochmal && !this.#geschlossen && (fehler as { name?: unknown } | null)?.name === 'InvalidStateError') {
         // Safari hat die Verbindung im Hintergrund beendet. Jeder Schritt ist wiederholbar, also neu öffnen und einmal noch.
         try {
