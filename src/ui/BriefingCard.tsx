@@ -91,7 +91,7 @@ type State = {
    * Zeile `line` nach dem Bearbeiten (`stift`), auf die Sprechblase ihres Punkts nach dem Antworten (`antworten`), nach einer
    * Betra-Nr. ins nächste Feld für eine unter der Zeile, sonst auf die Karte (`betra`).
    */
-  focus: { line: number; ziel: 'stift' | 'antworten' | 'betra' } | null;
+  focus: { line: number; ziel: 'stift' | 'antworten' | 'betra' | 'karte' } | null;
   /** Wie viele Vorgänge laufen oder warten. */
   pending: number;
   /** Abschnitte, die jemand auf- oder zugeklappt hat, nach Überschrift. Was fehlt, gilt nach `OPEN_AT_START`. */
@@ -161,6 +161,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const askAbort = useRef<AbortController | null>(null);
   /** Der Punkt über der Antwort, die gerade gelöscht wird (im Vorgang bestimmt, im Text, auf den er wirkt). */
   const parentOfDeleted = useRef<number | null>(null);
+  const pointOfAnswer = useRef<number | null>(null);
   const root = useRef<HTMLElement>(null);
   /** Was im Eingabefeld der Bearbeitung oder der Antwort steht. Das Feld hält es selbst, die Karte erfährt es hier, ohne neu zu zeichnen. */
   const draft = useRef('');
@@ -231,14 +232,19 @@ export function BriefingCard({ engine, day, rect }: Props) {
   // Wer mit der Tastatur bearbeitet oder geantwortet hat (Enter, Escape, Abbrechen), bleibt bei der Zeile, statt dass der Fokus ins
   // Leere fällt: auf dem Stift nach dem Bearbeiten, auf der Sprechblase nach dem Antworten (die Knöpfe haben die Klasse ihres
   // Ziels). Nach einer Betra-Nr. geht er ins nächste Feld für eine weiter unten in der Karte, bereit für die nächste Nummer, und
-  // wie beim Erscheinen eines Felds kommt dessen Formular ins Bild. Gibt es keins mehr, geht er auf die Karte selbst. Erst, wenn
-  // kein Feld mehr offen ist.
+  // wie beim Erscheinen eines Felds kommt dessen Formular ins Bild. Gibt es keins mehr, geht er auf die Karte selbst. Das Ziel
+  // 'karte' geht gleich auf die Karte (nach dem Löschen einer Antwort, deren Punkt die App nicht sicher findet: ihre `line` zählt
+  // dann nicht, der Fokus landet nie auf einem anderen Punkt). Erst, wenn kein Feld mehr offen ist.
   useEffect(() => {
     const focus = state.focus;
     if (state.editing !== null || state.answering !== null || focus === null) return;
     update({ focus: null });
     const card = root.current;
     if (!card) return;
+    if (focus.ziel === 'karte') {
+      card.focus({ preventScroll: true });
+      return;
+    }
     if (focus.ziel === 'betra') {
       // Das Schreiben kann dauern (`lookupFresh` fragt GitHub). Hat inzwischen ein anderes Eingabefeld als das, aus dem eingetragen
       // wurde, den Fokus, bleibt er dort: Sonst gingen die nächsten Tasten ins nächste Feld für eine Betra-Nr.
@@ -409,7 +415,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
         after: (later) => {
           if (later.editing?.nr !== nr) return {};
           const parent = parentOfDeleted.current;
-          return { editing: null, ...(parent === null ? {} : { focus: { line: parent, ziel: 'antworten' as const } }) };
+          return { editing: null, focus: parent === null ? { line, ziel: 'karte' as const } : { line: parent, ziel: 'antworten' as const } };
         },
         saves: nr,
       },
@@ -482,7 +488,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
   /**
    * Schreibt die Antwort unter den Punkt, in der Warteschlange wie jede Änderung (`answerLine`: mit dem heutigen Tag, hinter die
    * Zeilen, die schon darunter stehen). `true`, wenn sie in der Notiz steht: Dann geht das Feld zu, und der Fokus kommt auf die
-   * Sprechblase des Punkts, an der Stelle, an der das Feld zuletzt stand. Ohne sichtbaren Text passiert nichts, und das Feld bleibt
+   * Sprechblase des Punkts, zu dem die Antwort geschrieben wurde (seine Zeile in der Notiz, in die geschrieben wird, nicht die, an
+   * der das Feld aufging: darüber kann inzwischen eine Zeile dazugekommen sein). Ohne sichtbaren Text passiert nichts, und das Feld bleibt
    * offen. Gibt es den Punkt nicht mehr, wird nichts geschrieben, das Feld geht zu, und der Text bleibt zum Kopieren stehen. Ließ
    * sich nichts schreiben (etwa ohne Netz), bleibt das Feld mit dem Text offen für einen neuen Versuch. Das alles betrifft nur das
    * Feld, aus dem gesendet wurde: Hat jemand während des Sendens abgebrochen und ein neues Feld geöffnet, bleibt das neue, wie es
@@ -499,9 +506,18 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const outcome = await act(
       (latest) => {
         const result = answerLine(latest, a.line, a.source, text, todayVienna());
-        return result.ok ? { text: result.text } : 'stale';
+        if (!result.ok) return 'stale';
+        // `answerLine` fügt unter dem Punkt ein: Er behält seine Zeile.
+        pointOfAnswer.current = findAnswerPoint(latest, a.source, a.line)?.line ?? null;
+        return { text: result.text };
       },
-      { after: (later) => (later.answering && sending(later) ? { answering: null, focus: { line: later.answering.line, ziel: 'antworten' } } : {}) },
+      {
+        after: (later) => {
+          if (!later.answering || !sending(later)) return {};
+          const point = pointOfAnswer.current;
+          return { answering: null, focus: point === null ? { line: a.line, ziel: 'karte' as const } : { line: point, ziel: 'antworten' as const } };
+        },
+      },
     );
     if (outcome === 'written') {
       announceNoteWrite(engine, path, ownListener.current);

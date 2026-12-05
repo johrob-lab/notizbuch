@@ -667,6 +667,19 @@ describe('Antworten', () => {
     expect(answerField(host)).toBeNull();
   });
 
+  test('nach Senden steht der Fokus auf der Sprechblase des Punkts, auch wenn darüber inzwischen eine Zeile dazukam', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME2);
+    typeAnswer(host, 'Muster folgt');
+    const fresh = note.replace(`${TASK2}\n`, `- [ ] Neue Zeile oben\n${TASK2}\n`);
+    fake.engine.lookupFresh.mockImplementationOnce(async () => ({ text: fresh, unknown: false }));
+    submitAnswer(host);
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    await settled(host);
+    expect(fake.engine.write.mock.calls[0][1]).toContain(`${TASK2}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
+    await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME2)));
+  });
+
   test('bricht man beim Senden ab und ist der erste Punkt dann weg, bleibt das neue Feld, und unten steht nie der abgebrochene Text', async () => {
     /** Erstes Senden an NAME1, das beim Lesen hängt, Abbrechen, neues Feld an NAME2 mit Text. Dann steht `newest` in der Notiz. */
     async function cancelledWhileReading(newest: string) {
@@ -999,6 +1012,20 @@ describe('Antwort löschen', () => {
     await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note, 'md'));
     await settled(host);
     expect(editField(host)).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME1)));
+  });
+
+  test('nach Löschen einer Antwort unter einem Punkt mit Unterpunkt steht der Fokus auf der Sprechblase des Punkts', async () => {
+    const mitUnter = note.replace(`${TASK1}\n`, `${TASK1}\n  - [ ] Muster Unterpunkt\n${ANSWER}\n`);
+    const fake = fakeEngine({ text: mitUnter, unknown: false });
+    const host = mount(fake.as);
+    await loaded(host);
+    await settled(host);
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    dialogButton('Löschen').click();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note.replace(`${TASK1}\n`, `${TASK1}\n  - [ ] Muster Unterpunkt\n`), 'md'));
+    await settled(host);
     await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME1)));
   });
 
