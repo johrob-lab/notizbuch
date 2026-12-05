@@ -160,12 +160,15 @@ function partnerOf(from: Indexed, at: number, to: Indexed): number {
 /**
  * Löst einen Konfliktbereich auf, in dem eine Seite nur Haken und Marker geändert hat (`onlyMarks`), auch wenn die andere
  * dort eingefügt oder gelöscht hat, was `resolveLines` nicht kann. Es gilt die Fassung der anderen Seite, und jede Zeile,
- * die sie unverändert gelassen hat, bekommt die Haken und Marker der ersten. Hat die andere Seite eine solche Zeile
- * ebenfalls geändert, gehört dazu in ihrem Stück die Zeile an derselben Stelle, wenn das Stück Zeile gegen Zeile tauscht und
- * die Zeile dort so lautet wie auf der ersten Seite oder zu genau einer Zeile von `base` passt (`fitsOnce`), sonst die eine
- * Zeile, die dieselbe Zeile ist (`partnerOf`); ihre übrigen Zeilen dort bleiben, wie sie sind. Beide Fassungen vereint
- * `combineLine`. Gelöscht, umgeschrieben, nicht eindeutig zu finden oder verschieden geändert gibt `null`. Haben beide
- * Seiten nur Haken und Marker geändert, gilt die Fassung von `theirs` mit den Änderungen von `ours`.
+ * die sie nach dem Zeilenvergleich (`diffIndices`) unverändert gelassen hat, bekommt die Haken und Marker der ersten. Gleiche
+ * Zeilen sind für diesen Vergleich austauschbar, die Haken und Marker können so auf einer gleich lautenden Zeile landen.
+ * Liegt eine Zeile, die die erste Seite geändert hat, in einem Stück, das die andere Seite geändert hat, wird ihre Fassung
+ * dort so bestimmt: Tauscht das Stück Zeile gegen Zeile, ist es die Zeile an derselben Stelle, aber nur, wenn sie so lautet
+ * wie auf der ersten Seite oder zu genau einer Zeile von `base` passt (`fitsOnce`), sonst gibt es `null`. Hat die andere
+ * Seite dort eingefügt oder gelöscht, ist es die eine Zeile, die dieselbe Zeile ist (`partnerOf`). Die übrigen Zeilen des
+ * Stücks bleiben, wie sie sind. Beide Fassungen vereint `combineLine`. Gelöscht, umgeschrieben, nicht eindeutig zu finden
+ * oder verschieden geändert gibt `null`. Haben beide Seiten nur Haken und Marker geändert, gilt die Fassung von `theirs`
+ * mit den Änderungen von `ours`.
  */
 function resolveMarks(ours: string[], base: string[], theirs: string[]): string[] | null {
   const marked = onlyMarks(base, ours) ? ours : onlyMarks(base, theirs) ? theirs : null;
@@ -208,14 +211,23 @@ function resolveMarks(ours: string[], base: string[], theirs: string[]): string[
  * dort, wo sich die Änderungen überschneiden oder berühren, Zeilen nur abgehakt oder ihren Markern Wörter angehängt
  * (dieselbe Zeile, `isSameLine`), gilt die Fassung der anderen Seite mit allem, was diese eingefügt, gelöscht oder
  * umgeschrieben hat, und jede Zeile, die die andere Seite unverändert ließ, bekommt die Haken und Marker der ersten.
- * Hat die andere Seite eine solche Zeile ebenfalls nur abgehakt oder markiert, gelten beide: das Kästchen der einen
- * und die Marker der anderen, gleiche Änderungen einmal, auch wenn die andere Seite daneben Zeilen eingefügt hat.
+ * Hat die andere Seite eine solche Zeile ebenfalls nur abgehakt oder markiert und lässt sich ihre Fassung eindeutig
+ * zuordnen, gelten beide: das Kästchen der einen und die Marker der anderen, gleiche Änderungen einmal, auch wenn die
+ * andere Seite daneben Zeilen eingefügt hat.
  *
  * Alles andere, was sich überschneidet oder berührt, scheitert mit `{ ok: false }`, statt eine Seite still zu
  * verwerfen: dieselbe Zeile verschieden geändert (auch Kästchen oder Marker auf beiden Seiten verschieden), eine
- * abgehakte oder markierte Zeile auf der anderen Seite gelöscht, umgeschrieben oder nicht genau einmal wiederzufinden,
+ * abgehakte oder markierte Zeile auf der anderen Seite gelöscht, umgeschrieben oder nicht eindeutig zuzuordnen,
  * an derselben Stelle auf beiden Seiten eingefügt, eine Einfügung oder Löschung direkt neben einer Änderung der
  * anderen Seite, die mehr als Haken und Marker ist.
+ *
+ * Was eine Stelle, eine gleiche Änderung oder eine unveränderte Zeile ist, entscheidet der Vergleich ganzer Zeilen
+ * (node-diff3). Für ihn ist eine abgehakte oder markierte Zeile eine andere Zeile, und gleiche Zeilen sind austauschbar.
+ * Kommt ein Text mehrmals vor, kann er die Zeilen anders paaren, als sie geändert wurden: Dann kann ohne Konflikt eine
+ * auf der anderen Seite gelöschte Zeile zurückkommen oder ein Haken auf einer gleich lautenden Zeile landen. Eine
+ * gelöschte Zeile mit einer neuen an ihrer Stelle ist für ihn eine ersetzte Zeile: Tun das beide Seiten an
+ * Nachbarzeilen, gilt für jede Zeile die Änderung ihrer Seite, auch wenn eine neue Antwort so unter einen anderen
+ * Punkt rückt.
  *
  * Ohne Vergleich geht es nur, wenn eine Seite nichts geändert hat oder beide gleich sind. Hat sonst eine der
  * drei Fassungen mehr als `MAX_LINES` Zeilen, scheitert es ebenfalls.
