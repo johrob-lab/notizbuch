@@ -223,10 +223,10 @@ function resolveMarks(ours: string[], base: string[], theirs: string[]): string[
  *
  * Was eine Stelle, eine gleiche Änderung oder eine unveränderte Zeile ist, entscheidet der Vergleich ganzer Zeilen
  * (node-diff3). Für ihn ist eine abgehakte oder markierte Zeile eine andere Zeile, und gleiche Zeilen sind austauschbar.
- * Kommt ein Text mehrmals vor, kann er die Zeilen anders paaren, als sie geändert wurden: Dann kann ohne Konflikt eine
- * auf der anderen Seite gelöschte Zeile zurückkommen oder ein Haken auf einer gleich lautenden Zeile landen. Eine
- * gelöschte Zeile mit einer neuen an ihrer Stelle ist für ihn eine ersetzte Zeile: Tun das beide Seiten an
- * Nachbarzeilen, gilt für jede Zeile die Änderung ihrer Seite, auch wenn eine neue Antwort so unter einen anderen
+ * Kommt ein Text mehrmals vor, kann der Vergleich die Zeilen anders paaren, als sie geändert wurden: Dann kann ohne
+ * Konflikt eine auf der anderen Seite gelöschte Zeile zurückkommen oder ein Haken auf einer gleich lautenden Zeile
+ * landen. Eine gelöschte Zeile mit einer neuen an ihrer Stelle ist für ihn eine ersetzte Zeile: Tun das beide Seiten
+ * an Nachbarzeilen, gilt für jede Zeile die Änderung ihrer Seite, auch wenn eine neue Antwort so unter einen anderen
  * Punkt rückt.
  *
  * Ohne Vergleich geht es nur, wenn eine Seite nichts geändert hat oder beide gleich sind. Hat sonst eine der

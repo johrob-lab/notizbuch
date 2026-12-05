@@ -631,7 +631,7 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
     const before = new Map([...owners(a), ...owners(b)]);
     if ([...owners(out)].some(([answer, owner]) => before.get(answer) !== owner)) problems.push(`Antwort unter anderem Punkt: ${detail}`);
 
-    // Über den Plan hinaus, damit auch verlorene Haken und Markerwörter auffallen:
+    // Zusätzlich zu (a) bis (d), damit auch verlorene Haken und Markerwörter auffallen:
     // (e) Kein Haken geht verloren: Je sichtbarem Text stehen mindestens so viele Haken im Ergebnis, wie es Punkte mit diesem Text
     // gibt, die beide Seiten behalten und eine abgehakt hat.
     for (const text of new Set(kept.map(({ point }) => point.text))) {
