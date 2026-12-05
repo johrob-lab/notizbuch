@@ -117,10 +117,12 @@ type Props = PageProps & {
    * Bauteile, die über der Schreibfläche liegen und mit der Seite wandern und zoomen (die Karten der Tagesseite). Sie
    * stehen in Seiteneinheiten, 1192 mal 1590 Punkte groß. Der Stift schreibt nicht in den Rechtecken der Karten (`Layout.cards`).
    * Eine Seite mit Kopfdaten kann sie nach ihnen richten: Dann ist `overlay` eine Funktion der Kopfdaten, die gerade gelten (die
-   * Besprechung zeigt die vorbereiteten Punkte nur auf Notizseiten). Die Ebene der Karten bleibt dabei stehen, auch wenn die
+   * Besprechung zeigt die vorbereiteten Punkte nur auf Notizseiten). `gelesen` ist `false`, solange die Seitendatei noch geladen
+   * wird: Dann kennt die Funktion die Art der Seite noch nicht und zeigt besser nichts, sonst läge die Handschrift kurz über einer
+   * Tabelle. Die Ebene der Karten bleibt dabei stehen, auch wenn die
    * Funktion nichts zeigt: Was nach einem Wechsel der Art dazukommt, liegt so gleich an seiner Stelle.
    */
-  overlay?: ComponentChildren | ((meta: Record<string, string>) => ComponentChildren);
+  overlay?: ComponentChildren | ((meta: Record<string, string>, gelesen: boolean) => ComponentChildren);
   /**
    * SVG nur für den Bildschirm, über dem Hintergrund und der Markierung für heute: die Geburtstage, Termine und Prioritäten in
    * Woche und Monat und die Geburtstage in der Kopfzeile der Tagesseite. Es kommt nie in die Datei. Ändert es sich, zeigt die
@@ -656,7 +658,7 @@ export function PageView(p: Props) {
             {lesen.ebene}
             {overlay && (
               <div class="karten" ref={cards}>
-                {typeof overlay === 'function' ? overlay(meta) : overlay}
+                {typeof overlay === 'function' ? overlay(meta, phase !== 'laden') : overlay}
               </div>
             )}
             {lesen.karte}
