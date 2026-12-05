@@ -83,3 +83,13 @@ test('am nächsten Tag heißt Morgen jetzt Heute und der alte Tag fehlt', async 
   expect(host.textContent).toContain('Schulung Beispiel');
   expect(host.textContent).not.toContain('Runde Werkstatt');
 });
+
+test('der Ort steht ohne Leerzeichen in seinem eigenen span', async () => {
+  const engine = fakeEngine({
+    [TERMINE_PATH]: { text: '- 2026-10-29 14:00 bis 15:00 | Runde Werkstatt | Musterraum | Outlook', unknown: false },
+  });
+  const host = await mount(engine, '2026-10-29');
+  const ort = host.querySelector('li span.ort');
+  expect(ort?.textContent).toBe('Musterraum');
+  expect(host.querySelector('li')?.textContent).toBe('14:00 bis 15:00 Runde Werkstatt Musterraum');
+});

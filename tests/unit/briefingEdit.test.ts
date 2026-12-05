@@ -406,6 +406,14 @@ test('answerParentLine findet den Punkt über Antworten und Hinweisen, sonst nul
   expect(answerParentLine(NOTE, 2)).toBe(0);
   expect(answerParentLine('## Abschnitt\n  - Antwort (29.10.): ohne Punkt %%antwort%%\n', 1)).toBeNull();
 });
+test('answerParentLine nimmt den nächsten weniger eingerückten Punkt', () => {
+  const MIT_UNTER = '- [ ] Punkt\n  - [ ] Unterpunkt\n  - Antwort (29.10.): A %%antwort%%\n';
+  expect(answerParentLine(MIT_UNTER, 2)).toBe(0);
+  const UNTER_ANTWORT = '- [ ] Punkt\n  - [ ] Unterpunkt\n    - Antwort (29.10.): B %%antwort%%\n';
+  expect(answerParentLine(UNTER_ANTWORT, 2)).toBe(1);
+  expect(answerParentLine('## Abschnitt\n  - Antwort (29.10.): C %%antwort%%\n', 1)).toBeNull();
+  expect(answerParentLine('- [ ] Punkt\n\n  - Antwort (29.10.): D %%antwort%%\n', 2)).toBeNull();
+});
 test('deleteAnswerLine löscht keinen Punkt, auch wenn er den Marker antwort trägt', () => {
   expect(deleteAnswerLine('- [ ] Punkt %%antwort%%\n', 0, '- [ ] Punkt %%antwort%%')).toEqual({ ok: false });
 });

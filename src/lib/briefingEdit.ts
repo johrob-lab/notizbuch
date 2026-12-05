@@ -319,12 +319,18 @@ export function deleteAnswerLine(latest: string | null, line: number, shown: str
 }
 
 /**
- * Der Punkt, unter dem die Antwort in Zeile `line` steht: von dort aufwärts über alle Antworten und Hinweise, die erste andere
- * Zeile, wenn sie ein Listenpunkt ist. `null`, wenn dort etwas anderes steht (eine Überschrift, eine Leerzeile): Weiter geht es nicht.
+ * Der Punkt, zu dem die Antwort in Zeile `line` gehört: von dort aufwärts die erste Zeile mit kleinerem Einzug als die Antwort.
+ * Zeilen mit gleichem oder größerem Einzug (Unterpunkte, andere Antworten, Hinweise) werden übersprungen. Ist diese Zeile ein
+ * Listenpunkt (keine Antwort, kein Hinweis), ist sie der Punkt. `null`, wenn vorher eine Leerzeile kommt oder dort etwas anderes
+ * steht (eine Überschrift): Weiter geht es nicht, und die App rät keinen anderen Punkt.
  */
 export function answerParentLine(md: string, line: number): number | null {
   const lines = md.split('\n');
-  let at = line - 1;
-  while (at >= 0 && isAnswerOrHint(lines[at])) at--;
-  return at >= 0 && isItemLine(lines[at]) ? at : null;
+  const depth = indentWidth(lines[line] ?? '');
+  for (let at = line - 1; at >= 0; at--) {
+    if (lines[at].trim() === '') return null;
+    if (indentWidth(lines[at]) >= depth) continue;
+    return isItemLine(lines[at]) && !isAnswerOrHint(lines[at]) ? at : null;
+  }
+  return null;
 }

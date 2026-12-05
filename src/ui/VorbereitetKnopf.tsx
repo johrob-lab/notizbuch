@@ -10,7 +10,7 @@ import { useVorbereitet } from './useVorbereitet';
 // offenen Aufgaben, „Vorbereitet ✓“, wenn alle abgehakt sind, nur „Vorbereitet“ ohne Aufgaben, ohne vorbereitete Punkte kein Knopf.
 // Ein Tipp öffnet eine Karte mit allen Punkten der Besprechung in normaler Schrift, auf jeder Tabellenseite gleich. Ihre Kästchen
 // haken ab wie die Handschrift (`useVorbereitet`: Tagesnotiz, gleiche Warteschlange). „Schließen“, ein zweiter Tipp auf den Knopf
-// oder Escape schließen sie, nach „Schließen“ und Escape geht der Fokus zurück an den Knopf.
+// oder Escape (in der Karte oder am Knopf) schließen sie, nach „Schließen“ und Escape in der Karte geht der Fokus zurück an den Knopf.
 //
 // Die Karte hängt unter dem Kopf über der Bühne (app.css). Sie liegt nicht auf der Schreibfläche: Wo sie liegt, schreibt der Stift
 // nicht. Die Hand, die beim Schreiben auf ihr aufliegt, hält das Tor der Seite ab wie im Fenster „Frag Claude“ (`watchHand`): Was
@@ -58,6 +58,12 @@ export function VorbereitetKnopf({ engine, base, filter }: Props) {
         aria-expanded={zeigt}
         aria-controls={zeigt ? id : undefined}
         onClick={() => setOffen((jetzt) => !jetzt)}
+        onKeyDown={(e) => {
+          // Escape am Knopf schließt die offene Karte, der Fokus bleibt auf dem Knopf.
+          if (e.key !== 'Escape' || e.defaultPrevented || !zeigt) return;
+          e.preventDefault();
+          setOffen(false);
+        }}
       >
         {text}
       </button>

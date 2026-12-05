@@ -563,10 +563,19 @@ body {
 #app > .fensterhinweis {
   flex: none;
   margin: 0;
-  padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   border-bottom: 1px solid #ecd9a0;
   background: var(--hinweis);
   font-size: 15px;
+}
+
+/*
+ * Am iPhone steht das Band ganz oben und hält deshalb selbst die Aussparung frei (oben `env(safe-area-inset-top)`). Der Kopf des
+ * Handys darunter braucht diesen Rand nicht noch einmal, sonst wäre er doppelt; ihm bleiben die normalen 8 px. Am iPad ist der
+ * obere Rand 0, dort ändert sich nichts. Mit `#app` gewinnt die Regel gegen `.handy .handy-kopf`, ohne `!important`.
+ */
+#app > .fensterhinweis + .inhalt .handy .handy-kopf {
+  padding-top: 8px;
 }
 
 /* Mit Hinweis (das Fenster liest nur, oder der Zugang wird umgestellt) schweben die Meldungen unter dem Hinweis, damit sie ihn nicht verdecken. */

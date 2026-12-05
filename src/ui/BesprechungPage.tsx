@@ -371,10 +371,11 @@ export function BesprechungPage({ base: address, n, listDir, readFile, onSteps, 
 
   // Über den Linien stehen die Punkte, die Claude für diese Besprechung in der Tagesnotiz vorbereitet hat, ab Seite 1. Auf einer
   // Tabellenseite lägen sie quer über der Tabelle: Dort stehen sie hinter dem Knopf im Kopf (`VorbereitetKnopf`). Die Art kennt
-  // erst die gelesene Seite, darum hängt das an den Kopfdaten, die gerade gelten. Im Vollbild gibt es den Kopf nicht und damit
+  // erst die gelesene Seite, darum hängt das an den Kopfdaten, die gerade gelten und daran, dass die Seite gelesen ist: Beim
+  // Laden zeigt die Besprechung keine Handschrift, sonst läge sie kurz über einer Tabellenseite. Im Vollbild gibt es den Kopf nicht und damit
   // auch den Knopf nicht, wie „Für Excel herunterladen“.
-  const overlay = (meta: Record<string, string>) =>
-    istTabelle(meta) ? null : <VorbereitetCard engine={engine} base={base} seite={n} rect={vorbereitetRect()} />;
+  const overlay = (meta: Record<string, string>, gelesen: boolean) =>
+    gelesen && !istTabelle(meta) ? <VorbereitetCard engine={engine} base={base} seite={n} rect={vorbereitetRect()} /> : null;
 
   return <PageView key={attempt} {...rest} readOnly={readOnly} layout={layout} path={path} kopf={head} overlay={overlay} />;
 }
