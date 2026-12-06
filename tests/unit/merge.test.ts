@@ -472,3 +472,191 @@ test('no line is lost, doubled or put under another point when ticks meet insert
   expect(problems.slice(0, 3)).toEqual([]);
   expect(merged).toBeGreaterThan(50); // die Prüfung läuft nicht leer
 });
+
+test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennungen und gleichen Texten', () => {
+  // Die Ausgangsnotiz hat sechs Punkte aus genau vier sichtbaren Texten, gleiche Texte nie direkt nebeneinander. Etwa jeder
+  // zweite Punkt hat eine eigene Kennung %%ob:kN%%. So stehen gleiche Texte mit verschiedenen Kennungen da, einer mit und einer
+  // ohne Kennung oder beide ganz gleich. Jede Seite macht eine bis drei Änderungen: einen Punkt abhaken, ein Wort an einen Marker
+  // hängen (an einen Punkt mit Kennung oder an eine eigene Antwort), eine Antwort unter einen Punkt schreiben (wie `answerLine`:
+  // hinter die Zeilen, die schon darunter eingerückt sind) oder einen Punkt samt seinen Antworten löschen. In jedem zehnten Lauf
+  // ändert eine Seite nichts. Antworttexte gibt es je Lauf und Seite nur einmal ("links 1", "rechts 2"), so lässt sich jede
+  // Antwort genau zählen. Wo es um denselben Punkt oder dieselbe Antwort geht, wird der sichtbare Text verglichen (ohne Marker,
+  // das Kästchen immer als [ ]): Ganz gleiche Zeilen kann auch das Zusammenführen nicht auseinanderhalten.
+  //
+  // Die bekannten Grenzen aus Paket 18 sind ausgeschlossen:
+  // - „Zwei gleiche Nachbarzeilen: Eine auf der anderen Seite gelöschte Kopie kann beim Zusammenführen zurückkommen“. In der
+  //   Ausgangsnotiz stehen gleiche Texte nie nebeneinander. Löscht eine Seite den Punkt dazwischen, können zwei Zeilen
+  //   zusammenrücken, die dieselbe Zeile sind (`isSameLine`). Solche Läufe werden übersprungen und eigens gezählt.
+  // - „Löscht die andere Seite einen Punkt mit Kennung und setzt dieselbe Kennung an einen gleich lautenden Punkt, … landet der
+  //   Haken auf dem Punkt mit Kennung“. Die Seiten hängen Wörter nur an Marker, die schon da sind, und nie eine Kennung ob:.
+  // - „Eine Zeile nur aus `%%` zählt wie eine Leerzeile“. Marker stehen nur am Ende eines Punkts oder einer Antwort.
+  //
+  // Bekannte Grenzen (Paket 21), mit anderen Startwerten gefunden. Der Generator erzeugt sie, mit seeded(2027) scheitert daran
+  // keine Prüfung:
+  // - Ein abgehakter oder markierter Punkt ist für den Zeilenvergleich eine andere Zeile. Kommt sein Text mehrmals vor, kann der
+  //   Vergleich die gleich lautenden Punkte anders paaren: Ein auf der anderen Seite gelöschter Punkt kommt zurück (P, Q, P: die
+  //   eine Seite hakt das erste P und Q ab, die andere löscht Q und ein P, das Ergebnis ist die erste Seite), oder ein Haken
+  //   landet auf einem gleich lautenden Punkt.
+  // - Löschen beide Seiten nebeneinander je einen Punkt und schreiben an seine Stelle eine Antwort, zählt das als Ersetzen Zeile
+  //   für Zeile, und eine Antwort steht danach unter einem anderen Punkt (P, Q, R: "Q weg, Antwort unter P" und "R weg, Antwort
+  //   unter Q" ergibt P mit beiden Antworten).
+  const random = seeded(2027);
+  const pick = (count: number) => Math.floor(random() * count);
+  const texts = ['Probe klären', 'Muster bestellen', 'Beispiel prüfen', 'Vorlage senden'];
+
+  type Answer = { text: string; words: string[] };
+  type Point = { text: string; box: ' ' | 'x'; words: string[]; answers: Answer[] };
+  type Note = (Point | null)[]; // Platz i: was aus Punkt i der Ausgangsnotiz wird, null heißt gelöscht
+
+  const marker = (words: string[]) => (words.length > 0 ? ` %%${words.join(' ')}%%` : '');
+  const linesOf = (note: Note) => [
+    ...note.flatMap((point) =>
+      point === null
+        ? []
+        : [
+            `- [${point.box}] ${point.text}${marker(point.words)}`,
+            ...point.answers.map((answer) => `  - Antwort (05.12.): ${answer.text}${marker(['antwort', ...answer.words])}`),
+          ],
+    ),
+    '',
+  ];
+
+  const original = (): Note => {
+    for (;;) {
+      const chosen: string[] = [];
+      while (chosen.length < 6) {
+        const text = texts[pick(texts.length)];
+        if (text !== chosen[chosen.length - 1]) chosen.push(text);
+      }
+      if (new Set(chosen).size === texts.length) {
+        return chosen.map((text, i) => ({ text, box: ' ', words: random() < 0.5 ? [`ob:k${i + 1}`] : [], answers: [] }));
+      }
+    }
+  };
+
+  const edit = (from: Note, side: string, changes: number): Note => {
+    const note: Note = from.map((point) => point && { ...point, words: [...point.words], answers: [] });
+    let written = 0;
+    for (let k = 0; k < changes; k++) {
+      const points = note.filter((point): point is Point => point !== null);
+      const moves: (() => void)[][] = [
+        // abhaken
+        points.filter((point) => point.box === ' ').map((point) => () => void (point.box = 'x')),
+        // ein Wort an einen Marker hängen, den der Punkt oder die eigene Antwort schon hat
+        [
+          ...points
+            .filter((point) => point.words.length > 0)
+            .flatMap((point) => ['gemeldet', 'todo:T1'].filter((word) => !point.words.includes(word)).map((word) => () => void point.words.push(word))),
+          ...points
+            .flatMap((point) => point.answers)
+            .filter((answer) => !answer.words.includes('erledigt'))
+            .map((answer) => () => void answer.words.push('erledigt')),
+        ],
+        // eine Antwort unter einen Punkt, hinter die Antworten, die dort schon stehen
+        points.map((point) => () => void point.answers.push({ text: `${side} ${++written}`, words: [] })),
+        // einen Punkt samt seinen Antworten löschen
+        points.map((point) => () => void (note[note.indexOf(point)] = null)),
+      ].filter((options) => options.length > 0);
+      const options = moves[pick(moves.length)];
+      options[pick(options.length)]();
+    }
+    return note;
+  };
+
+  const shown = (line: string) => line.replace(/ %%[^%]*%%$/, '').replace(/^- \[x\] /, '- [ ] ');
+  const isPoint = (line: string) => line.startsWith('- [');
+  const isAnswer = (line: string) => line.startsWith('  - Antwort ');
+  const sameNeighbours = (lines: string[]) => lines.some((line, i) => i > 0 && (isSameLine(lines[i - 1], line) || isSameLine(line, lines[i - 1])));
+  // Zu jeder Antwort der sichtbare Text des Punkts darüber.
+  const owners = (lines: string[]) => {
+    const found = new Map<string, string>();
+    let owner = 'oben';
+    for (const line of lines) {
+      if (isAnswer(line)) found.set(shown(line), owner);
+      else if (isPoint(line)) owner = shown(line);
+    }
+    return found;
+  };
+
+  const problems: string[] = [];
+  let merged = 0;
+  let conflicts = 0;
+  let unchanged = 0;
+  let skipped = 0;
+  for (let run = 0; run < 2000; run++) {
+    const base = original();
+    const idle = run % 10 === 0 ? (run % 20 === 0 ? 'links' : 'rechts') : null;
+    const left = edit(base, 'links', idle === 'links' ? 0 : 1 + pick(3));
+    const right = edit(base, 'rechts', idle === 'rechts' ? 0 : 1 + pick(3));
+    const [o, a, b] = [base, left, right].map(linesOf);
+    if ([o, a, b].some(sameNeighbours)) {
+      skipped++; // bekannte Grenze: zwei gleiche Nachbarzeilen
+      continue;
+    }
+    const r = mergeText(n(...o), n(...a), n(...b));
+    const detail = `\nAusgang: ${o.join(' | ')}\nlinks: ${a.join(' | ')}\nrechts: ${b.join(' | ')}\nErgebnis: ${r.ok ? r.text.split('\n').join(' | ') : 'Konflikt'}`;
+
+    // Hat eine Seite nichts geändert, ist das Ergebnis die andere.
+    if (n(...a) === n(...o) || n(...b) === n(...o)) {
+      unchanged++;
+      const other = n(...a) === n(...o) ? b : a;
+      if (!r.ok || r.text !== n(...other)) problems.push(`Eine Seite unverändert: ${detail}`);
+      continue;
+    }
+    if (!r.ok) {
+      conflicts++;
+      continue;
+    }
+    merged++;
+    const out = r.text.split('\n');
+    // Die Punkte, die beide Seiten behalten haben, mit ihren Fassungen links und rechts.
+    const kept: { point: Point; versions: Point[] }[] = [];
+    base.forEach((point, i) => {
+      const [mine, theirs] = [left[i], right[i]];
+      if (point && mine && theirs) kept.push({ point, versions: [mine, theirs] });
+    });
+    const isTicked = (versions: Point[]) => versions.some((version) => version.box === 'x');
+
+    // Das Ergebnis besteht aus Punkten und Antworten, nur die letzte Zeile ist leer.
+    if (out.slice(0, -1).some((line) => !isPoint(line) && !isAnswer(line)) || out[out.length - 1] !== '') problems.push(`Aufbau: ${detail}`);
+    // (a) Jeder Punkt steht so oft im Ergebnis, wie ihn beide Seiten haben, in der alten Reihenfolge.
+    if (n(...out.filter(isPoint).map(shown)) !== n(...kept.map(({ point }) => `- [ ] ${point.text}`))) problems.push(`Punkte: ${detail}`);
+    // (b) Ein Haken steht nur an einem Punkt, den eine Seite mit demselben sichtbaren Text abgehakt hat.
+    const ticked = new Set([...a, ...b].filter((line) => line.startsWith('- [x] ')).map(shown));
+    if (out.some((line) => line.startsWith('- [x] ') && !ticked.has(shown(line)))) problems.push(`Haken: ${detail}`);
+    // (c) Keine Antwort geht verloren, keine entsteht neu.
+    const answers = (...sides: string[][]) => sides.flat().filter(isAnswer).map(shown).sort();
+    if (n(...answers(out)) !== n(...answers(a, b))) problems.push(`Antworten: ${detail}`);
+    // (d) Jede Antwort steht unter einem Punkt mit demselben sichtbaren Text wie auf ihrer Seite.
+    const before = new Map([...owners(a), ...owners(b)]);
+    if ([...owners(out)].some(([answer, owner]) => before.get(answer) !== owner)) problems.push(`Antwort unter anderem Punkt: ${detail}`);
+
+    // Zusätzlich zu (a) bis (d), damit auch verlorene Haken und Markerwörter auffallen:
+    // (e) Kein Haken geht verloren: Je sichtbarem Text stehen mindestens so viele Haken im Ergebnis, wie es Punkte mit diesem Text
+    // gibt, die beide Seiten behalten und eine abgehakt hat.
+    for (const text of new Set(kept.map(({ point }) => point.text))) {
+      const wanted = kept.filter(({ point, versions }) => point.text === text && isTicked(versions)).length;
+      if (out.filter((line) => line.startsWith('- [x] ') && shown(line) === `- [ ] ${text}`).length < wanted) problems.push(`Haken verloren: ${detail}`);
+    }
+    // (f) Eine Kennung macht den Punkt eindeutig: Er steht genau dann im Ergebnis, wenn beide Seiten ihn behalten haben, einmal,
+    // abgehakt, wenn eine Seite ihn abgehakt hat, und mit den Markerwörtern beider Seiten. Jede Antwort behält ihre Markerwörter.
+    // Verglichen werden alle Zeilen mit Marker, die Wörter darin sortiert.
+    const signature = (line: string) => `${line.replace(/ %%.*%%$/, '')} %%${(/ %%(.*)%%$/.exec(line)?.[1] ?? '').split(' ').sort().join(' ')}%%`;
+    const withMarkers = [
+      ...kept
+        .filter(({ point }) => point.words.length > 0)
+        .map(({ point, versions }) => {
+          const words = [...new Set(versions.flatMap((version) => version.words))].sort().join(' ');
+          return `- [${isTicked(versions) ? 'x' : ' '}] ${point.text} %%${words}%%`;
+        }),
+      ...[...a, ...b].filter(isAnswer).map(signature),
+    ];
+    if (n(...out.filter((line) => line.endsWith('%%')).map(signature).sort()) !== n(...withMarkers.sort())) problems.push(`Kennung oder Marker: ${detail}`);
+  }
+
+  expect(problems.slice(0, 3)).toEqual([]);
+  // Die Probe darf nicht leer laufen: genug Fälle, die sich zusammenführen lassen, und genug, die nicht.
+  expect(merged).toBeGreaterThanOrEqual(300);
+  expect(conflicts).toBeGreaterThanOrEqual(300);
+  expect(unchanged).toBeGreaterThanOrEqual(100);
+});

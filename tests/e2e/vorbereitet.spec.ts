@@ -219,3 +219,56 @@ test('a hand resting on the open card while the pen writes ticks nothing', async
   await checkbox(page, 'Liste der Sperren prüfen').click();
   await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeChecked();
 });
+
+/** Hält die Antwort auf die Seitendatei `path` zurück, bis `release()` aufgerufen wird. Aufrufen nach `openSeeded`: Spätere Routen gelten zuerst. */
+async function holdFile(page: Page, path: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const name = encodeURIComponent(path).replace(/%2F/g, '/');
+  await page.route(
+    (url) => decodeURIComponent(url.pathname).endsWith(`/contents/${path}`) || url.pathname.endsWith(`/contents/${name}`),
+    async (route) => {
+      await gate;
+      await route.fallback();
+    },
+  );
+  return release;
+}
+
+test('a table page shows no handwriting while it is still loading', async ({ page }) => {
+  const repo = await openSeeded(page, hashOf(1), { files: { [PAGE1]: pageText(1), [PAGE2]: tablePageText(2), [NOTE]: TABLE_NOTE } });
+  const release = await holdFile(page, PAGE2);
+  await page.evaluate((h) => void (window.location.hash = h), hashOf(2));
+  await expect.poll(() => repo.requests.filter((r) => r.includes('2026-10-29.md')).length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.locator('section.karte.vorbereitet')).toHaveCount(0);
+  release();
+  await expect(knopf(page)).toHaveText('Vorbereitet (2)');
+  await expect(page.locator('section.karte.vorbereitet')).toHaveCount(0);
+});
+
+test('a notes page shows the handwriting once it has loaded, also a new page without a file', async ({ page, browser }) => {
+  const repo = await openSeeded(page, hashOf(2), { files });
+  const release = await holdFile(page, PAGE1);
+  await page.evaluate((h) => void (window.location.hash = h), hashOf(1));
+  await expect.poll(() => repo.requests.filter((r) => r.includes('2026-10-29.md')).length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.locator('section.karte.vorbereitet')).toHaveCount(0);
+  release();
+  await expect(page.locator('section.karte.vorbereitet')).toBeVisible();
+  await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeVisible();
+
+  // Eine Besprechung ohne Seitendatei (neue Seite 1) in einem frischen Kontext: Der Speicher der Dateien ist dort leer, Seite 1
+  // kommt nicht aus dem Zwischenspeicher des ersten Teils. Die Handschrift erscheint auch dort.
+  const context = await browser.newContext({ baseURL: 'http://localhost:4173', serviceWorkers: 'block', viewport: { width: 1200, height: 1700 } });
+  try {
+    const fresh = await context.newPage();
+    await fresh.clock.setFixedTime(new Date('2026-10-29T12:00:00+01:00'));
+    await openSeeded(fresh, hashOf(1), { files: { [NOTE]: NOTE_TEXT } });
+    await expect(fresh.locator('section.karte.vorbereitet')).toBeVisible();
+    await expect(checkbox(fresh, 'Liste der Sperren prüfen')).toBeVisible();
+    expect(await fresh.evaluate(() => window.__notizbuch.currentPage().strokes.length)).toBe(0);
+  } finally {
+    await context.close();
+  }
+});

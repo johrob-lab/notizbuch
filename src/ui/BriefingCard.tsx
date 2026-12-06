@@ -89,9 +89,11 @@ type State = {
   /**
    * Wohin der Fokus geht, sobald kein Feld mehr offen ist (wer mit der Tastatur arbeitet, bleibt bei der Zeile): auf den Stift der
    * Zeile `line` nach dem Bearbeiten (`stift`), auf die Sprechblase ihres Punkts nach dem Antworten (`antworten`), nach einer
-   * Betra-Nr. ins nächste Feld für eine unter der Zeile, sonst auf die Karte (`betra`).
+   * Betra-Nr. ins nächste Feld für eine unter der Zeile, sonst auf die Karte (`betra`), gleich auf die Karte (`karte`). Nach
+   * „Senden“ und „Löschen“ kommt die Zeile des Punkts mit (`source`): `line` zählt dann im geschriebenen Text, und der Fokus-Effekt
+   * prüft im gezeigten Text, ob dort dieser Punkt steht.
    */
-  focus: { line: number; ziel: 'stift' | 'antworten' | 'betra' } | null;
+  focus: { line: number; ziel: 'stift' | 'antworten' | 'betra' | 'karte'; source?: string } | null;
   /** Wie viele Vorgänge laufen oder warten. */
   pending: number;
   /** Abschnitte, die jemand auf- oder zugeklappt hat, nach Überschrift. Was fehlt, gilt nach `OPEN_AT_START`. */
@@ -159,8 +161,10 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const gone = useRef(false);
   /** Bricht die offene Rückfrage „Antwort löschen?“ ab, wenn die Karte verschwindet (zurück-Wischen mitten in der Frage). */
   const askAbort = useRef<AbortController | null>(null);
-  /** Der Punkt über der Antwort, die gerade gelöscht wird (im Vorgang bestimmt, im Text, auf den er wirkt). */
-  const parentOfDeleted = useRef<number | null>(null);
+  /** Der Punkt über der Antwort, die gerade gelöscht wird, mit seiner Zeile (im Vorgang bestimmt, im Text, auf den er wirkt). */
+  const parentOfDeleted = useRef<{ line: number; source: string } | null>(null);
+  /** Der Punkt, unter den die Antwort gerade geschrieben wird, mit seiner Zeile (im Vorgang bestimmt, im Text, in den sie kommt). */
+  const pointOfAnswer = useRef<{ line: number; source: string } | null>(null);
   const root = useRef<HTMLElement>(null);
   /** Was im Eingabefeld der Bearbeitung oder der Antwort steht. Das Feld hält es selbst, die Karte erfährt es hier, ohne neu zu zeichnen. */
   const draft = useRef('');
@@ -231,14 +235,34 @@ export function BriefingCard({ engine, day, rect }: Props) {
   // Wer mit der Tastatur bearbeitet oder geantwortet hat (Enter, Escape, Abbrechen), bleibt bei der Zeile, statt dass der Fokus ins
   // Leere fällt: auf dem Stift nach dem Bearbeiten, auf der Sprechblase nach dem Antworten (die Knöpfe haben die Klasse ihres
   // Ziels). Nach einer Betra-Nr. geht er ins nächste Feld für eine weiter unten in der Karte, bereit für die nächste Nummer, und
-  // wie beim Erscheinen eines Felds kommt dessen Formular ins Bild. Gibt es keins mehr, geht er auf die Karte selbst. Erst, wenn
-  // kein Feld mehr offen ist.
+  // wie beim Erscheinen eines Felds kommt dessen Formular ins Bild. Gibt es keins mehr, geht er auf die Karte selbst. Das Ziel
+  // 'karte' geht gleich auf die Karte (nach dem Löschen einer Antwort, deren Punkt die App nicht sicher findet: ihre `line` zählt
+  // dann nicht, der Fokus landet nie auf einem anderen Punkt). Erst, wenn kein Feld mehr offen ist.
+  //
+  // Nach „Senden“ und „Löschen“ zählt `line` im geschriebenen Text. Den zeigt die Karte noch nicht, solange ein Vorgang dahinter
+  // wartet (siehe `act`), und an `line` kann dann ein anderer Punkt stehen. Die Sprechblase bekommt den Fokus darum nur, wenn an
+  // `line` im gezeigten Text dieser Punkt steht (`findAnswerPoint`, auch mit anderem Kästchen). Sonst wartet der Wunsch, bis
+  // nichts mehr wartet, und geht dann auf die Karte, ebenso, wenn der Punkt keine Sprechblase hat.
   useEffect(() => {
     const focus = state.focus;
     if (state.editing !== null || state.answering !== null || focus === null) return;
+    if (focus.source !== undefined) {
+      const here = findAnswerPoint(state.text, focus.source, focus.line)?.line === focus.line;
+      if (!here && state.pending > 0) return;
+      update({ focus: null });
+      const card = root.current;
+      if (!card) return;
+      const target = here ? card.querySelector<HTMLElement>(`li[data-line="${focus.line}"] > .antworten`) : null;
+      (target ?? card).focus({ preventScroll: true });
+      return;
+    }
     update({ focus: null });
     const card = root.current;
     if (!card) return;
+    if (focus.ziel === 'karte') {
+      card.focus({ preventScroll: true });
+      return;
+    }
     if (focus.ziel === 'betra') {
       // Das Schreiben kann dauern (`lookupFresh` fragt GitHub). Hat inzwischen ein anderes Eingabefeld als das, aus dem eingetragen
       // wurde, den Fokus, bleibt er dort: Sonst gingen die nächsten Tasten ins nächste Feld für eine Betra-Nr.
@@ -253,7 +277,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
       return;
     }
     card.querySelector<HTMLElement>(`li[data-line="${focus.line}"] > .${focus.ziel}`)?.focus({ preventScroll: true });
-  }, [state.editing, state.answering, state.focus]);
+  }, [state.editing, state.answering, state.focus, state.text, state.pending]);
 
   // Ein Hinweis verschwindet von selbst.
   useEffect(() => {
@@ -373,7 +397,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
    * vom neuesten Text aus). Während der Frage kann sich das Feld geändert haben: Ist es nicht mehr dasselbe, passiert nichts. Wurde
    * die Antwort inzwischen woanders umgeschrieben, wird nichts gelöscht, das Feld bleibt leer offen, und die Karte sagt es. Nur
    * verrutscht darf sie sein: Dann wird sie an ihrer neuen Stelle gelöscht. Der Fokus geht danach auf die Sprechblase des Punkts
-   * darüber, wenn das Feld noch dasselbe ist.
+   * darüber, wenn das Feld noch dasselbe ist (findet die App den Punkt nicht sicher oder hat er keine Sprechblase, auf die Karte).
    */
   const onDelete = async (nr: number, asked: string) => {
     // Es ist schon eine Frage offen: keine zweite. `askAbort` kennt nur eine, die andere bliebe beim Verlassen der Karte stehen.
@@ -401,15 +425,19 @@ export function BriefingCard({ engine, day, rect }: Props) {
       (latest) => {
         const result = deleteAnswerLine(latest, line, source);
         if (!result.ok || latest === null) return 'stale';
+        // Der Punkt steht über der Antwort: Er behält seine Zeile, auch im geschriebenen Text.
         const parent = answerParentLine(latest, line);
-        parentOfDeleted.current = parent;
+        parentOfDeleted.current = parent === null ? null : { line: parent, source: latest.split('\n')[parent] };
         return { text: result.text };
       },
       {
         after: (later) => {
           if (later.editing?.nr !== nr) return {};
           const parent = parentOfDeleted.current;
-          return { editing: null, ...(parent === null ? {} : { focus: { line: parent, ziel: 'antworten' as const } }) };
+          return {
+            editing: null,
+            focus: parent === null ? { line, ziel: 'karte' as const } : { line: parent.line, source: parent.source, ziel: 'antworten' as const },
+          };
         },
         saves: nr,
       },
@@ -482,12 +510,14 @@ export function BriefingCard({ engine, day, rect }: Props) {
   /**
    * Schreibt die Antwort unter den Punkt, in der Warteschlange wie jede Änderung (`answerLine`: mit dem heutigen Tag, hinter die
    * Zeilen, die schon darunter stehen). `true`, wenn sie in der Notiz steht: Dann geht das Feld zu, und der Fokus kommt auf die
-   * Sprechblase des Punkts, an der Stelle, an der das Feld zuletzt stand. Ohne sichtbaren Text passiert nichts, und das Feld bleibt
-   * offen. Gibt es den Punkt nicht mehr, wird nichts geschrieben, das Feld geht zu, und der Text bleibt zum Kopieren stehen. Ließ
-   * sich nichts schreiben (etwa ohne Netz), bleibt das Feld mit dem Text offen für einen neuen Versuch. Das alles betrifft nur das
-   * Feld, aus dem gesendet wurde: Hat jemand während des Sendens abgebrochen und ein neues Feld geöffnet, bleibt das neue, wie es
-   * ist (das Senden selbst läuft zu Ende, es lässt sich nicht zurückholen). Fehlt dann der Punkt, sagt die Karte, dass die Antwort
-   * nicht geschrieben wurde.
+   * Sprechblase des Punkts, zu dem die Antwort geschrieben wurde (seine Zeile in der Notiz, in die geschrieben wird, nicht die, an
+   * der das Feld aufging: darüber kann inzwischen eine Zeile dazugekommen sein), oder auf die Karte, wenn die App den Punkt nicht
+   * sicher findet (siehe den Fokus-Effekt). Ohne sichtbaren Text passiert nichts, und das Feld bleibt offen. Gibt es den Punkt
+   * nicht mehr, wird nichts geschrieben, das Feld geht zu, und der Text bleibt zum Kopieren stehen. Ließ sich nichts schreiben
+   * (etwa ohne Netz), bleibt das Feld mit dem Text offen für einen neuen Versuch. Das alles betrifft nur das Feld, aus dem
+   * gesendet wurde: Hat jemand während des Sendens abgebrochen und ein neues Feld geöffnet, bleibt das neue, wie es ist (das
+   * Senden selbst läuft zu Ende, es lässt sich nicht zurückholen). Fehlt dann der Punkt, sagt die Karte, dass die Antwort nicht
+   * geschrieben wurde.
    */
   const onAnswer = async (text: string): Promise<boolean> => {
     const now = current.current;
@@ -499,9 +529,21 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const outcome = await act(
       (latest) => {
         const result = answerLine(latest, a.line, a.source, text, todayVienna());
-        return result.ok ? { text: result.text } : 'stale';
+        if (!result.ok) return 'stale';
+        // `answerLine` fügt unter dem Punkt ein: Er behält seine Zeile.
+        pointOfAnswer.current = findAnswerPoint(latest, a.source, a.line);
+        return { text: result.text };
       },
-      { after: (later) => (later.answering && sending(later) ? { answering: null, focus: { line: later.answering.line, ziel: 'antworten' } } : {}) },
+      {
+        after: (later) => {
+          if (!later.answering || !sending(later)) return {};
+          const point = pointOfAnswer.current;
+          return {
+            answering: null,
+            focus: point === null ? { line: a.line, ziel: 'karte' as const } : { line: point.line, source: point.source, ziel: 'antworten' as const },
+          };
+        },
+      },
     );
     if (outcome === 'written') {
       announceNoteWrite(engine, path, ownListener.current);

@@ -106,6 +106,35 @@ test('ein Klick öffnet die Karte, Schließen, ein zweiter Klick und Escape schl
   expect(document.activeElement).toBe(knopf(host));
 });
 
+test('Escape am Knopf schließt die offene Karte, der Fokus bleibt auf dem Knopf', async () => {
+  const host = mount(fakeEngine().as);
+  await settle();
+  act(() => knopf(host)!.click());
+  expect(karte(host)).not.toBeNull();
+
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  act(() => {
+    knopf(host)!.focus();
+    knopf(host)!.dispatchEvent(escape);
+  });
+  expect(karte(host)).toBeNull();
+  expect(knopf(host)!.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(knopf(host));
+  expect(escape.defaultPrevented).toBe(true);
+});
+
+test('Escape am Knopf bei geschlossener Karte tut nichts', async () => {
+  const host = mount(fakeEngine().as);
+  await settle();
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  act(() => {
+    knopf(host)!.focus();
+    knopf(host)!.dispatchEvent(escape);
+  });
+  expect(escape.defaultPrevented).toBe(false);
+  expect(karte(host)).toBeNull();
+});
+
 test('ein Haken in der Karte schreibt die Tagesnotiz, danach zählt der Knopf eine offene Aufgabe weniger', async () => {
   const fake = fakeEngine();
   const host = mount(fake.as);

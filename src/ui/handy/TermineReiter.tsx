@@ -41,7 +41,12 @@ export function TermineReiter(props: { engine: SyncEngine; heute: Day }): JSX.El
                 {t.termine.map((x, i) => (
                   <li key={i}>
                     <span>{zeit(x)}</span> <strong>{x.title}</strong>
-                    {x.place && <span> {x.place}</span>}
+                    {x.place && (
+                      <>
+                        {' '}
+                        <span class="ort">{x.place}</span>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -667,6 +667,77 @@ describe('Antworten', () => {
     expect(answerField(host)).toBeNull();
   });
 
+  test('nach Senden steht der Fokus auf der Sprechblase des Punkts, auch wenn darüber inzwischen eine Zeile dazukam', async () => {
+    const { fake, host } = await mountNote();
+    await openAnswer(host, NAME2);
+    typeAnswer(host, 'Muster folgt');
+    const fresh = note.replace(`${TASK2}\n`, `- [ ] Neue Zeile oben\n${TASK2}\n`);
+    fake.engine.lookupFresh.mockImplementationOnce(async () => ({ text: fresh, unknown: false }));
+    submitAnswer(host);
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    await settled(host);
+    expect(fake.engine.write.mock.calls[0][1]).toContain(`${TASK2}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
+    await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME2)));
+  });
+
+  test('wartet hinter dem Senden ein Haken, steht der Fokus nie auf der Sprechblase eines anderen Punkts und danach auf der des Punkts', async () => {
+    const { fake, host } = await mountNote();
+    const first = deferred();
+    const second = deferred();
+    const slow = (gate: Promise<void>) => async (_path: string, text: string) => {
+      await gate;
+      fake.state.answer = { text, unknown: false };
+    };
+    fake.engine.write.mockImplementationOnce(slow(first.promise)).mockImplementationOnce(slow(second.promise));
+    await openAnswer(host, NAME2);
+    typeAnswer(host, 'Muster folgt');
+    // Auf einem anderen Gerät kam über dem Punkt eine Zeile dazu: Das Senden liest sie frisch, die Karte zeigt sie noch nicht.
+    const fresh = note.replace(`${TASK2}\n`, `- [ ] Neue Zeile oben\n${TASK2}\n`);
+    fake.engine.lookupFresh.mockImplementationOnce(async () => ({ text: fresh, unknown: false }));
+    submitAnswer(host);
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1)); // die Antwort hängt beim Schreiben
+    tick(host, NAME1); // ein Haken, während die Antwort unterwegs ist: Er wartet dahinter
+    first.release();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(2)); // die Antwort steht, der Haken hängt
+    await vi.waitFor(() => expect(answerField(host)).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Solange der Haken läuft, zeigt die Karte den Stand vor der Antwort: An der Zeile, an der der Punkt jetzt steht, steht dort
+    // noch ein anderer Punkt. Auf dessen Sprechblase (und auf keiner anderen fremden) darf der Fokus nicht stehen.
+    expect(card(host).getAttribute('aria-busy')).toBe('true');
+    const foreign = [...host.querySelectorAll('button.antworten')].filter((b) => b.getAttribute('aria-label') !== `Antworten: ${NAME2}`);
+    expect(foreign.length).toBeGreaterThan(0);
+    expect(foreign, `Fokus auf ${document.activeElement?.getAttribute('aria-label')}`).not.toContain(document.activeElement);
+    second.release();
+    await settled(host);
+    expect(fake.state.answer.text).toContain(`${TASK2}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
+    expect(fake.state.answer.text).toContain(TASK1.replace('[ ]', '[x]'));
+    await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME2)));
+    expect(document.activeElement?.closest('li')?.getAttribute('data-line')).toBe(String(fresh.split('\n').indexOf(TASK2)));
+  });
+
+  test('wird der Punkt abgehakt, während seine Antwort unterwegs ist, steht der Fokus danach auf seiner Sprechblase', async () => {
+    const { fake, host } = await mountNote();
+    const first = deferred();
+    const second = deferred();
+    const slow = (gate: Promise<void>) => async (_path: string, text: string) => {
+      await gate;
+      fake.state.answer = { text, unknown: false };
+    };
+    fake.engine.write.mockImplementationOnce(slow(first.promise)).mockImplementationOnce(slow(second.promise));
+    await openAnswer(host, NAME2);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    tick(host, NAME2); // der Punkt selbst: Er steht danach mit einem anderen Kästchen da, als die Antwort ihn kennt
+    first.release();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME2)));
+    second.release();
+    await settled(host);
+    expect(fake.state.answer.text).toContain(`${TASK2.replace('[ ]', '[x]')}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(document.activeElement).toBe(bubble(host, NAME2));
+  });
+
   test('bricht man beim Senden ab und ist der erste Punkt dann weg, bleibt das neue Feld, und unten steht nie der abgebrochene Text', async () => {
     /** Erstes Senden an NAME1, das beim Lesen hängt, Abbrechen, neues Feld an NAME2 mit Text. Dann steht `newest` in der Notiz. */
     async function cancelledWhileReading(newest: string) {
@@ -1000,6 +1071,51 @@ describe('Antwort löschen', () => {
     await settled(host);
     expect(editField(host)).toBeNull();
     await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME1)));
+  });
+
+  test('nach Löschen einer Antwort unter einem Punkt mit Unterpunkt steht der Fokus auf der Sprechblase des Punkts', async () => {
+    const mitUnter = note.replace(`${TASK1}\n`, `${TASK1}\n  - [ ] Muster Unterpunkt\n${ANSWER}\n`);
+    const fake = fakeEngine({ text: mitUnter, unknown: false });
+    const host = mount(fake.as);
+    await loaded(host);
+    await settled(host);
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    dialogButton('Löschen').click();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note.replace(`${TASK1}\n`, `${TASK1}\n  - [ ] Muster Unterpunkt\n`), 'md'));
+    await settled(host);
+    await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME1)));
+  });
+
+  test('steht über der Antwort eine Leerzeile, steht der Fokus nach Löschen auf der Karte', async () => {
+    // Über eine Leerzeile hinweg sagt die App nicht, zu welchem Punkt die Antwort gehört (`answerParentLine` gibt `null`).
+    const nachLeerzeile = note.replace(`${TASK1}\n`, `${TASK1}\n\n${ANSWER}\n`);
+    const fake = fakeEngine({ text: nachLeerzeile, unknown: false });
+    const host = mount(fake.as);
+    await loaded(host);
+    await settled(host);
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    dialogButton('Löschen').click();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note.replace(`${TASK1}\n`, `${TASK1}\n\n`), 'md'));
+    await settled(host);
+    await vi.waitFor(() => expect(document.activeElement).toBe(card(host)));
+  });
+
+  test('hat der Punkt über der Antwort keine Sprechblase, steht der Fokus nach Löschen auf der Karte', async () => {
+    // Ein Punkt ohne Kästchen hat keine Sprechblase (hier steht eine Antwort von Hand darunter): Der Fokus fällt nicht ins Leere.
+    const OHNE_KAESTCHEN = '- Muster Hinweiszeile';
+    const ohneBlase = note.replace(`${TASK1}\n`, `${TASK1}\n${OHNE_KAESTCHEN}\n${ANSWER}\n`);
+    const fake = fakeEngine({ text: ohneBlase, unknown: false });
+    const host = mount(fake.as);
+    await loaded(host);
+    await settled(host);
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    dialogButton('Löschen').click();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note.replace(`${TASK1}\n`, `${TASK1}\n${OHNE_KAESTCHEN}\n`), 'md'));
+    await settled(host);
+    await vi.waitFor(() => expect(document.activeElement).toBe(card(host)));
   });
 
   test('ein geleertes Feld eines Punkts fragt nichts und schreibt nichts', async () => {
