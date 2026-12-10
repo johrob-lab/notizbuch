@@ -243,9 +243,21 @@ export function BriefingCard({ engine, day, rect }: Props) {
   // wartet (siehe `act`), und an `line` kann dann ein anderer Punkt stehen. Die Sprechblase bekommt den Fokus darum nur, wenn an
   // `line` im gezeigten Text dieser Punkt steht (`findAnswerPoint`, auch mit anderem Kästchen). Sonst wartet der Wunsch, bis
   // nichts mehr wartet, und geht dann auf die Karte, ebenso, wenn der Punkt keine Sprechblase hat.
+  //
+  // Ein wartender Wunsch verfällt, sobald ein Feld aufgeht (`onEdit`, `onAnswerStart`): Sonst ginge der Fokus nach dessen Ende,
+  // auch wenn das Senden dort veraltet ist und keinen neuen Wunsch stellt, auf den früheren Punkt. Und kein Wunsch außer dem der
+  // Betra-Nr. (die hat ihre eigene Wache) nimmt den Fokus aus einem Textfeld, in das man inzwischen gewechselt ist (zum Beispiel
+  // „Ergänzung“ unten in der Karte): Der Wunsch verfällt, der Fokus bleibt dort.
   useEffect(() => {
     const focus = state.focus;
     if (state.editing !== null || state.answering !== null || focus === null) return;
+    if (focus.ziel !== 'betra') {
+      const active = document.activeElement;
+      if (active?.isConnected && takesText(active)) {
+        update({ focus: null });
+        return;
+      }
+    }
     if (focus.source !== undefined) {
       const here = findAnswerPoint(state.text, focus.source, focus.line)?.line === focus.line;
       if (!here && state.pending > 0) return;
@@ -381,7 +393,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
     draft.current = visibleText(source);
     fieldCount.current += 1;
-    update({ editing: { line, source, saving: false, nr: fieldCount.current }, notice: null });
+    update({ editing: { line, source, saving: false, nr: fieldCount.current }, focus: null, notice: null });
   };
 
   const onDraft = (text: string) => {
@@ -501,7 +513,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
     draft.current = '';
     fieldCount.current += 1;
-    update({ answering: { line, source, saving: false, nr: fieldCount.current }, notice: null });
+    update({ answering: { line, source, saving: false, nr: fieldCount.current }, focus: null, notice: null });
   };
 
   const onAnswerCancel = () =>
