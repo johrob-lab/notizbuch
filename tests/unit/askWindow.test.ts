@@ -41,6 +41,9 @@ import {
 
 vi.mock('../../src/ki/pageImage', () => ({ pageImage: vi.fn(async () => 'AAAA') }));
 
+// Mehrere lange Wartezeiten je Test: Die Zeitgrenze der Datei großzügig, `until` begrenzt selbst nach der Uhr.
+vi.setConfig({ testTimeout: 20_000 });
+
 type Kind = 'pen' | 'touch' | 'mouse';
 
 function fakePage(o: Partial<AskPage> = {}): AskPage {
@@ -390,12 +393,17 @@ function gate(): { promise: Promise<void>; open(): void } {
   return { promise, open };
 }
 
+/** Längste Wartezeit von `until` in Millisekunden: Nach der Uhr statt nach Runden, damit ein belasteter Rechner nicht zum Fehlschlag führt. */
+const UNTIL_MS = 5000;
+
 /** Wartet, bis die Bedingung gilt: Die Antwort kommt über Versprechen und Zeichnen in mehreren Runden der Ereignisschleife. */
-async function until(cond: () => boolean, what = 'Bedingung'): Promise<void> {
-  for (let i = 0; i < 500; i++) {
+async function until(cond: () => boolean, what = 'Bedingung', ms = UNTIL_MS): Promise<void> {
+  const ende = performance.now() + ms;
+  while (performance.now() < ende) {
     if (cond()) return;
     await act(() => wait(1));
   }
+  if (cond()) return;
   throw new Error(`${what} wurde nie erfüllt`);
 }
 
