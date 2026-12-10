@@ -987,6 +987,12 @@ test('the copy opens with the window, open refreshes it, unmounting closes it', 
   await act(() => control.current!.open());
   await until(() => kopieImSpeicher()!.dateien().length === 2, 'Kopie geladen');
   expect(copy.calls).toEqual({ head: 1, tree: 1, text: 2 });
+  // Der Stand folgt der Dateiliste erst einen Augenblick später: auf genau diesen Stand warten, dann prüfen.
+  const stehtFest = () => {
+    const stand = kopieImSpeicher()!.stand();
+    return stand.geladen === 2 && stand.gesamt === 2 && stand.vollstaendig && !stand.ohneNetz;
+  };
+  await until(stehtFest, 'Stand der Kopie');
   expect(kopieImSpeicher()!.stand()).toMatchObject({ geladen: 2, gesamt: 2, vollstaendig: true, ohneNetz: false });
 
   await act(() => render(null, host));
@@ -1026,7 +1032,8 @@ test('the line under the buttons shows the first load and what is missing withou
   online = true;
   await press(host, 'Schließen');
   await act(() => control.current!.open());
-  await until(() => kopieImSpeicher()!.stand().vollstaendig, 'vollständig');
+  // Das Auffrischen endet erst nach dem Vermerk der Zeit (`zuletzt`): Bis dahin teilt sich ein weiteres Öffnen den Lauf und fragt GitHub nicht noch einmal.
+  await until(() => kopieImSpeicher()!.stand().vollstaendig && kopieImSpeicher()!.stand().zuletzt !== undefined, 'vollständig');
   await until(() => brainLine(host) === '', 'keine Zeile');
   const before = copy.calls.head;
   await press(host, 'Schließen');
