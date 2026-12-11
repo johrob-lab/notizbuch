@@ -347,3 +347,52 @@ test('die Wortkarte sperrt ihre Knöpfe, solange etwas läuft', () => {
     expect(zeige(art, false)).toEqual([false, false]);
   }
 });
+
+test('läuft für ein Wort eine Aktion, ist die Karte eines anderen Worts sofort bedienbar', async () => {
+  const markeB = { ...MARKE, striche: ['m2'], box: [300, 200, 60, 10] as Rect, text: 'Zweitwort', vorschlag: 'Zweitwert' };
+  const zeileB = { ...ZEILE, schluessel: 'z2', box: [300, 200, 60, 10] as Rect, text: 'Zweitwort', striche: ['m2'], marken: [markeB] } as GeleseneZeile;
+  const seite = { strokes: [{ id: 'm1', pts: [] }, { id: 'm2', pts: [] }], bestaetigt: [] } as unknown as Page;
+  let scheitere!: (e: Error) => void;
+  const haengt = new Promise<void>((_, nein) => {
+    scheitere = nein;
+  });
+  const fake = {
+    zeilen: () => ({ value: [ZEILE, zeileB] }),
+    ignoriert: () => ({ value: new Set<string>() }),
+    woerterbuch: { value: [] as string[] },
+    anmelden: () => () => undefined,
+    strich: () => undefined,
+    insWoerterbuch: vi.fn(() => haengt),
+    ignorieren: vi.fn(async () => undefined),
+  } as unknown as Mitleser;
+  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined };
+  let griffe!: Griffe;
+  function Probe() {
+    const l = useMitlesen({ pruefen, path: 'p', layout: LAYOUT, meta: {}, bereit: true });
+    griffe = l.griffe;
+    return h('div', null, l.karte);
+  }
+  act(() => render(h(Probe, {}), host));
+  const flaeche = { getPage: () => seite, setBestaetigt: () => undefined, strichImGang: false } as unknown as InkSurface;
+  act(() => {
+    griffe.flaeche(flaeche);
+    griffe.gezeigt(seite);
+  });
+  act(() => {
+    griffe.tippe({ x: 130, y: 205 });
+  });
+  await druecke('Ins Wörterbuch');
+  expect(knopf('Ignorieren').disabled).toBe(true);
+  act(() => {
+    griffe.tippe({ x: 330, y: 205 });
+  });
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(knopf('Ins Wörterbuch').disabled).toBe(false);
+  expect(knopf('Ignorieren').disabled).toBe(false);
+  await act(async () => {
+    scheitere(new Error('Speicher'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(host.querySelector('[role="dialog"] [role="alert"]')!.textContent).toBe('');
+  expect(knopf('Ignorieren').disabled).toBe(false);
+});
