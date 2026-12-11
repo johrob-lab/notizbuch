@@ -1,5 +1,6 @@
 import { boundsOf, emptyBox, growBox, lineWidth, type Box } from './bounds';
 import { chainSpan, enteredSide, neighborOffset, settledSide, sideAt, SIDES, type Present, type Side } from './chain';
+import { verdeckt } from './deckt';
 import { cutStroke, ERASER_PX, ERASER_STEP_PX, hitIndexes, pointsAlong, takeOut, takeOutIds } from './erase';
 import { clampView, GestureFilter, gestureView, isFingerTap, isTwoFingerTap, SIDE_MARGIN_PX, zoomAround, type FingerEvent, type Pt2, type View, type ZoomLimits } from './gestures';
 import { GRAIN, GRAIN_MIN_PX, grainMask } from './grain';
@@ -81,6 +82,8 @@ export type SurfaceOptions = {
   /**
    * Rechtecke der Seite (x, y, Breite, Höhe in Seiteneinheiten), in denen der Stift nicht schreibt, zum Beispiel unter einer
    * Karte. Ein Strich, der hineinläuft, endet am Rand, und einer, der darin beginnt, beginnt erst beim Verlassen. Radieren geht überall.
+   * Liegt dort eine Karte, die Zeiger annimmt (`DECKT`), gilt zuerst sie: Ein Strich oder Radieren, das von freier Seite unter sie
+   * läuft, endet an ihrem Rand, bis zum Abheben (siehe `Drawing`).
    */
   noInk?: readonly (readonly [x: number, y: number, w: number, h: number])[];
   /**
@@ -107,7 +110,10 @@ type Neighbor = { strokes: Stroke[]; svg: string; image: HTMLImageElement | null
 /**
  * Ein Strich, der entsteht, mit Stift und Farbe des Strichs. `drawn` sagt, was schon fest auf der Live-Ebene steht: bei Linien das erste Segment, das
  * noch fehlt (siehe `live.ts`), bei Formen die Zahl der Punkte, deren Viereck vom vorigen Punkt und deren Kreis dort stehen.
- * `tailArea` ist der Bereich des Endstücks auf der Vorhersage-Ebene.
+ * `tailArea` ist der Bereich des Endstücks auf der Vorhersage-Ebene. `free` sagt, ob der letzte Punkt auf freier Seite lag und
+ * nicht unter einer Karte (`verdeckt`): Läuft der Stift von dort unter eine Karte, endet der Strich an ihrem Rand. Ein Aufsetzen
+ * unter einer Karte nimmt sonst die Karte selbst an. Kommt es doch hier an, lief der Strich nicht von der Seite hinein: Er endet
+ * erst, wenn er nach dem Verlassen der Karte wieder unter eine läuft.
  */
 type Drawing = {
   id: number;
@@ -118,10 +124,12 @@ type Drawing = {
   drawn: number;
   tailArea: Box | null;
   hist: { x: number; y: number; t: number }[];
+  free: boolean;
 };
 /**
  * Ein Radiervorgang. Ganze Striche: `removed` sind die herausgenommenen. Nur das Stück: `before` ist die Liste vom Beginn
- * (für Rückgängig), `cuts` ordnet jedem zerschnittenen Original seine Reststücke zu, `origin` jedem Stück sein Original.
+ * (für Rückgängig), `cuts` ordnet jedem zerschnittenen Original seine Reststücke zu, `origin` jedem Stück sein Original. `free`
+ * wie beim Strich (`Drawing`).
  */
 type Erasing = {
   id: number;
@@ -131,6 +139,7 @@ type Erasing = {
   cuts: Map<string, Stroke[]>;
   origin: Map<string, string>;
   last: Pt2;
+  free: boolean;
 };
 /** Eine Geste der Finger oder der Maus. `middleFrom`: welcher Nachbar bei ihrem Beginn die Mitte bedeckte (`settledSide`). */
 type Gesture = { revert: View; ref: View; from: Pt2[]; moved: boolean; snapView: View | null; middleFrom: Side | null };
@@ -1202,8 +1211,10 @@ export class InkSurface {
 
   private beginDraw(e: PointerEvent): void {
     const pos = this.local(e);
+    // Ob der Stift auf freier Seite aufsetzt, fragt die Fläche wie bei jedem weiteren Punkt (siehe `Drawing`, `entersCard`).
+    const free = !verdeckt(e.clientX, e.clientY);
     if (this.tool === 'eraser') {
-      this.erasing = { id: e.pointerId, mode: this.eraserMode, removed: [], before: this.strokes.slice(), cuts: new Map(), origin: new Map(), last: pos };
+      this.erasing = { id: e.pointerId, mode: this.eraserMode, removed: [], before: this.strokes.slice(), cuts: new Map(), origin: new Map(), last: pos, free };
       this.eraseAt(pos);
       this.eraserCursor(pos);
       return;
@@ -1211,7 +1222,7 @@ export class InkSurface {
     const pen = this.pen;
     const builder = this.newBuilder(pen);
     const color = builder.stroke().color;
-    this.drawing = { id: e.pointerId, builder, pen, color, box: emptyBox(), drawn: nothingDrawn(pen), tailArea: null, hist: [] };
+    this.drawing = { id: e.pointerId, builder, pen, color, box: emptyBox(), drawn: nothingDrawn(pen), tailArea: null, hist: [], free };
     this.addSample(e);
     this.liveUpdate();
     this.startMeter();
@@ -1648,7 +1659,16 @@ export class InkSurface {
     if (d && e.pointerId === d.id) {
       e.preventDefault();
       const t0 = performance.now();
-      for (const ev of samples(e)) this.addSample(ev);
+      for (const ev of samples(e)) {
+        // Der Stift ist eingefangen: Seine Bewegungen kommen auch über einer Karte an, die über der Seite liegt (`DECKT`). Unter ihr
+        // entsteht keine Tinte. Läuft er von freier Seite hinein, ist der Strich dort fertig wie beim Abheben, und bis zum Abheben
+        // schreibt er nichts mehr: Seine weiteren Bewegungen landen unten im Zweig für einen aufliegenden Stift.
+        if (this.entersCard(d, ev)) {
+          this.finishDraw(true, ev.timeStamp);
+          return;
+        }
+        this.addSample(ev);
+      }
       const pts = this.liveUpdate();
       this.predict(e);
       this.liveEvents++;
@@ -1658,6 +1678,12 @@ export class InkSurface {
     } else if (er && e.pointerId === er.id) {
       e.preventDefault();
       for (const ev of samples(e)) {
+        // Ebenso der Radierer: Unter einer Karte über der Seite (`DECKT`) radiert er nichts. Läuft er von freier Seite hinein, hört er
+        // an ihrem Rand auf wie beim Abheben, bis zum Abheben radiert er nicht mehr.
+        if (this.entersCard(er, ev)) {
+          this.finishErase();
+          return;
+        }
         const p = this.local(ev);
         this.erasePath(er.last, p);
         er.last = p;
@@ -1679,6 +1705,17 @@ export class InkSurface {
       if (e.buttons === 0) this.hover(e);
     }
   };
+
+  /**
+   * Läuft der Stift mit diesem Punkt von freier Seite unter eine Karte (`verdeckt`, siehe `Drawing`)? Eine Abfrage je Punkt, ohne
+   * Messen. Merkt sich in `input.free`, ob der Punkt frei lag.
+   */
+  private entersCard(input: { free: boolean }, ev: PointerEvent): boolean {
+    const covered = verdeckt(ev.clientX, ev.clientY);
+    const enters = covered && input.free;
+    input.free = !covered;
+    return enters;
+  }
 
   /**
    * Ein Stift liegt auf, aber sein Aufsetzen kam bei der Seite davor an, die dann zu dieser wechselte (er setzte auf ihrem Nachbarn
