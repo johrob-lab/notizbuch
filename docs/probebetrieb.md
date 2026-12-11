@@ -820,6 +820,31 @@ Als Fehler gilt:
 
 - [ ] Klappt
 
+### 3.29 Karten, Suche und Termine
+
+Neu ist erstens, dass ein Strich oder der Radierer, der von der Seite unter eine Karte läuft, am Rand der Karte endet, als hättest du den Stift abgehoben. Unter der Karte wird nichts geschrieben oder radiert, bis du den Stift hebst. Das gilt für jede Karte auf einer Seite. Zweitens markiert die Suche am iPhone genau das, was sie gefunden hat, auch bei „ue“, „ae“, „oe“ und „ss“ statt „ü“, „ä“, „ö“ und „ß“, bei kurzen Wörtern nur als ganzes Wort und bei einzelnen Zeichen. Drittens zeigt der Reiter **Termine** am iPhone die Liste sofort. Wo: echtes Vault, iPad und iPhone. Dauer: etwa 5 Minuten. Voraussetzung: Der Pull Request ist gemergt, und die App ist am iPad und am iPhone neu geöffnet. Claude muss vorher nichts vorbereiten.
+
+Schreib in der Probe nur die Texte von unten. Sie sind erfunden und harmlos. Die Striche kannst du danach mit dem Radierer wegmachen.
+
+1. Strich in die Karte am iPad: Öffne die Tagesseite von heute. Setz den Stift auf die freie Seite neben der Karte **Kalender**, zieh einen Strich in die Karte hinein und ohne Abheben wieder zurück auf die Seite. Erwartet: Der Strich endet am Rand der Karte. Auf dem Rückweg zurück auf der Seite entsteht nichts. Hebe den Stift ab und schreib daneben ein Wort. Erwartet: Es schreibt ganz normal.
+2. Radierer am iPad: Schreib mit dem Kugelschreiber einen kurzen Strich auf die freie Seite neben einer Karte. Tippe oben in der Werkzeugleiste auf **Radierer** und zieh von außen über den Strich weiter in die Karte hinein. Erwartet: Der Strich außen ist weg. In der Karte und darunter verändert sich nichts Sichtbares.
+3. Suche am iPhone: Tippe unten auf **Suche** und such ein Wort aus deinen Notizen, das ein „ü“, „ä“ oder „ö“ hat, einmal mit „ue“, „ae“ oder „oe“ getippt (zum Beispiel „Büro“ als „Buero“). Erwartet: Die Funde sind gelb markiert, und die Markierung sitzt genau auf dem gefundenen Wort. Such danach eine einzelne Ziffer, zum Beispiel „7“. Erwartet: Die Funde sind gelb markiert.
+4. Termine am iPhone: Tippe unten auf **Termine**. Erwartet: Die Liste steht sofort da, ohne langes Warten.
+5. Schreiben nahe an der Karte am iPad: Öffne wieder die Tagesseite von heute. Schreib mit dem Kugelschreiber ein paar schnelle Wörter etwa eine Fingerbreite neben dem Rand einer Karte. Wechsle oben in der Werkzeugleiste auf **Füllfeder** und schreib noch einmal ein paar schnelle Wörter an derselben Stelle. Erwartet: Das Schreiben fühlt sich an wie vorher, kein Strich bricht ab, es gibt keine Lücken.
+6. Passt etwas nicht, mach ein Bildschirmfoto (obere Taste und eine Lautstärketaste gleichzeitig kurz drücken) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit und, wenn es eine gab, die genaue Meldung auf.
+
+Als Fehler gilt:
+
+- In Schritt 1 geht der Strich unter die Karte weiter, auf dem Rückweg entsteht auf der Seite ein Strich, oder der nächste Strich nach dem Abheben schreibt nicht normal.
+- In Schritt 2 bleibt der Strich außen stehen, oder in der Karte oder darunter ändert sich etwas Sichtbares.
+- In Schritt 3 ist ein Fund nicht gelb markiert, die Markierung sitzt auf dem falschen Wort oder Teil eines Wortes, oder die Suche mit „ue“, „ae“ oder „oe“ findet nichts, obwohl das Wort mit Umlaut in deinen Notizen steht.
+- In Schritt 4 ist die Liste leer oder erscheint erst nach langem Warten.
+- In Schritt 5 endet ein Strich, obwohl er die Karte nie berührt hat, oder das Schreiben hängt hinterher.
+
+Die Wortkarte beim Mitlesen und die Meldung „Noch keine Kopie deiner Notizen …“ lassen sich von Hand kaum herbeiführen. Sie sind nur in den Tests geprüft.
+
+- [ ] Klappt
+
 ## 4. Die 1 bis 2 Wochen und die Entscheidung
 
 Im Alltag brauchst du nichts Besonderes zu tun. Schreib im Notizbuch, wie du es später willst, und lass GoodNotes nebenher laufen. Wenn etwas nicht klappt, schreib dir jedes Mal auf:
