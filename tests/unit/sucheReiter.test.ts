@@ -144,3 +144,26 @@ test('eine Suche, die nicht dran ist, frischt nicht auf', async () => {
   await zeichne(host, k, false);
   expect(auffrischen).not.toHaveBeenCalled();
 });
+
+test('ein einzelnes Zeichen ist in der Trefferliste markiert', async () => {
+  const dateien: KopieDatei[] = [{ path: '02 Projekte/Gleisplan.md', sha: 'g', text: '# Gleisplan\n\nGleis 8 ist frei.\n' }];
+  const host = await mount(haken(dateien).k);
+  await suche(host, '8');
+  const marks = [...host.querySelectorAll('mark')].map((m) => m.textContent);
+  expect(marks).toEqual(['8']);
+});
+
+test('kommt die Kopie an, während „Noch keine Kopie“ dasteht, erscheinen die Treffer ohne neuen Tipp', async () => {
+  const host = await mount(haken(null).k);
+  await suche(host, 'übernahme');
+  expect(host.textContent).toContain('Noch keine Kopie');
+  const feld = host.querySelector('input[type="search"]') as HTMLInputElement;
+  act(() => {
+    feld.value = 'anderes';
+    feld.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await settle();
+  await zeichne(host, haken(DATEIEN).k, true);
+  expect(host.textContent).not.toContain('Noch keine Kopie');
+  expect([...host.querySelectorAll('mark')].map((m) => m.textContent)).toContain('Übernahme');
+});
