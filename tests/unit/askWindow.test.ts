@@ -41,6 +41,9 @@ import {
 
 vi.mock('../../src/ki/pageImage', () => ({ pageImage: vi.fn(async () => 'AAAA') }));
 
+// Mehrere lange Wartezeiten je Test: Die Zeitgrenze der Datei großzügig, `until` begrenzt selbst nach der Uhr.
+vi.setConfig({ testTimeout: 20_000 });
+
 type Kind = 'pen' | 'touch' | 'mouse';
 
 function fakePage(o: Partial<AskPage> = {}): AskPage {
@@ -390,12 +393,17 @@ function gate(): { promise: Promise<void>; open(): void } {
   return { promise, open };
 }
 
+/** Längste Wartezeit von `until` in Millisekunden: Nach der Uhr statt nach Runden, damit ein belasteter Rechner nicht zum Fehlschlag führt. */
+const UNTIL_MS = 5000;
+
 /** Wartet, bis die Bedingung gilt: Die Antwort kommt über Versprechen und Zeichnen in mehreren Runden der Ereignisschleife. */
-async function until(cond: () => boolean, what = 'Bedingung'): Promise<void> {
-  for (let i = 0; i < 500; i++) {
+async function until(cond: () => boolean, what = 'Bedingung', ms = UNTIL_MS): Promise<void> {
+  const ende = performance.now() + ms;
+  while (performance.now() < ende) {
     if (cond()) return;
     await act(() => wait(1));
   }
+  if (cond()) return;
   throw new Error(`${what} wurde nie erfüllt`);
 }
 
@@ -979,6 +987,12 @@ test('the copy opens with the window, open refreshes it, unmounting closes it', 
   await act(() => control.current!.open());
   await until(() => kopieImSpeicher()!.dateien().length === 2, 'Kopie geladen');
   expect(copy.calls).toEqual({ head: 1, tree: 1, text: 2 });
+  // Der Stand folgt der Dateiliste erst einen Augenblick später: auf genau diesen Stand warten, dann prüfen.
+  const stehtFest = () => {
+    const stand = kopieImSpeicher()!.stand();
+    return stand.geladen === 2 && stand.gesamt === 2 && stand.vollstaendig && !stand.ohneNetz;
+  };
+  await until(stehtFest, 'Stand der Kopie');
   expect(kopieImSpeicher()!.stand()).toMatchObject({ geladen: 2, gesamt: 2, vollstaendig: true, ohneNetz: false });
 
   await act(() => render(null, host));
@@ -1018,7 +1032,8 @@ test('the line under the buttons shows the first load and what is missing withou
   online = true;
   await press(host, 'Schließen');
   await act(() => control.current!.open());
-  await until(() => kopieImSpeicher()!.stand().vollstaendig, 'vollständig');
+  // Das Auffrischen endet erst nach dem Vermerk der Zeit (`zuletzt`): Bis dahin teilt sich ein weiteres Öffnen den Lauf und fragt GitHub nicht noch einmal.
+  await until(() => kopieImSpeicher()!.stand().vollstaendig && kopieImSpeicher()!.stand().zuletzt !== undefined, 'vollständig');
   await until(() => brainLine(host) === '', 'keine Zeile');
   const before = copy.calls.head;
   await press(host, 'Schließen');

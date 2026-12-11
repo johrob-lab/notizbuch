@@ -715,6 +715,90 @@ describe('Antworten', () => {
     expect(document.activeElement?.closest('li')?.getAttribute('data-line')).toBe(String(fresh.split('\n').indexOf(TASK2)));
   });
 
+  test('öffnet man ein anderes Antwortfeld, während der Fokus nach dem Senden wartet, steht er danach auf keiner Sprechblase', async () => {
+    const { fake, host } = await mountNote();
+    const first = deferred();
+    const second = deferred();
+    const slow = (gate: Promise<void>) => async (_path: string, text: string) => {
+      await gate;
+      fake.state.answer = { text, unknown: false };
+    };
+    fake.engine.write.mockImplementationOnce(slow(first.promise)).mockImplementationOnce(slow(second.promise));
+    await openAnswer(host, NAME2);
+    typeAnswer(host, 'Muster folgt');
+    const fresh = note.replace(`${TASK2}\n`, `- [ ] Neue Zeile oben\n${TASK2}\n`);
+    fake.engine.lookupFresh.mockImplementationOnce(async () => ({ text: fresh, unknown: false }));
+    submitAnswer(host);
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    tick(host, NAME1); // der Haken wartet hinter der Antwort
+    first.release();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(answerField(host)).toBeNull());
+    // Der Wunsch für NAME2 wartet. Jetzt geht ein neues Feld auf, und sein Senden passt nicht mehr (TASK1 ohne Kennung).
+    await openAnswer(host, NAME1);
+    fake.engine.lookupFresh.mockImplementationOnce(async () => ({ text: fresh.replace('%%todo:AAMkTEST1%%', ''), unknown: false }));
+    second.release();
+    sendAnswer(host, 'Zweiter Text');
+    await settled(host);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).not.toBe(bubble(host, NAME2));
+    expect(document.activeElement?.matches('button.antworten') ?? false).toBe(false);
+  });
+
+  test('tippt man nach dem Senden schon im Feld Ergänzung, bleibt der Fokus dort', async () => {
+    const { fake, host } = await mountNote();
+    const gate = deferred();
+    fake.engine.write.mockImplementationOnce(async (_path: string, text: string) => {
+      await gate.promise;
+      fake.state.answer = { text, unknown: false };
+    });
+    await openAnswer(host, NAME2);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    const addField = host.querySelector<HTMLInputElement>('input[aria-label="Ergänzung"]')!;
+    addField.focus();
+    expect(document.activeElement).toBe(addField);
+    gate.release();
+    await settled(host);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(addField);
+  });
+
+  test('tippt man nach dem Speichern schon im Feld Ergänzung, bleibt der Fokus dort und geht nicht auf den Stift', async () => {
+    const { fake, host } = await mountNote();
+    const gate = deferred();
+    fake.engine.write.mockImplementationOnce(async (_path: string, text: string) => {
+      await gate.promise;
+      fake.state.answer = { text, unknown: false };
+    });
+    await openEdit(host, NAME1);
+    saveEdit(host, 'Probe neu');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    const addField = host.querySelector<HTMLInputElement>('input[aria-label="Ergänzung"]')!;
+    addField.focus();
+    gate.release();
+    await settled(host);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(addField);
+    expect(document.activeElement).not.toBe(pen(host, NAME1));
+  });
+
+  test('klappt man den Abschnitt zu, während die Antwort unterwegs ist, steht der Fokus danach auf der Karte', async () => {
+    const { fake, host } = await mountNote();
+    const gate = deferred();
+    fake.engine.write.mockImplementationOnce(async (_path: string, text: string) => {
+      await gate.promise;
+      fake.state.answer = { text, unknown: false };
+    });
+    await openAnswer(host, NAME2);
+    sendAnswer(host, 'Muster folgt');
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+    host.querySelector<HTMLButtonElement>('h4.abschnitt > button')!.click(); // der Punkt steht im Text, hat aber keine Sprechblase im Bild
+    gate.release();
+    await settled(host);
+    await vi.waitFor(() => expect(document.activeElement).toBe(card(host)));
+  });
+
   test('wird der Punkt abgehakt, während seine Antwort unterwegs ist, steht der Fokus danach auf seiner Sprechblase', async () => {
     const { fake, host } = await mountNote();
     const first = deferred();
