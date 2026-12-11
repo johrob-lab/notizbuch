@@ -89,11 +89,12 @@ export function SucheReiter({ kopie, heute, aktiv, bereich }: Props): JSX.Elemen
     sucheMit(anfrage);
   };
 
-  // Steht „Noch keine Kopie“ da und die Kopie bekommt Dateien, suchen wir mit der Anfrage von damals noch einmal, ohne neuen Tipp.
+  // Steht „Noch keine Kopie“ da und die Kopie ist fertig geladen und hat Dateien, suchen wir mit der Anfrage von damals noch einmal,
+  // ohne neuen Tipp. Solange sie lädt, bleibt die Meldung stehen (die Zeile oben zeigt den Fortschritt), sonst suchten wir in Teilen.
   useEffect(() => {
-    if (ergebnis?.keineKopie && (kopie.jetzt()?.dateien().length ?? 0) > 0) sucheMit(ergebnis.anfrage);
+    if (ergebnis?.keineKopie && !kopie.laeuft && (kopie.jetzt()?.dateien().length ?? 0) > 0) sucheMit(ergebnis.anfrage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kopie.stand]);
+  }, [kopie.stand, kopie.laeuft]);
 
   if (offen) {
     return (
