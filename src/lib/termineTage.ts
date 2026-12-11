@@ -1,4 +1,4 @@
-import { addDays, type Day } from './dates';
+import { addDays, isValidDay, type Day } from './dates';
 import { geburtstageAm, type Geburtstag } from './geburtstage';
 import { termineAm, type Termin } from './termine';
 
@@ -13,8 +13,14 @@ export function termineTage(termine: Termin[], geburtstage: Geburtstag[], heute:
   let ende = addDays(heute, 13);
   const kommende = termine.filter((t) => t.date >= heute).map((t) => t.date);
   if (kommende.length > 0) ende = kommende.reduce((a, b) => (b > a ? b : a));
+  // Nur die Tage, an denen etwas steht: Ein Termin weit in der Zukunft macht die Liste nicht länger. Wie die Schleife Tag für Tag
+  // zeigt es nur echte Kalendertage im Bereich von `heute` bis `ende`.
+  const belegt = new Set<Day>();
+  for (const d of [...termine.map((t) => t.date), ...geburtstage.map((g) => g.date)]) {
+    if (d >= heute && d <= ende && isValidDay(d)) belegt.add(d);
+  }
   const tage: TerminTag[] = [];
-  for (let tag = heute; tag <= ende; tag = addDays(tag, 1)) {
+  for (const tag of [...belegt].sort()) {
     const dieTermine = termineAm(termine, tag);
     const dieGeburtstage = geburtstageAm(geburtstage, tag);
     if (dieTermine.length > 0 || dieGeburtstage.length > 0) tage.push({ tag, termine: dieTermine, geburtstage: dieGeburtstage });

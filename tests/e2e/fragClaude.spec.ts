@@ -1,7 +1,7 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { changeStoredSettings, openSeeded, queued, shareRepos } from './helpers/app';
 import { mockClaude, pngSize } from './helpers/claude';
-import { centerOf, pen, touch, viewOf } from './helpers/pointer';
+import { centerOf, inkNear, pen, touch, viewOf } from './helpers/pointer';
 import { touchscreen, type Pt } from './helpers/touch';
 
 // „Frag Claude“: der Knopf rechts außen in der Werkzeugleiste, im Rad und in der Lasche, und das Fenster, das über der Seite liegt
@@ -288,6 +288,35 @@ test('pen, finger and wheel on the window leave the page alone', async ({ page }
   await page.waitForTimeout(200);
   expect(await viewOf(page)).toEqual(before);
   expect(await strokeCount(page)).toBe(strokes);
+});
+
+/** Oben im Kopf der Tagesseite, über dem Titel: Das Papier ist dort leer. Das Fenster beginnt bei 1200 Punkten Breite etwa bei x = 682. */
+const KOPF_OBEN = 30;
+const VOR_DEM_FENSTER: [number, number] = [620, KOPF_OBEN];
+const IM_FENSTER: [number, number] = [780, KOPF_OBEN];
+
+test('ein Strich in das Fenster Frag Claude endet an seinem Rand', async ({ page }) => {
+  await mockClaude(page);
+  await openSeeded(page, DAY, WITH_KEY);
+  await touch(page).tapOn(KNOPF);
+  await expect(askWindow(page)).toBeVisible();
+  const onTop = (at: [number, number]) =>
+    page.evaluate(([x, y]) => {
+      const c = window.__notizbuch.toClient(x, y);
+      return document.querySelector('.frag-fenster')!.contains(document.elementFromPoint(c.x, c.y));
+    }, at);
+  expect(await onTop(IM_FENSTER)).toBe(true);
+  expect(await onTop([650, KOPF_OBEN])).toBe(false);
+
+  await pen(page).stroke([
+    [400, KOPF_OBEN],
+    [650, KOPF_OBEN],
+    [900, KOPF_OBEN],
+  ]);
+  expect(await strokeCount(page)).toBe(1);
+  expect(await inkNear(page, VOR_DEM_FENSTER)).toBeGreaterThan(0);
+  expect(await inkNear(page, IM_FENSTER)).toBe(0);
+  await expect(askWindow(page)).toBeVisible();
 });
 
 test('a hand resting on Frag Claude while the pen wrote opens nothing', async ({ page }) => {

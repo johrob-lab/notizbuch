@@ -16,14 +16,14 @@ const DATEIEN: KopieDatei[] = [
   { path: '05 Daily Notes/2026-11-30.md', sha: 'b', text: '# 2026-11-30\n\n- Besuch in der Musterhalle wegen der Übernahme.\n' },
 ];
 
-function haken(dateien: KopieDatei[] | null) {
+function haken(dateien: KopieDatei[] | null, laeuft = false) {
   const kopie = dateien && {
     dateien: () => dateien,
     text: (pfad: string) => dateien.find((d) => d.path === pfad)?.text ?? null,
   };
   const stand: KopieStand = { geladen: dateien?.length ?? 0, gesamt: dateien?.length ?? 0, vollstaendig: true, ohneNetz: false };
   const auffrischen = vi.fn(async () => {});
-  const k = { stand, kopie, laeuft: false, jetzt: () => kopie as unknown as Kopie | null, auffrischen } as unknown as KopieHaken;
+  const k = { stand, kopie, laeuft, jetzt: () => kopie as unknown as Kopie | null, auffrischen } as unknown as KopieHaken;
   return { k, auffrischen };
 }
 
@@ -143,4 +143,38 @@ test('eine Suche, die nicht dran ist, frischt nicht auf', async () => {
   const host = await mount(k, false);
   await zeichne(host, k, false);
   expect(auffrischen).not.toHaveBeenCalled();
+});
+
+test('ein einzelnes Zeichen ist in der Trefferliste markiert', async () => {
+  const dateien: KopieDatei[] = [{ path: '02 Projekte/Gleisplan.md', sha: 'g', text: '# Gleisplan\n\nGleis 8 ist frei.\n' }];
+  const host = await mount(haken(dateien).k);
+  await suche(host, '8');
+  const marks = [...host.querySelectorAll('mark')].map((m) => m.textContent);
+  expect(marks).toEqual(['8']);
+});
+
+test('kommt die Kopie an, während „Noch keine Kopie“ dasteht, erscheinen die Treffer ohne neuen Tipp', async () => {
+  const host = await mount(haken(null).k);
+  await suche(host, 'übernahme');
+  expect(host.textContent).toContain('Noch keine Kopie');
+  const feld = host.querySelector('input[type="search"]') as HTMLInputElement;
+  act(() => {
+    feld.value = 'anderes';
+    feld.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await settle();
+  await zeichne(host, haken(DATEIEN).k, true);
+  expect(host.textContent).not.toContain('Noch keine Kopie');
+  expect([...host.querySelectorAll('mark')].map((m) => m.textContent)).toContain('Übernahme');
+});
+
+test('solange die Kopie noch lädt, bleibt „Noch keine Kopie“ stehen, danach erscheinen die Treffer ohne neuen Tipp', async () => {
+  const host = await mount(haken(null).k);
+  await suche(host, 'übernahme');
+  await zeichne(host, haken(DATEIEN.slice(0, 1), true).k, true);
+  expect(host.textContent).toContain('Noch keine Kopie');
+  expect(host.querySelectorAll('mark')).toHaveLength(0);
+  await zeichne(host, haken(DATEIEN, false).k, true);
+  expect(host.textContent).not.toContain('Noch keine Kopie');
+  expect([...host.querySelectorAll('mark')].map((m) => m.textContent)).toContain('Übernahme');
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KopieDatei } from '../../src/gehirn/kopie';
-import { suchen, trefferText } from '../../src/gehirn/suche';
+import { fundstellen, suchen, trefferText } from '../../src/gehirn/suche';
 
 const HEUTE = '2026-11-26';
 const d = (path: string, text: string, sha = `${path}#${text}`): KopieDatei => ({ path, sha, text });
@@ -168,5 +168,18 @@ describe('trefferText', () => {
   });
   it('endet ohne Treffer mit Keine Treffer.', () => {
     expect(trefferText({ text: 'x' }, { treffer: [], weitere: 0 }).endsWith('Keine Treffer.')).toBe(true);
+  });
+});
+
+describe('fundstellen', () => {
+  it('folgt den Regeln der Suche', () => {
+    expect(fundstellen('Gleis 8 frei', '8')).toEqual([[6, 7]]);
+    expect(fundstellen('IBAN und IB Planung', 'IB')).toEqual([[9, 11]]);
+    expect(fundstellen('Herr Müller kommt', 'mueller')).toEqual([[5, 11]]);
+    expect(fundstellen('Herr Mueller kommt', 'Müller')).toEqual([[5, 12]]);
+    expect(fundstellen('die Probe Tabelle heute', '"Probe Tabelle"')).toEqual([[4, 17]]);
+    expect(fundstellen('Abc abc', 'ABC')).toEqual([[0, 3], [4, 7]]);
+    expect(fundstellen('Planobjekte', 'plan objekte')).toEqual([[4, 11]]);
+    expect(fundstellen('Straße frei', 'strass')).toEqual([[0, 5]]);
   });
 });

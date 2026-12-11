@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { suchen, type Treffer } from '../../gehirn/suche';
+import { fundstellen, suchen, type Treffer } from '../../gehirn/suche';
 import { formatDayLong, type Day } from '../../lib/dates';
 import { LeseText } from '../LeseText';
 import type { KopieHaken } from '../useKopie';
@@ -14,13 +14,19 @@ type Ergebnis = { anfrage: string; treffer: Treffer[]; weitere: number; keineKop
 /** Der Titel eines Treffers: bei einer Tagesnotiz der Tag, sonst der Dateiname ohne Endung. */
 const titel = (t: Treffer): string => (t.tag ? formatDayLong(t.tag) : (t.path.split('/').pop() ?? t.path).replace(/\.[^.]*$/, ''));
 
-/** Setzt jedes Wort der Anfrage (ab zwei Zeichen, ohne Rücksicht auf Groß und Klein) in `<mark>`. Zeichen wie `(` sind kein Muster. */
+/** Setzt die Stellen, die die Suche gefunden hat (`fundstellen`), in `<mark>`. */
 function markiert(zeile: string, anfrage: string): ComponentChildren {
-  const woerter = [...new Set(anfrage.split(/\s+/).filter((w) => w.length >= 2))];
-  if (woerter.length === 0) return zeile;
-  const muster = new RegExp(`(${woerter.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
-  // Mit einer Gruppe im Muster stehen die Treffer in `split` an den ungeraden Stellen.
-  return zeile.split(muster).map((teil, i) => (i % 2 === 1 ? <mark key={i}>{teil}</mark> : teil));
+  const stellen = fundstellen(zeile, anfrage);
+  if (stellen.length === 0) return zeile;
+  const teile: ComponentChildren[] = [];
+  let ab = 0;
+  stellen.forEach(([von, bis], i) => {
+    if (von > ab) teile.push(zeile.slice(ab, von));
+    teile.push(<mark key={i}>{zeile.slice(von, bis)}</mark>);
+    ab = bis;
+  });
+  if (ab < zeile.length) teile.push(zeile.slice(ab));
+  return teile;
 }
 
 type Props = {
@@ -66,10 +72,7 @@ export function SucheReiter({ kopie, heute, aktiv, bereich }: Props): JSX.Elemen
     setOffen(null);
   };
 
-  const abschicken = (e: Event) => {
-    e.preventDefault();
-    const anfrage = eingabe.trim();
-    if (anfrage === '') return;
+  const sucheMit = (anfrage: string) => {
     const dateien = kopie.jetzt()?.dateien() ?? [];
     if (dateien.length === 0) {
       setErgebnis({ anfrage, treffer: [], weitere: 0, keineKopie: true });
@@ -78,6 +81,20 @@ export function SucheReiter({ kopie, heute, aktiv, bereich }: Props): JSX.Elemen
     const { treffer, weitere } = suchen(dateien, { text: anfrage }, heute);
     setErgebnis({ anfrage, treffer, weitere, keineKopie: false });
   };
+
+  const abschicken = (e: Event) => {
+    e.preventDefault();
+    const anfrage = eingabe.trim();
+    if (anfrage === '') return;
+    sucheMit(anfrage);
+  };
+
+  // Steht „Noch keine Kopie“ da und die Kopie ist fertig geladen und hat Dateien, suchen wir mit der Anfrage von damals noch einmal,
+  // ohne neuen Tipp. Solange sie lädt, bleibt die Meldung stehen (die Zeile oben zeigt den Fortschritt), sonst suchten wir in Teilen.
+  useEffect(() => {
+    if (ergebnis?.keineKopie && !kopie.laeuft && (kopie.jetzt()?.dateien().length ?? 0) > 0) sucheMit(ergebnis.anfrage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kopie.stand, kopie.laeuft]);
 
   if (offen) {
     return (

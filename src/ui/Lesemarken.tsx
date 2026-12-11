@@ -332,8 +332,16 @@ export function useMitlesen(o: Seite) {
   const [offen, setOffen] = useState<{ schluessel: string; ort: Punkt | null; fehler: string } | null>(null);
   const karte = useRef<HTMLDivElement>(null);
   const [aktionen] = useState(() => laufendeAktionen());
-  /** Eine Aktion der offenen Karte läuft (Ins Wörterbuch, Ignorieren): Die Karte sperrt dann ihre Knöpfe. */
-  const [beschaeftigt, setBeschaeftigt] = useState(false);
+  /** Die Schlüssel der Wörter, für die eine Aktion läuft (Ins Wörterbuch, Ignorieren): Nur die Karte dieses Worts sperrt ihre Knöpfe. */
+  const [beschaeftigt, setBeschaeftigt] = useState<ReadonlySet<string>>(() => new Set());
+  const setzeBeschaeftigt = (schluessel: string, laeuft: boolean): void =>
+    setBeschaeftigt((alt) => {
+      if (alt.has(schluessel) === laeuft) return alt;
+      const neu = new Set(alt);
+      if (laeuft) neu.add(schluessel);
+      else neu.delete(schluessel);
+      return neu;
+    });
   const felder = useMemo(() => leseFelder(o.layout), [o.layout]);
 
   // Gelesen im Zeichnen, abonniert die Seite die Signale. Derselbe Pfad gibt dasselbe Signal, und ließ sich der Speicher nicht
@@ -468,15 +476,15 @@ export function useMitlesen(o: Seite) {
   const mitFehler = (schluessel: string, tu: () => Promise<void>): void => {
     const lauf = aktionen.starte(schluessel, tu);
     if (!lauf) return;
-    setBeschaeftigt(true);
+    setzeBeschaeftigt(schluessel, true);
     lauf.then(
       () => {
         setOffen((o) => (o && o.schluessel === schluessel ? null : o));
-        setBeschaeftigt(false);
+        setzeBeschaeftigt(schluessel, false);
       },
       () => {
         setOffen((o) => (o && o.schluessel === schluessel ? { ...o, fehler: KARTE_FEHLER } : o));
-        setBeschaeftigt(false);
+        setzeBeschaeftigt(schluessel, false);
       },
     );
   };
@@ -497,7 +505,7 @@ export function useMitlesen(o: Seite) {
           ort={ort}
           karte={karte}
           fehler={offen?.fehler ?? ''}
-          beschaeftigt={beschaeftigt}
+          beschaeftigt={beschaeftigt.has(wortSchluessel(marke))}
           onPasst={() => {
             bestaetige([marke]);
             schliesse();

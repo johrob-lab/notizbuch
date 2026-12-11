@@ -107,6 +107,49 @@ function passt(norm: string, wort: Wort): boolean {
   return false;
 }
 
+/**
+ * Die Stellen in `zeile` (UTF-16, aufsteigend, `[von, bis)`), an denen ein Wort der Anfrage nach den Regeln der Suche passt.
+ * Ein Zeichen, das `normalisiert` ausweitet (ü, ß), zählt ganz dazu. Überlappende oder aneinanderstoßende Stellen werden eine.
+ * Eine zerlegte Zeile (Buchstabe plus Trema als zwei Zeichen) kann dabei ohne Markierung bleiben.
+ */
+export function fundstellen(zeile: string, anfrage: string): Array<[number, number]> {
+  const ws = woerter(anfrage);
+  if (ws.length === 0) return [];
+  // Die normalisierte Zeile Zeichen für Zeichen aufbauen und je Stelle merken, aus welchem Zeichen der Zeile sie kam.
+  let norm = '';
+  const von: number[] = [];
+  const bis: number[] = [];
+  let pos = 0;
+  for (const z of zeile) {
+    const n = normalisiert(z);
+    for (let k = 0; k < n.length; k++) {
+      von.push(pos);
+      bis.push(pos + z.length);
+    }
+    norm += n;
+    pos += z.length;
+  }
+  const roh: Array<[number, number]> = [];
+  for (const w of ws) {
+    let i = norm.indexOf(w.text);
+    while (i >= 0) {
+      const ende = i + w.text.length;
+      const davor = i === 0 ? '' : norm[i - 1];
+      const danach = norm[ende] ?? '';
+      if (!w.ganz || (!BUCHSTABE.test(davor) && !BUCHSTABE.test(danach))) roh.push([von[i], bis[ende - 1]]);
+      i = norm.indexOf(w.text, i + 1);
+    }
+  }
+  roh.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const aus: Array<[number, number]> = [];
+  for (const r of roh) {
+    const letzte = aus[aus.length - 1];
+    if (letzte && r[0] <= letzte[1]) letzte[1] = Math.max(letzte[1], r[1]);
+    else aus.push([r[0], r[1]]);
+  }
+  return aus;
+}
+
 function kuerzen(z: string): string {
   return z.length > MAX_ZEICHEN ? `${z.slice(0, MAX_ZEICHEN - 1)}…` : z;
 }
