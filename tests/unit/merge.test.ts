@@ -570,76 +570,76 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
   let conflicts = 0;
   let unchanged = 0;
   for (const seed of [2027, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
-  const random = seeded(seed);
-  const pick = (count: number) => Math.floor(random() * count);
-  const original = makeOriginal(random, pick);
-  const edit = makeEdit(pick);
-  for (let run = 0; run < 2000; run++) {
-    const base = original();
-    const idle = run % 10 === 0 ? (run % 20 === 0 ? 'links' : 'rechts') : null;
-    const left = edit(base, 'links', idle === 'links' ? 0 : 1 + pick(3));
-    const right = edit(base, 'rechts', idle === 'rechts' ? 0 : 1 + pick(3));
-    const [o, a, b] = [base, left, right].map(linesOf);
-    const r = mergeText(n(...o), n(...a), n(...b));
-    const detail = `\nStartwert: ${seed}\nAusgang: ${o.join(' | ')}\nlinks: ${a.join(' | ')}\nrechts: ${b.join(' | ')}\nErgebnis: ${r.ok ? r.text.split('\n').join(' | ') : 'Konflikt'}`;
+    const random = seeded(seed);
+    const pick = (count: number) => Math.floor(random() * count);
+    const original = makeOriginal(random, pick);
+    const edit = makeEdit(pick);
+    for (let run = 0; run < 2000; run++) {
+      const base = original();
+      const idle = run % 10 === 0 ? (run % 20 === 0 ? 'links' : 'rechts') : null;
+      const left = edit(base, 'links', idle === 'links' ? 0 : 1 + pick(3));
+      const right = edit(base, 'rechts', idle === 'rechts' ? 0 : 1 + pick(3));
+      const [o, a, b] = [base, left, right].map(linesOf);
+      const r = mergeText(n(...o), n(...a), n(...b));
+      const detail = `\nStartwert: ${seed}\nAusgang: ${o.join(' | ')}\nlinks: ${a.join(' | ')}\nrechts: ${b.join(' | ')}\nErgebnis: ${r.ok ? r.text.split('\n').join(' | ') : 'Konflikt'}`;
 
-    // Hat eine Seite nichts geändert, ist das Ergebnis die andere.
-    if (n(...a) === n(...o) || n(...b) === n(...o)) {
-      unchanged++;
-      const other = n(...a) === n(...o) ? b : a;
-      if (!r.ok || r.text !== n(...other)) problems.push(`Eine Seite unverändert: ${detail}`);
-      continue;
-    }
-    if (!r.ok) {
-      conflicts++;
-      continue;
-    }
-    merged++;
-    const out = r.text.split('\n');
-    // Die Punkte, die beide Seiten behalten haben, mit ihren Fassungen links und rechts.
-    const kept: { point: Point; versions: Point[] }[] = [];
-    base.forEach((point, i) => {
-      const [mine, theirs] = [left[i], right[i]];
-      if (point && mine && theirs) kept.push({ point, versions: [mine, theirs] });
-    });
-    const isTicked = (versions: Point[]) => versions.some((version) => version.box === 'x');
+      // Hat eine Seite nichts geändert, ist das Ergebnis die andere.
+      if (n(...a) === n(...o) || n(...b) === n(...o)) {
+        unchanged++;
+        const other = n(...a) === n(...o) ? b : a;
+        if (!r.ok || r.text !== n(...other)) problems.push(`Eine Seite unverändert: ${detail}`);
+        continue;
+      }
+      if (!r.ok) {
+        conflicts++;
+        continue;
+      }
+      merged++;
+      const out = r.text.split('\n');
+      // Die Punkte, die beide Seiten behalten haben, mit ihren Fassungen links und rechts.
+      const kept: { point: Point; versions: Point[] }[] = [];
+      base.forEach((point, i) => {
+        const [mine, theirs] = [left[i], right[i]];
+        if (point && mine && theirs) kept.push({ point, versions: [mine, theirs] });
+      });
+      const isTicked = (versions: Point[]) => versions.some((version) => version.box === 'x');
 
-    // Das Ergebnis besteht aus Punkten und Antworten, nur die letzte Zeile ist leer.
-    if (out.slice(0, -1).some((line) => !isPoint(line) && !isAnswer(line)) || out[out.length - 1] !== '') problems.push(`Aufbau: ${detail}`);
-    // (a) Jeder Punkt steht so oft im Ergebnis, wie ihn beide Seiten haben, in der alten Reihenfolge.
-    if (n(...out.filter(isPoint).map(shown)) !== n(...kept.map(({ point }) => `- [ ] ${point.text}`))) problems.push(`Punkte: ${detail}`);
-    // (b) Ein Haken steht nur an einem Punkt, den eine Seite mit demselben sichtbaren Text abgehakt hat.
-    const ticked = new Set([...a, ...b].filter((line) => line.startsWith('- [x] ')).map(shown));
-    if (out.some((line) => line.startsWith('- [x] ') && !ticked.has(shown(line)))) problems.push(`Haken: ${detail}`);
-    // (c) Keine Antwort geht verloren, keine entsteht neu.
-    const answers = (...sides: string[][]) => sides.flat().filter(isAnswer).map(shown).sort();
-    if (n(...answers(out)) !== n(...answers(a, b))) problems.push(`Antworten: ${detail}`);
-    // (d) Jede Antwort steht unter einem Punkt mit demselben sichtbaren Text wie auf ihrer Seite.
-    const before = new Map([...owners(a), ...owners(b)]);
-    if ([...owners(out)].some(([answer, owner]) => before.get(answer) !== owner)) problems.push(`Antwort unter anderem Punkt: ${detail}`);
+      // Das Ergebnis besteht aus Punkten und Antworten, nur die letzte Zeile ist leer.
+      if (out.slice(0, -1).some((line) => !isPoint(line) && !isAnswer(line)) || out[out.length - 1] !== '') problems.push(`Aufbau: ${detail}`);
+      // (a) Jeder Punkt steht so oft im Ergebnis, wie ihn beide Seiten haben, in der alten Reihenfolge.
+      if (n(...out.filter(isPoint).map(shown)) !== n(...kept.map(({ point }) => `- [ ] ${point.text}`))) problems.push(`Punkte: ${detail}`);
+      // (b) Ein Haken steht nur an einem Punkt, den eine Seite mit demselben sichtbaren Text abgehakt hat.
+      const ticked = new Set([...a, ...b].filter((line) => line.startsWith('- [x] ')).map(shown));
+      if (out.some((line) => line.startsWith('- [x] ') && !ticked.has(shown(line)))) problems.push(`Haken: ${detail}`);
+      // (c) Keine Antwort geht verloren, keine entsteht neu.
+      const answers = (...sides: string[][]) => sides.flat().filter(isAnswer).map(shown).sort();
+      if (n(...answers(out)) !== n(...answers(a, b))) problems.push(`Antworten: ${detail}`);
+      // (d) Jede Antwort steht unter einem Punkt mit demselben sichtbaren Text wie auf ihrer Seite.
+      const before = new Map([...owners(a), ...owners(b)]);
+      if ([...owners(out)].some(([answer, owner]) => before.get(answer) !== owner)) problems.push(`Antwort unter anderem Punkt: ${detail}`);
 
-    // Zusätzlich zu (a) bis (d), damit auch verlorene Haken und Markerwörter auffallen:
-    // (e) Kein Haken geht verloren: Je sichtbarem Text stehen mindestens so viele Haken im Ergebnis, wie es Punkte mit diesem Text
-    // gibt, die beide Seiten behalten und eine abgehakt hat.
-    for (const text of new Set(kept.map(({ point }) => point.text))) {
-      const wanted = kept.filter(({ point, versions }) => point.text === text && isTicked(versions)).length;
-      if (out.filter((line) => line.startsWith('- [x] ') && shown(line) === `- [ ] ${text}`).length < wanted) problems.push(`Haken verloren: ${detail}`);
+      // Zusätzlich zu (a) bis (d), damit auch verlorene Haken und Markerwörter auffallen:
+      // (e) Kein Haken geht verloren: Je sichtbarem Text stehen mindestens so viele Haken im Ergebnis, wie es Punkte mit diesem Text
+      // gibt, die beide Seiten behalten und eine abgehakt hat.
+      for (const text of new Set(kept.map(({ point }) => point.text))) {
+        const wanted = kept.filter(({ point, versions }) => point.text === text && isTicked(versions)).length;
+        if (out.filter((line) => line.startsWith('- [x] ') && shown(line) === `- [ ] ${text}`).length < wanted) problems.push(`Haken verloren: ${detail}`);
+      }
+      // (f) Eine Kennung macht den Punkt eindeutig: Er steht genau dann im Ergebnis, wenn beide Seiten ihn behalten haben, einmal,
+      // abgehakt, wenn eine Seite ihn abgehakt hat, und mit den Markerwörtern beider Seiten. Jede Antwort behält ihre Markerwörter.
+      // Verglichen werden alle Zeilen mit Marker, die Wörter darin sortiert.
+      const signature = (line: string) => `${line.replace(/ %%.*%%$/, '')} %%${(/ %%(.*)%%$/.exec(line)?.[1] ?? '').split(' ').sort().join(' ')}%%`;
+      const withMarkers = [
+        ...kept
+          .filter(({ point }) => point.words.length > 0)
+          .map(({ point, versions }) => {
+            const words = [...new Set(versions.flatMap((version) => version.words))].sort().join(' ');
+            return `- [${isTicked(versions) ? 'x' : ' '}] ${point.text} %%${words}%%`;
+          }),
+        ...[...a, ...b].filter(isAnswer).map(signature),
+      ];
+      if (n(...out.filter((line) => line.endsWith('%%')).map(signature).sort()) !== n(...withMarkers.sort())) problems.push(`Kennung oder Marker: ${detail}`);
     }
-    // (f) Eine Kennung macht den Punkt eindeutig: Er steht genau dann im Ergebnis, wenn beide Seiten ihn behalten haben, einmal,
-    // abgehakt, wenn eine Seite ihn abgehakt hat, und mit den Markerwörtern beider Seiten. Jede Antwort behält ihre Markerwörter.
-    // Verglichen werden alle Zeilen mit Marker, die Wörter darin sortiert.
-    const signature = (line: string) => `${line.replace(/ %%.*%%$/, '')} %%${(/ %%(.*)%%$/.exec(line)?.[1] ?? '').split(' ').sort().join(' ')}%%`;
-    const withMarkers = [
-      ...kept
-        .filter(({ point }) => point.words.length > 0)
-        .map(({ point, versions }) => {
-          const words = [...new Set(versions.flatMap((version) => version.words))].sort().join(' ');
-          return `- [${isTicked(versions) ? 'x' : ' '}] ${point.text} %%${words}%%`;
-        }),
-      ...[...a, ...b].filter(isAnswer).map(signature),
-    ];
-    if (n(...out.filter((line) => line.endsWith('%%')).map(signature).sort()) !== n(...withMarkers.sort())) problems.push(`Kennung oder Marker: ${detail}`);
-  }
   }
 
   expect(problems.slice(0, 3)).toEqual([]);
@@ -730,6 +730,13 @@ test('Gegenprobe: eine Kennung an zwei Zeilen der Ausgangsfassung zählt nach de
   expect(verifyMerge(twice, once, twice, twice)).toBe(false);
 });
 
+test('Gegenprobe: setzt eine Seite eine vorhandene Kennung an eine weitere Zeile, stehen beide Zeilen da', () => {
+  const k1 = '- [ ] A %%ob:k1%%';
+  expect(verifyMerge([k1, '- [ ] B'], [k1, '- [ ] B'], [k1, '- [ ] B %%ob:k1%%'], [k1, '- [ ] B %%ob:k1%%'])).toBe(true);
+  expect(verifyMerge([k1, '- [ ] B'], [k1, '- [ ] B'], [k1, '- [ ] B %%ob:k1%%'], [k1, '- [ ] B %%ob:k1%%', '- [ ] C %%ob:k1%%'])).toBe(false);
+  expect(verifyMerge([k1, '- [ ] B'], [k1, '- [ ] B'], [k1, '- [ ] B %%ob:k1%%'], [k1, '- [ ] B'])).toBe(false);
+});
+
 test('Paket 24: diese Fälle werden zum Konflikt statt still falsch', () => {
   // P, Q, P: die eine Seite hakt das erste P und Q ab, die andere löscht Q und ein P (beide Richtungen)
   expect(mergeText(n('- [ ] P', '- [ ] Q', '- [ ] P', ''), n('- [x] P', '- [x] Q', '- [ ] P', ''), n('- [ ] P', ''))).toEqual({ ok: false });
@@ -764,4 +771,18 @@ test('Paket 24: der Alltag geht weiter ohne Konflikt zusammen', () => {
   expect(mergeText(n('- [ ] P', '  - [ ] p1', '  - [ ] p2', '- [ ] Q', ''), n('- [ ] P', '  - [x] p1', '  - [ ] p2', '- [ ] Q', ''), n('- [ ] P', '  - [ ] p1', '  - [ ] p2', '- [ ] Q', answer('zu Q'), ''))).toEqual({ ok: true, text: n('- [ ] P', '  - [x] p1', '  - [ ] p2', '- [ ] Q', answer('zu Q'), '') });
   // Gleicher Antworttext unter zwei Punkten, Haken hier, neue Antwort dort
   expect(mergeText(n('- [ ] P', answer('ok'), '- [ ] Q', answer('ok'), '- [ ] R', ''), n('- [x] P', answer('ok'), '- [ ] Q', answer('ok'), '- [ ] R', ''), n('- [ ] P', answer('ok'), '- [ ] Q', answer('ok'), '- [ ] R', answer('neu'), ''))).toEqual({ ok: true, text: n('- [x] P', answer('ok'), '- [ ] Q', answer('ok'), '- [ ] R', answer('neu'), '') });
+});
+
+test('Paket 24: eine Routine setzt eine vorhandene Kennung an eine weitere Zeile, ein Haken geht weiter zusammen', () => {
+  const base = n('- [ ] A %%ob:k1%%', '- [ ] B', '- [ ] C', '');
+  const routine = n('- [ ] A %%ob:k1%%', '- [ ] B %%ob:k1%%', '- [ ] C', '');
+  expect(mergeText(base, n('- [ ] A %%ob:k1%%', '- [ ] B', '- [x] C', ''), routine)).toEqual({ ok: true, text: n('- [ ] A %%ob:k1%%', '- [ ] B %%ob:k1%%', '- [x] C', '') });
+  expect(mergeText(base, n('- [x] A %%ob:k1%%', '- [ ] B', '- [ ] C', ''), routine)).toEqual({ ok: true, text: n('- [x] A %%ob:k1%%', '- [ ] B %%ob:k1%%', '- [ ] C', '') });
+});
+
+test('Paket 24: Quellen, Überschriften und ein versteckter Block gehen weiter ohne Konflikt zusammen', () => {
+  const base = n('## Morgenbriefing (automatisch)', '', '- [ ] A %%quelle:[[2026-12-10]]%%', '- [ ] B %%quelle:[[2026-12-10]]%%', '- [ ] C %%quelle:[[2026-12-09]]%%', '', '%%', 'versteckt', '%%', '', '## Ergänzungen', '', '- alt', '');
+  const app = n('## Morgenbriefing (automatisch)', '', '- [x] A %%quelle:[[2026-12-10]]%%', '- [ ] B %%quelle:[[2026-12-10]]%%', '- [ ] C %%quelle:[[2026-12-09]]%%', '', '%%', 'versteckt', '%%', '', '## Ergänzungen', '', '- alt', '- neu', '');
+  const routine = n('## Morgenbriefing (automatisch)', '', '- [ ] A %%quelle:[[2026-12-10]]%%', '- [ ] B %%quelle:[[2026-12-10]] gemeldet%%', '- [ ] C %%quelle:[[2026-12-09]]%%', '', '%%', 'versteckt', 'noch mehr', '%%', '', '## Ergänzungen', '', '- alt', '');
+  expect(mergeText(base, app, routine)).toEqual({ ok: true, text: n('## Morgenbriefing (automatisch)', '', '- [x] A %%quelle:[[2026-12-10]]%%', '- [ ] B %%quelle:[[2026-12-10]] gemeldet%%', '- [ ] C %%quelle:[[2026-12-09]]%%', '', '%%', 'versteckt', 'noch mehr', '%%', '', '## Ergänzungen', '', '- alt', '- neu', '') });
 });

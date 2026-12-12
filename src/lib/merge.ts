@@ -236,9 +236,11 @@ function ownerPairs(lines: string[]): Set<string> {
  * 1. Anzahl: Jede Zeile ohne eindeutige Kennung kommt im Ergebnis so oft vor, wie es die Änderungen beider Seiten
  *    ergeben (bei gleichen Änderungen einmal oder beide). Löschen beide Seiten einen mehrfach vorkommenden Text,
  *    gilt das als Konflikt.
- * 2. Eindeutige Kennungen (`ob:`, `todo:`): Eine Kennung, die in `base` an genau einer Zeile steht, steht im
- *    Ergebnis genau einmal, wenn beide Seiten sie behalten haben, und gar nicht, wenn eine Seite sie gelöscht hat
- *    (und die andere die Zeile nicht geändert hat).
+ * 2. Eindeutige Kennungen (`ob:`, `todo:`): Eine Kennung, die in `base` an genau einer Zeile steht und die beide Seiten
+ *    behalten haben, steht im Ergebnis an mindestens so vielen Zeilen wie auf der Seite mit mehr Zeilen und an höchstens
+ *    so vielen, wie beide Seiten zusammen haben, abzüglich einer (setzt eine Seite die Kennung an eine weitere Zeile,
+ *    steht sie dort zusätzlich; mit je einer Zeile auf beiden Seiten also genau einmal). Hat eine Seite die Kennung
+ *    gelöscht (und die andere die Zeile nicht geändert), steht sie gar nicht im Ergebnis.
  * 3. Besitzer: Jede eingerückte Zeile steht unter demselben Punkt wie auf einer der beiden Seiten.
  *
  * Gibt `false` zurück, sobald eine Prüfung durchfällt.
@@ -305,9 +307,9 @@ export function verifyMerge(base: string[], ours: string[], theirs: string[], me
   const [bo, bt, bm] = [collect(ours, idsOurs), collect(theirs, idsTheirs), collect(merged, idsMerged)];
   for (const [w, b] of unique) {
     const [lo, lt, lm] = [bo.get(w) ?? [], bt.get(w) ?? [], bm.get(w) ?? []];
-    if (lm.length > 1) return false;
     if (lo.length > 0 && lt.length > 0) {
-      if (lm.length !== 1) return false;
+      // Setzt eine Seite eine vorhandene Kennung an weitere Zeilen, stehen diese im Ergebnis zusätzlich da.
+      if (lm.length < Math.max(lo.length, lt.length) || lm.length > lo.length + lt.length - 1) return false;
     } else {
       if (lm.length > 0) return false;
       if ([...lo, ...lt].some((line) => line !== b)) return false;
@@ -346,7 +348,10 @@ export function verifyMerge(base: string[], ours: string[], theirs: string[], me
  * jedes Ergebnis gegen die drei Fassungen, und fällt es durch, scheitert das Zusammenführen ebenfalls mit
  * `{ ok: false }`. Durch lässt die Gegenprobe: Gleich lautende Punkte sind für sie derselbe Punkt (ein Haken kann auf
  * einem gleich lautenden Punkt landen, eine Antwort unter einem gleich lautenden Punkt stehen), und die verschobene
- * Kennung aus Paket 18.
+ * Kennung aus Paket 18. Neu scheitert es auch (a), wenn beide Seiten eine Zeile löschen, deren Text in `base` mehrmals
+ * steht (zum Beispiel löschen zwei Geräte je eine von zwei gleichen Antworten „ok“), und (b), wenn eine Seite den
+ * sichtbaren Text eines Punkts umschreibt und die andere darunter eine neue oder geänderte eingerückte Zeile schreibt
+ * (Antwort, Hinweis, Unterpunkt).
  *
  * Ohne Vergleich geht es nur, wenn eine Seite nichts geändert hat oder beide gleich sind. Hat sonst eine der
  * drei Fassungen mehr als `MAX_LINES` Zeilen, scheitert es ebenfalls.
