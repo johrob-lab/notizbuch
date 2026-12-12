@@ -201,6 +201,127 @@ function resolveMarks(ours: string[], base: string[], theirs: string[]): string[
   return lines;
 }
 
+/** Die Kennungen (Markerwörter mit `ob:` oder `todo:`) einer Zeile. */
+function idsOf(line: string): string[] {
+  return [...markerWords(partsOf(line).markers)].filter((w) => w.startsWith('ob:') || w.startsWith('todo:'));
+}
+
+/** Der Schlüssel einer Zeile fürs Zählen: ihr sichtbarer Text, bei einer Zeile nur aus Markern der Text ohne Leerraum an den Enden. */
+function countKey(line: string): string {
+  const { shown } = partsOf(line);
+  if (shown !== '') return shown;
+  return line.replace(/\r$/, '').trim();
+}
+
+/** Die Paare (eingerückte Zeile, Zeile darüber mit kleinerer Einrückung) einer Fassung, als Schlüssel. */
+function ownerPairs(lines: string[]): Set<string> {
+  const pairs = new Set<string>();
+  const stack: { indent: number; shown: string }[] = [];
+  for (const line of lines) {
+    const clean = line.replace(/\r$/, '');
+    if (clean.trim() === '') continue;
+    const indent = /^[ \t]*/.exec(clean)![0].length;
+    const shown = partsOf(line).shown;
+    while (stack.length > 0 && stack[stack.length - 1].indent >= indent) stack.pop();
+    if (indent > 0) pairs.add(`${shown}\u0000${stack.length > 0 ? stack[stack.length - 1].shown : ''}`);
+    stack.push({ indent, shown });
+  }
+  return pairs;
+}
+
+/**
+ * Gegenprobe auf das Ergebnis von `mergeText`: Prüft `merged` gegen die drei Fassungen, damit bei gleich lautenden
+ * Zeilen kein still falsches Ergebnis durchgeht. Die Arrays sind Zeilen wie aus `text.split('\n')`. Drei Prüfungen:
+ *
+ * 1. Anzahl: Jede Zeile ohne eindeutige Kennung kommt im Ergebnis so oft vor, wie es die Änderungen beider Seiten
+ *    ergeben (bei gleichen Änderungen einmal oder beide). Löschen beide Seiten einen mehrfach vorkommenden Text,
+ *    gilt das als Konflikt.
+ * 2. Eindeutige Kennungen (`ob:`, `todo:`): Eine Kennung, die in `base` an genau einer Zeile steht und die beide Seiten
+ *    behalten haben, steht im Ergebnis an mindestens so vielen Zeilen wie auf der Seite mit mehr Zeilen und an höchstens
+ *    so vielen, wie beide Seiten zusammen haben, abzüglich einer (setzt eine Seite die Kennung an eine weitere Zeile,
+ *    steht sie dort zusätzlich; mit je einer Zeile auf beiden Seiten also genau einmal). Hat eine Seite die Kennung
+ *    gelöscht (und die andere die Zeile nicht geändert), steht sie gar nicht im Ergebnis.
+ * 3. Besitzer: Jede eingerückte Zeile steht unter demselben Punkt wie auf einer der beiden Seiten.
+ *
+ * Gibt `false` zurück, sobald eine Prüfung durchfällt.
+ */
+export function verifyMerge(base: string[], ours: string[], theirs: string[], merged: string[]): boolean {
+  // Die Kennungen je Zeile und Fassung, einmal berechnet.
+  const idsBase = base.map(idsOf);
+  const idsOurs = ours.map(idsOf);
+  const idsTheirs = theirs.map(idsOf);
+  const idsMerged = merged.map(idsOf);
+
+  // Eindeutige Kennungen: in `base` an genau einer Zeile.
+  const idLines = new Map<string, string[]>();
+  base.forEach((line, i) => {
+    for (const w of idsBase[i]) {
+      const found = idLines.get(w);
+      if (found) found.push(line);
+      else idLines.set(w, [line]);
+    }
+  });
+  const unique = new Map<string, string>();
+  for (const [w, found] of idLines) if (found.length === 1) unique.set(w, found[0]);
+
+  // Prüfung 1: Anzahl je Schlüssel.
+  const count = (lines: string[], ids: string[][]) => {
+    const counts = new Map<string, number>();
+    lines.forEach((line, i) => {
+      if (ids[i].some((w) => unique.has(w))) return;
+      const key = countKey(line);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    });
+    return counts;
+  };
+  const [cb, co, ct, cm] = [count(base, idsBase), count(ours, idsOurs), count(theirs, idsTheirs), count(merged, idsMerged)];
+  const keys = new Set([...cb.keys(), ...co.keys(), ...ct.keys(), ...cm.keys()]);
+  for (const key of keys) {
+    const c = cb.get(key) ?? 0;
+    const da = (co.get(key) ?? 0) - c;
+    const db = (ct.get(key) ?? 0) - c;
+    const m = cm.get(key) ?? 0;
+    if (da < 0 && db < 0 && c >= 2) return false;
+    if (da !== 0 && db !== 0 && Math.sign(da) === Math.sign(db)) {
+      const once = c + (Math.abs(da) >= Math.abs(db) ? da : db);
+      const both = c + da + db;
+      if (m < Math.min(once, both) || m > Math.max(once, both)) return false;
+    } else if (m !== c + da + db) {
+      return false;
+    }
+  }
+
+  // Prüfung 2: eindeutige Kennungen. Die Zeilen je eindeutiger Kennung einmal je Fassung gesammelt.
+  const collect = (lines: string[], ids: string[][]) => {
+    const byId = new Map<string, string[]>();
+    lines.forEach((line, i) => {
+      for (const w of ids[i]) {
+        if (!unique.has(w)) continue;
+        const found = byId.get(w);
+        if (found) found.push(line);
+        else byId.set(w, [line]);
+      }
+    });
+    return byId;
+  };
+  const [bo, bt, bm] = [collect(ours, idsOurs), collect(theirs, idsTheirs), collect(merged, idsMerged)];
+  for (const [w, b] of unique) {
+    const [lo, lt, lm] = [bo.get(w) ?? [], bt.get(w) ?? [], bm.get(w) ?? []];
+    if (lo.length > 0 && lt.length > 0) {
+      // Setzt eine Seite eine vorhandene Kennung an weitere Zeilen, stehen diese im Ergebnis zusätzlich da.
+      if (lm.length < Math.max(lo.length, lt.length) || lm.length > lo.length + lt.length - 1) return false;
+    } else {
+      if (lm.length > 0) return false;
+      if ([...lo, ...lt].some((line) => line !== b)) return false;
+    }
+  }
+
+  // Prüfung 3: Besitzer eingerückter Zeilen.
+  const allowed = new Set([...ownerPairs(ours), ...ownerPairs(theirs)]);
+  for (const pair of ownerPairs(merged)) if (!allowed.has(pair)) return false;
+  return true;
+}
+
 /**
  * Führt zwei Fassungen einer Notiz zusammen, die beide aus `base` entstanden sind: `ours` ist die Fassung der
  * App, `theirs` der neue Stand aus dem Vault. Verglichen wird zeilenweise, getrennt an `\n`. Ein `\r` bleibt am
@@ -223,11 +344,14 @@ function resolveMarks(ours: string[], base: string[], theirs: string[]): string[
  *
  * Was eine Stelle, eine gleiche Änderung oder eine unveränderte Zeile ist, entscheidet der Vergleich ganzer Zeilen
  * (node-diff3). Für ihn ist eine abgehakte oder markierte Zeile eine andere Zeile, und gleiche Zeilen sind austauschbar.
- * Kommt ein Text mehrmals vor, kann der Vergleich die Zeilen anders paaren, als sie geändert wurden: Dann kann ohne
- * Konflikt eine auf der anderen Seite gelöschte Zeile zurückkommen oder ein Haken auf einer gleich lautenden Zeile
- * landen. Eine gelöschte Zeile mit einer neuen an ihrer Stelle ist für ihn eine ersetzte Zeile: Tun das beide Seiten
- * an Nachbarzeilen, gilt für jede Zeile die Änderung ihrer Seite, auch wenn eine neue Antwort so unter einen anderen
- * Punkt rückt.
+ * Kommt ein Text mehrmals vor, kann er die Zeilen anders paaren, als sie geändert wurden. Darum prüft `verifyMerge`
+ * jedes Ergebnis gegen die drei Fassungen, und fällt es durch, scheitert das Zusammenführen ebenfalls mit
+ * `{ ok: false }`. Durch lässt die Gegenprobe: Gleich lautende Punkte sind für sie derselbe Punkt (ein Haken kann auf
+ * einem gleich lautenden Punkt landen, eine Antwort unter einem gleich lautenden Punkt stehen), und die verschobene
+ * Kennung aus Paket 18. Neu scheitert es auch (a), wenn beide Seiten eine Zeile löschen, deren Text in `base` mehrmals
+ * steht (zum Beispiel löschen zwei Geräte je eine von zwei gleichen Antworten „ok“), und (b), wenn eine Seite den
+ * sichtbaren Text eines Punkts umschreibt und die andere darunter eine neue oder geänderte eingerückte Zeile schreibt
+ * (Antwort, Hinweis, Unterpunkt).
  *
  * Ohne Vergleich geht es nur, wenn eine Seite nichts geändert hat oder beide gleich sind. Hat sonst eine der
  * drei Fassungen mehr als `MAX_LINES` Zeilen, scheitert es ebenfalls.
@@ -253,5 +377,6 @@ export function mergeText(base: string, ours: string, theirs: string): MergeResu
     if (!lines) return { ok: false };
     merged.push(...lines);
   }
+  if (!verifyMerge(baseLines, oursLines, theirsLines, merged)) return { ok: false };
   return { ok: true, text: merged.join('\n') };
 }
