@@ -826,20 +826,20 @@ Neu ist erstens, dass ein Strich oder der Radierer, der von der Seite unter eine
 
 Schreib in der Probe nur die Texte von unten. Sie sind erfunden und harmlos. Die Striche kannst du danach mit dem Radierer wegmachen.
 
-1. Strich in die Karte am iPad: Öffne die Tagesseite von heute. Setz den Stift auf die freie Seite neben der Karte **Kalender**, zieh einen Strich in die Karte hinein und ohne Abheben wieder zurück auf die Seite. Erwartet: Der Strich endet am Rand der Karte. Auf dem Rückweg zurück auf der Seite entsteht nichts. Hebe den Stift ab und schreib daneben ein Wort. Erwartet: Es schreibt ganz normal.
-2. Radierer am iPad: Schreib mit dem Kugelschreiber einen kurzen Strich auf die freie Seite neben einer Karte. Tippe oben in der Werkzeugleiste auf **Radierer** und zieh von außen über den Strich weiter in die Karte hinein. Erwartet: Der Strich außen ist weg. In der Karte und darunter verändert sich nichts Sichtbares.
-3. Suche am iPhone: Tippe unten auf **Suche** und such ein Wort aus deinen Notizen, das ein „ü“, „ä“ oder „ö“ hat, einmal mit „ue“, „ae“ oder „oe“ getippt (zum Beispiel „Büro“ als „Buero“). Erwartet: Die Funde sind gelb markiert, und die Markierung sitzt genau auf dem gefundenen Wort. Such danach eine einzelne Ziffer, zum Beispiel „7“. Erwartet: Die Funde sind gelb markiert.
-4. Termine am iPhone: Tippe unten auf **Termine**. Erwartet: Die Liste steht sofort da, ohne langes Warten.
-5. Schreiben nahe an der Karte am iPad: Öffne wieder die Tagesseite von heute. Tippe oben in der Werkzeugleiste einmal auf **Kugelschreiber**. Schreib ein paar schnelle Wörter etwa eine Fingerbreite neben dem Rand einer Karte. Tippe oben in der Werkzeugleiste nur einmal auf **Füllfeder** (ein Tipp wählt sie nur aus, ein zweiter würde ihr Fenster öffnen) und schreib noch einmal ein paar schnelle Wörter an derselben Stelle. Erwartet: Das Schreiben fühlt sich an wie vorher, kein Strich bricht ab, es gibt keine Lücken.
+1. Strich in die Karte am iPad: Öffne die Tagesseite von heute. Tippe oben in der Werkzeugleiste auf **Kugelschreiber**. Setz den Stift auf die freie Seite neben der Karte **Kalender**, zieh einen Strich in die Karte hinein und ohne Abheben wieder zurück auf die Seite. Erwartet: Der Strich endet am Rand der Karte. Auf dem Rückweg zurück auf der Seite entsteht nichts. Hebe den Stift ab und schreib daneben „Test“. Erwartet: Es schreibt ganz normal.
+2. Radierer am iPad: Schreib einen kurzen Strich auf die freie Seite neben einer Karte. Tippe oben in der Werkzeugleiste auf den **Radierer** und rechts daneben auf die Radierart **Ganzer Strich**. So ist sie voreingestellt. Mit **Nur Stück** ginge nur das überstrichene Stück weg. Zieh mit dem Stift von außen über den Strich weiter in die Karte hinein. Erwartet: Der ganze Strich außen ist weg. In der Karte und darunter verändert sich nichts Sichtbares.
+3. Schreiben nahe an der Karte am iPad: Tippe oben in der Werkzeugleiste auf **Kugelschreiber**. Schreib schnell „eins zwei drei“ etwa eine Fingerbreite neben den Rand einer Karte. Tippe oben in der Werkzeugleiste nur einmal auf **Füllfeder** (ein Tipp wählt sie aus, ein zweiter würde ihr Fenster öffnen) und schreib schnell „vier fünf sechs“ an dieselbe Stelle. Erwartet: Das Schreiben fühlt sich an wie vorher, kein Strich bricht ab, es gibt keine Lücken.
+4. Suche am iPhone: Tippe unten auf **Suche** und such ein Wort aus deinen Notizen, das ein „ü“, „ä“ oder „ö“ hat, einmal mit „ue“, „ae“ oder „oe“ getippt (zum Beispiel „Büro“ als „Buero“). Erwartet: Die Funde sind gelb markiert, und die Markierung sitzt genau auf dem gefundenen Wort. Such danach eine einzelne Ziffer, zum Beispiel „7“. Erwartet: Die Funde sind gelb markiert.
+5. Termine am iPhone: Tippe unten auf **Termine**. Erwartet: Die Liste steht innerhalb von 1 bis 2 Sekunden da.
 6. Passt etwas nicht, mach ein Bildschirmfoto (obere Taste und eine Lautstärketaste gleichzeitig kurz drücken) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit und, wenn es eine gab, die genaue Meldung auf.
 
 Als Fehler gilt:
 
 - In Schritt 1 geht der Strich unter die Karte weiter, auf dem Rückweg entsteht auf der Seite ein Strich, oder der nächste Strich nach dem Abheben schreibt nicht normal.
-- In Schritt 2 bleibt der Strich außen stehen, oder in der Karte oder darunter ändert sich etwas Sichtbares.
-- In Schritt 3 ist ein Fund nicht gelb markiert, die Markierung sitzt auf dem falschen Wort oder Teil eines Wortes, oder die Suche mit „ue“, „ae“ oder „oe“ findet nichts, obwohl das Wort mit Umlaut in deinen Notizen steht.
-- In Schritt 4 ist die Liste leer oder erscheint erst nach langem Warten.
-- In Schritt 5 endet ein Strich, obwohl er die Karte nie berührt hat, oder das Schreiben hängt hinterher.
+- In Schritt 2 bleibt vom Strich außen etwas stehen, oder in der Karte oder darunter ändert sich etwas Sichtbares.
+- In Schritt 3 endet ein Strich, obwohl er die Karte nie berührt hat, oder das Schreiben hängt hinterher.
+- In Schritt 4 ist ein Fund nicht gelb markiert, die Markierung sitzt auf dem falschen Wort oder Teil eines Wortes, oder die Suche mit „ue“, „ae“ oder „oe“ findet nichts, obwohl das Wort mit Umlaut in deinen Notizen steht.
+- In Schritt 5 ist die Liste leer oder braucht länger als 2 Sekunden.
 
 Die Wortkarte beim Mitlesen und die Meldung „Noch keine Kopie deiner Notizen …“ lassen sich von Hand kaum herbeiführen. Sie sind nur in den Tests geprüft.
 

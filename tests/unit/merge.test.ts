@@ -720,6 +720,19 @@ test('Gegenprobe: Besitzer ist die nächste weniger eingerückte Zeile darüber,
   expect(verifyMerge(base, ours, base, ['- [ ] P', '  - [ ] p1', '    - Antwort (12.12.): tief %%antwort%%', '', '- [ ] Q', '## B'])).toBe(true);
 });
 
+test('Gegenprobe: eine mit Tab eingerückte Antwort gehört zum Punkt darüber', () => {
+  const base = ['- [ ] P', '- [ ] Q'];
+  const ours = ['- [ ] P', '\t- Antwort (12.12.): x %%antwort%%', '- [ ] Q'];
+  expect(verifyMerge(base, ours, base, ours)).toBe(true);
+  expect(verifyMerge(base, ours, base, ['- [ ] P', '- [ ] Q', '\t- Antwort (12.12.): x %%antwort%%'])).toBe(false);
+});
+
+test('Gegenprobe: eine Zeile nur aus Markern zählt auch mit Windows-Zeilenende mit ihrem Text', () => {
+  const hidden = ['a\r', '%%\r', 'b\r', '%%\r'];
+  expect(verifyMerge(hidden, hidden, [...hidden, 'c\r'], ['a\r', '\r', 'b\r', '%%\r', 'c\r'])).toBe(false);
+  expect(verifyMerge(hidden, hidden, [...hidden, 'c\r'], [...hidden, 'c\r'])).toBe(true);
+});
+
 test('Gegenprobe: eine Kennung an zwei Zeilen der Ausgangsfassung zählt nach dem Text', () => {
   const twice = ['- [ ] V %%ob:k1%%', '- [ ] V %%ob:k1%%', '- [ ] M'];
   const once = ['- [ ] V %%ob:k1%%', '- [ ] M'];

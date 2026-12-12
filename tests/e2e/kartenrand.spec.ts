@@ -79,6 +79,48 @@ const onTopAt = (page: Page, selector: string, at: At) =>
     { sel: selector, at },
   );
 
+/** Die Punkte der Striche der offenen Seite, gerundet auf ganze Seiteneinheiten. */
+const punkte = (page: Page) =>
+  page.evaluate(() => window.__notizbuch.currentPage().strokes.map((s) => s.pts.map((p) => [Math.round(p.x), Math.round(p.y)])));
+
+/**
+ * Ein Strich des Stifts, bei dem ein `pointermove` mehrere zusammengefasste Punkte trägt (`getCoalescedEvents`), wie Safari sie bei
+ * schnellem Schreiben schickt: aufsetzen bei `down`, ein Ereignis mit den Punkten `gruppe`, abheben beim letzten. Die Ereignisse
+ * sind gebaut wie in tests/e2e/helpers/pointer.ts.
+ */
+async function zusammengefasst(page: Page, down: At, gruppe: At[]): Promise<void> {
+  await page.evaluate(
+    ({ down: start, gruppe: weg }) => {
+      const flaeche = document.querySelector('canvas[data-layer="live"]')!;
+      const ereignis = (type: string, [x, y]: [number, number]) => {
+        const c = window.__notizbuch.toClient(x, y);
+        return new PointerEvent(type, {
+          pointerId: 11,
+          pointerType: 'pen',
+          isPrimary: true,
+          pressure: 0.5,
+          width: 1,
+          height: 1,
+          clientX: c.x,
+          clientY: c.y,
+          button: type === 'pointermove' ? -1 : 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        });
+      };
+      flaeche.dispatchEvent(ereignis('pointerdown', start));
+      const einzeln = weg.map((p) => ereignis('pointermove', p));
+      const bewegung = ereignis('pointermove', weg[weg.length - 1]);
+      Object.defineProperty(bewegung, 'getCoalescedEvents', { value: () => einzeln });
+      flaeche.dispatchEvent(bewegung);
+      flaeche.dispatchEvent(ereignis('pointerup', weg[weg.length - 1]));
+    },
+    { down, gruppe },
+  );
+}
+
 /** Ein Ort des Bildschirms (Punkte) in Seiteneinheiten. */
 async function onPage(page: Page, at: { x: number; y: number }): Promise<At> {
   const v = await viewOf(page);
@@ -171,6 +213,50 @@ test('ein Strich in eine Karte der Tagesseite endet an ihrem Rand, zurück auf d
   await pen(page).stroke(HINAUS.slice(1));
   expect(await strokeCount(page)).toBe(2);
   expect(await inkNear(page, [995, 75])).toBeGreaterThan(0);
+});
+
+test('ein Strich, der unter einer Karte aufsetzt, schreibt erst nach dem Verlassen und endet beim Wiedereintritt', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await expect(page.locator(KALENDER)).toBeVisible();
+  expect(await onTopAt(page, KALENDER, [1000, 300])).toBe(true);
+  expect(await onTopAt(page, KALENDER, [850, 260])).toBe(true);
+  expect(await onTopAt(page, KALENDER, [1000, 120])).toBe(false);
+  // Das Aufsetzen kommt hier bei der Fläche an, obwohl die Karte dort liegt (am Gerät nähme die Karte es an).
+  await pen(page).stroke([
+    [1000, 300],
+    [1000, 280],
+    [1000, 120],
+    [850, 60],
+    [850, 260],
+    [760, 60],
+  ]);
+  const striche = await punkte(page);
+  expect(striche).toHaveLength(1);
+  expect(striche[0][0]).toEqual([1000, 120]); // beginnt beim Verlassen der Karte
+  expect(Math.max(...striche[0].map(([, y]) => y))).toBeLessThan(144); // unter der Karte keine Tinte
+  expect(Math.min(...striche[0].map(([x]) => x))).toBeGreaterThanOrEqual(840); // nach dem Wiedereintritt nichts mehr
+});
+
+test('endet ein Strich mitten in zusammengefassten Stiftpunkten, zählt kein Punkt danach', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await expect(page.locator(KALENDER)).toBeVisible();
+  await zusammengefasst(page, [780, 30], [
+    [780, 80],
+    [780, 120],
+    [780, 260],
+    [700, 120],
+    [650, 100],
+  ]);
+  const striche = await punkte(page);
+  expect(striche).toHaveLength(1);
+  expect(Math.max(...striche[0].map(([, y]) => y))).toBeLessThan(144);
+  expect(Math.min(...striche[0].map(([x]) => x))).toBe(780); // die Punkte nach dem Rand (bei 700 und 650) zählen nicht
+  // Danach schreibt der Stift wie sonst.
+  await pen(page).stroke([
+    [650, 60],
+    [650, 100],
+  ]);
+  expect(await strokeCount(page)).toBe(2);
 });
 
 test('der Radierer hört am Rand einer Karte auf', async ({ page }) => {
