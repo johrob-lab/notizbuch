@@ -178,3 +178,22 @@ test('solange die Kopie noch lädt, bleibt „Noch keine Kopie“ stehen, danach
   expect(host.textContent).not.toContain('Noch keine Kopie');
   expect([...host.querySelectorAll('mark')].map((m) => m.textContent)).toContain('Übernahme');
 });
+
+test('steht der Fund hinten in einer langen Zeile, zeigt die Liste den Ausschnitt um ihn und markiert ihn', async () => {
+  const lang = `${'Wort '.repeat(80)}Zielwort am Ende ${'mehr '.repeat(99)}mehr`;
+  const dateien: KopieDatei[] = [{ path: '02 Projekte/Lange Notiz.md', sha: 'l', text: `# Lange Notiz\n\n${lang}\n` }];
+  const host = await mount(haken(dateien).k);
+  await suche(host, 'zielwort');
+  expect([...host.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['Zielwort']);
+  expect(host.textContent).toContain(`…${'Wort '.repeat(12)}Zielwort am Ende`);
+});
+
+test('ein späterer Stand der Kopie lässt eine gezeigte Trefferliste in Ruhe', async () => {
+  const host = await mount(haken(DATEIEN).k);
+  await suche(host, 'übernahme');
+  const vorher = host.textContent;
+  const neu: KopieDatei[] = [...DATEIEN, { path: '01 Inbox/Neu.md', sha: 'n', text: '# Neu\n\nÜbernahme ganz neu.\n' }];
+  await zeichne(host, haken(neu).k, true);
+  expect(host.textContent).toBe(vorher);
+  expect(host.textContent).not.toContain('ganz neu');
+});

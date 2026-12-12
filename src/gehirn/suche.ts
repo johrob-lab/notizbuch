@@ -107,27 +107,99 @@ function passt(norm: string, wort: Wort): boolean {
   return false;
 }
 
+// Eine Zeichengruppe ist ein Unicode-Zeichen (ein Ersatzpaar zählt als eines) mit allen direkt folgenden Zeichen aus `\p{M}`
+// (Zeichen, die sich auf das vorige setzen, etwa das Trema U+0308). `Intl.Segmenter` ist hier viel langsamer und nicht nötig.
+const ZEICHEN_MARKE = /\p{M}/u;
+// So viele Zeichen sucht ein Schnitt höchstens nach einer Wortgrenze. Ein längeres Wort wird mitten durch geschnitten.
+const ANGESCHNITTEN = 40;
+// So viele Zeichen vor dem ersten Fund beginnt der Ausschnitt einer langen Zeile.
+const VORLAUF = 60;
+
+/** Das Zeichen (Code Point) ab `i` als Text, ohne die ganze Zeile anzufassen. */
+function zeichenAb(z: string, i: number): string {
+  return String.fromCodePoint(z.codePointAt(i) as number);
+}
+
+/** Anfang der Zeichengruppe, in der `i` liegt: zurück über ein Ersatzpaar und über Zeichen aus `\p{M}`. */
+function gruppenAnfang(z: string, i: number): number {
+  while (i > 0) {
+    const c = z.charCodeAt(i);
+    if (c >= 0xdc00 && c <= 0xdfff) {
+      const davor = z.charCodeAt(i - 1);
+      if (davor >= 0xd800 && davor <= 0xdbff) {
+        i -= 1;
+        continue;
+      }
+    }
+    if (ZEICHEN_MARKE.test(zeichenAb(z, i))) i -= 1;
+    else break;
+  }
+  return i;
+}
+
+/** Anfang der nächsten Zeichengruppe nach der, die bei `g` beginnt. */
+function gruppenEnde(z: string, g: number): number {
+  let i = g + zeichenAb(z, g).length;
+  while (i < z.length) {
+    const c = zeichenAb(z, i);
+    if (!ZEICHEN_MARKE.test(c)) break;
+    i += c.length;
+  }
+  return i;
+}
+
+/** Eine Gruppe ist ein Buchstabe, wenn ihr erstes Zeichen einer ist. */
+function istBuchstabe(z: string, g: number): boolean {
+  return g < z.length && BUCHSTABE.test(zeichenAb(z, g));
+}
+
+/** Liegt die Gruppenstelle `g` mitten in einem Wort (Gruppe davor und Gruppe ab `g` sind Buchstaben)? */
+function mitten(z: string, g: number): boolean {
+  return g > 0 && istBuchstabe(z, g) && istBuchstabe(z, gruppenAnfang(z, g - 1));
+}
+
+/** Schnitt hinten bei `i`: gezeigt wird `z.slice(0, schnitt)`. Ein kurzer Wortrest fällt weg, von einem sehr langen Wort bleibt ein großes Stück. */
+function schnittHinten(z: string, i: number): number {
+  const g = gruppenAnfang(z, i);
+  if (!mitten(z, g)) return g;
+  let a = g;
+  while (a > 0 && g - a < ANGESCHNITTEN) {
+    const davor = gruppenAnfang(z, a - 1);
+    if (!istBuchstabe(z, davor)) break;
+    a = davor;
+  }
+  return g - a < ANGESCHNITTEN ? a : g;
+}
+
+/** Schnitt vorn bei `i`: gezeigt wird `z.slice(schnitt)`. Ein kurzer Wortrest fällt weg, von einem sehr langen Wort bleibt ein großes Stück. */
+function schnittVorn(z: string, i: number): number {
+  const g = gruppenAnfang(z, i);
+  if (!mitten(z, g)) return g;
+  let b = g;
+  while (b < z.length && b - g < ANGESCHNITTEN && istBuchstabe(z, b)) b = gruppenEnde(z, b);
+  return b - g < ANGESCHNITTEN ? b : g;
+}
+
 /**
  * Die Stellen in `zeile` (UTF-16, aufsteigend, `[von, bis)`), an denen ein Wort der Anfrage nach den Regeln der Suche passt.
- * Ein Zeichen, das `normalisiert` ausweitet (ü, ß), zählt ganz dazu. Überlappende oder aneinanderstoßende Stellen werden eine.
- * Eine zerlegte Zeile (Buchstabe plus Trema als zwei Zeichen) kann dabei ohne Markierung bleiben.
+ * Gerechnet wird je Zeichengruppe: Ein Zeichen, das `normalisiert` ausweitet (ü, ß), zählt ganz dazu, und ein zerlegter Umlaut
+ * (Buchstabe plus Trema als zwei Zeichen) wird wie ein ganzer markiert. Überlappende oder aneinanderstoßende Stellen werden eine.
  */
-export function fundstellen(zeile: string, anfrage: string): Array<[number, number]> {
-  const ws = woerter(anfrage);
+function stellen(zeile: string, ws: Wort[]): Array<[number, number]> {
   if (ws.length === 0) return [];
-  // Die normalisierte Zeile Zeichen für Zeichen aufbauen und je Stelle merken, aus welchem Zeichen der Zeile sie kam.
+  // Die normalisierte Zeile Gruppe für Gruppe aufbauen und je Stelle merken, aus welcher Gruppe der Zeile sie kam.
   let norm = '';
   const von: number[] = [];
   const bis: number[] = [];
-  let pos = 0;
-  for (const z of zeile) {
-    const n = normalisiert(z);
+  for (let pos = 0; pos < zeile.length; ) {
+    const ende = gruppenEnde(zeile, pos);
+    const n = normalisiert(zeile.slice(pos, ende));
     for (let k = 0; k < n.length; k++) {
       von.push(pos);
-      bis.push(pos + z.length);
+      bis.push(ende);
     }
     norm += n;
-    pos += z.length;
+    pos = ende;
   }
   const roh: Array<[number, number]> = [];
   for (const w of ws) {
@@ -150,14 +222,37 @@ export function fundstellen(zeile: string, anfrage: string): Array<[number, numb
   return aus;
 }
 
+/** Die Stellen in `zeile`, an denen ein Wort der Anfrage nach den Regeln der Suche passt (siehe `stellen`). */
+export function fundstellen(zeile: string, anfrage: string): Array<[number, number]> {
+  return stellen(zeile, woerter(anfrage));
+}
+
+/** Eine lange Zeile von vorn gekürzt, an einer Wortgrenze, höchstens 300 Zeichen mit „…“. */
 function kuerzen(z: string): string {
-  return z.length > MAX_ZEICHEN ? `${z.slice(0, MAX_ZEICHEN - 1)}…` : z;
+  return z.length > MAX_ZEICHEN ? `${z.slice(0, schnittHinten(z, MAX_ZEICHEN - 1)).trimEnd()}…` : z;
+}
+
+/** Eine lange Zeile als Ausschnitt um den ersten Fund `[von, bis)`, höchstens 300 Zeichen mit „…“. */
+function umFund(z: string, von: number, bis: number): string {
+  if (z.length <= MAX_ZEICHEN) return z;
+  if (bis <= schnittHinten(z, MAX_ZEICHEN - 1) || von <= VORLAUF) return kuerzen(z);
+  let s = schnittVorn(z, von - VORLAUF);
+  while (s < z.length && /\s/.test(z[s])) s++;
+  if (z.length - s <= MAX_ZEICHEN - 1) return `…${z.slice(s)}`;
+  return `…${z.slice(s, schnittHinten(z, s + MAX_ZEICHEN - 2)).trimEnd()}…`;
 }
 
 /** Die passenden Zeilen mit je einer davor und danach, zusammengelegt, höchstens 12, je höchstens 300 Zeichen. */
-function ausschnitt(abschnitt: Abschnitt, passend: Set<number>, csv: boolean): string[] {
+function ausschnitt(abschnitt: Abschnitt, passend: Set<number>, csv: boolean, ws: Wort[]): string[] {
   const zeilen = abschnitt.zeilen;
-  if (csv) return zeilen.map(kuerzen);
+  // Eine längere passende Zeile mit Fund kommt um den Fund, jede andere lange Zeile (Nachbarzeile, Treffer nur über ein Datum) von vorn gekürzt.
+  const zeigen = (i: number): string => {
+    const z = zeilen[i];
+    if (z.length <= MAX_ZEICHEN) return z;
+    const fund = passend.has(i) ? stellen(z, ws)[0] : undefined;
+    return fund ? umFund(z, fund[0], fund[1]) : kuerzen(z);
+  };
+  if (csv) return zeilen.map((_, i) => zeigen(i));
   const dabei = new Set<number>();
   for (const i of passend) {
     for (let j = i - 1; j <= i + 1; j++) {
@@ -169,7 +264,7 @@ function ausschnitt(abschnitt: Abschnitt, passend: Set<number>, csv: boolean): s
   return [...dabei]
     .sort((a, b) => a - b)
     .slice(0, MAX_ZEILEN)
-    .map((i) => kuerzen(zeilen[i]));
+    .map(zeigen);
 }
 
 function vergleichePfad(a: string, b: string): number {
@@ -197,7 +292,9 @@ export function suchen(
         (anfrage.datumBis === undefined || b.von <= anfrage.datumBis),
     );
 
-  const alle: Treffer[] = [];
+  // Die Kandidaten tragen ihre Quelle statt der gezeigten Zeilen. Die entstehen erst für die Treffer, die zurückgegeben werden.
+  type Kandidat = Omit<Treffer, 'zeilen'> & { quelle: Abschnitt; passend: Set<number>; csv: boolean };
+  const alle: Kandidat[] = [];
   for (const datei of dateien) {
     if (ordner && !normalisiert(datei.path).startsWith(ordner)) continue;
     let index = indexe.get(datei.path);
@@ -248,8 +345,10 @@ export function suchen(
         path: datei.path,
         tag: index.tag,
         abschnitt: abschnitt.name,
-        zeilen: ausschnitt(abschnitt, passend, index.csv),
         punkte: passend.size,
+        quelle: abschnitt,
+        passend,
+        csv: index.csv,
       });
     }
   }
@@ -268,7 +367,8 @@ export function suchen(
     const n = jeDatei.get(t.path) ?? 0;
     if (n >= (t.path.toLowerCase().endsWith('.csv') ? MAX_JE_CSV : MAX_JE_DATEI)) continue;
     jeDatei.set(t.path, n + 1);
-    treffer.push(t);
+    const { quelle, passend, csv, ...rest } = t;
+    treffer.push({ ...rest, zeilen: ausschnitt(quelle, passend, csv, ws) });
   }
   return { treffer, weitere: alle.length - treffer.length };
 }

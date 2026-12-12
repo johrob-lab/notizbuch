@@ -148,6 +148,33 @@ describe('suchen', () => {
   it('gibt ohne Wörter und ohne Datum nichts', () => {
     expect(suchen(VAULT, { text: '  ' }, HEUTE)).toEqual({ treffer: [], weitere: 0 });
   });
+  it('kürzt lange Zeilen an einer Wortgrenze und halbiert kein Emoji', () => {
+    const ib = suchen([d('k.md', `IB ${'y'.repeat(293)} IBAN Rest`)], { text: 'ib' }, HEUTE);
+    expect(ib.treffer[0].zeilen).toEqual([`IB ${'y'.repeat(293)}…`]);
+    expect(fundstellen(ib.treffer[0].zeilen[0], 'ib')).toEqual([[0, 2]]);
+    const emoji = suchen([d('e.md', `rest ${'x '.repeat(146)} 😀😀 mehr`)], { text: 'rest' }, HEUTE);
+    expect(emoji.treffer[0].zeilen).toEqual([`rest ${'x '.repeat(145)}x…`]);
+  });
+  it('zeigt bei einem Fund hinten in einer langen Zeile den Ausschnitt um ihn, auch für Frag Claude', () => {
+    const lang = `${'Wort '.repeat(80)}Zielwort am Ende ${'mehr '.repeat(99)}mehr`;
+    const r = suchen([d('l.md', lang)], { text: 'zielwort' }, HEUTE);
+    const erwartet = `…${'Wort '.repeat(12)}Zielwort am Ende ${'mehr '.repeat(43)}mehr…`;
+    expect(r.treffer[0].zeilen).toEqual([erwartet]);
+    expect(erwartet.length).toBeLessThanOrEqual(300);
+    expect(trefferText({ text: 'zielwort' }, r)).toContain(`\n  ${erwartet}`);
+    // Ein Fund über der Kante der gewöhnlichen Kürzung ist ganz zu sehen.
+    const kante = suchen([d('q.md', `${'Wort '.repeat(59)}Zielwort ${'mehr '.repeat(99)}mehr`)], { text: 'zielwort' }, HEUTE);
+    expect(kante.treffer[0].zeilen[0].startsWith(`…${'Wort '.repeat(12)}Zielwort mehr`)).toBe(true);
+    // Zeilen einer CSV ebenso.
+    const csv = d('07 Anhänge/Notizbuch/2027/Lang.csv', `Datum;Bemerkung\n2027-04-07;${'Wort '.repeat(80)}Zielwort\n`);
+    expect(suchen([csv], { text: 'zielwort' }, HEUTE).treffer[0].zeilen).toEqual([`…${'Wort '.repeat(12)}Zielwort`]);
+  });
+  it('am Anfang des Ausschnitts fällt ein kurzer Wortrest weg, von einem sehr langen Wort bleibt ein großes Stück', () => {
+    const vorn = suchen([d('m.md', `${'Wort '.repeat(80)}ab Zielwort ${'mehr '.repeat(99)}mehr`)], { text: 'zielwort' }, HEUTE);
+    expect(vorn.treffer[0].zeilen[0].startsWith(`…${'Wort '.repeat(11)}ab Zielwort`)).toBe(true);
+    const lang = suchen([d('n.md', `${'a'.repeat(1000)} Zielwort`)], { text: 'zielwort' }, HEUTE);
+    expect(lang.treffer[0].zeilen).toEqual([`…${'a'.repeat(59)} Zielwort`]);
+  });
 });
 
 describe('trefferText', () => {
@@ -181,5 +208,19 @@ describe('fundstellen', () => {
     expect(fundstellen('Abc abc', 'ABC')).toEqual([[0, 3], [4, 7]]);
     expect(fundstellen('Planobjekte', 'plan objekte')).toEqual([[4, 11]]);
     expect(fundstellen('Straße frei', 'strass')).toEqual([[0, 5]]);
+  });
+  it('markiert zerlegte Umlaute (Buchstabe plus Trema) wie ganze', () => {
+    expect(fundstellen('Herr Mu\u0308ller kommt', 'müller')).toEqual([[5, 12]]);
+    expect(fundstellen('u\u0308ber u', 'u')).toEqual([[6, 7]]);
+  });
+  it('ein Fund, der mitten in einem ausgeweiteten Zeichen beginnt, nimmt das ganze Zeichen', () => {
+    expect(fundstellen('Straßenbahn', 'senba')).toEqual([[4, 9]]);
+  });
+  it('Stellen mehrerer Wörter, die sich berühren oder überlappen, werden eine', () => {
+    expect(fundstellen('Straßenbahn', '"stra" "ssen"')).toEqual([[0, 7]]);
+    expect(fundstellen('Musterhalle', 'musterh terhalle')).toEqual([[0, 11]]);
+  });
+  it('ein kurzes Wort mitten in einem Wort zählt nicht', () => {
+    expect(fundstellen('Straßenbahn bahn', 'bahn')).toEqual([[12, 16]]);
   });
 });
