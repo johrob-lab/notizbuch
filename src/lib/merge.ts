@@ -220,7 +220,7 @@ function ownerPairs(lines: string[]): Set<string> {
   for (const line of lines) {
     const clean = line.replace(/\r$/, '');
     if (clean.trim() === '') continue;
-    const indent = clean.length - clean.trimStart().length;
+    const indent = /^[ \t]*/.exec(clean)![0].length;
     const shown = partsOf(line).shown;
     while (stack.length > 0 && stack[stack.length - 1].indent >= indent) stack.pop();
     if (indent > 0) pairs.add(`${shown}\u0000${stack.length > 0 ? stack[stack.length - 1].shown : ''}`);
@@ -244,24 +244,35 @@ function ownerPairs(lines: string[]): Set<string> {
  * Gibt `false` zurück, sobald eine Prüfung durchfällt.
  */
 export function verifyMerge(base: string[], ours: string[], theirs: string[], merged: string[]): boolean {
+  // Die Kennungen je Zeile und Fassung, einmal berechnet.
+  const idsBase = base.map(idsOf);
+  const idsOurs = ours.map(idsOf);
+  const idsTheirs = theirs.map(idsOf);
+  const idsMerged = merged.map(idsOf);
+
   // Eindeutige Kennungen: in `base` an genau einer Zeile.
   const idLines = new Map<string, string[]>();
-  for (const line of base) for (const w of idsOf(line)) idLines.set(w, [...(idLines.get(w) ?? []), line]);
+  base.forEach((line, i) => {
+    for (const w of idsBase[i]) {
+      const found = idLines.get(w);
+      if (found) found.push(line);
+      else idLines.set(w, [line]);
+    }
+  });
   const unique = new Map<string, string>();
   for (const [w, found] of idLines) if (found.length === 1) unique.set(w, found[0]);
-  const hasUnique = (line: string) => idsOf(line).some((w) => unique.has(w));
 
   // Prüfung 1: Anzahl je Schlüssel.
-  const count = (lines: string[]) => {
+  const count = (lines: string[], ids: string[][]) => {
     const counts = new Map<string, number>();
-    for (const line of lines) {
-      if (hasUnique(line)) continue;
+    lines.forEach((line, i) => {
+      if (ids[i].some((w) => unique.has(w))) return;
       const key = countKey(line);
       counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
+    });
     return counts;
   };
-  const [cb, co, ct, cm] = [count(base), count(ours), count(theirs), count(merged)];
+  const [cb, co, ct, cm] = [count(base, idsBase), count(ours, idsOurs), count(theirs, idsTheirs), count(merged, idsMerged)];
   const keys = new Set([...cb.keys(), ...co.keys(), ...ct.keys(), ...cm.keys()]);
   for (const key of keys) {
     const c = cb.get(key) ?? 0;
@@ -278,10 +289,22 @@ export function verifyMerge(base: string[], ours: string[], theirs: string[], me
     }
   }
 
-  // Prüfung 2: eindeutige Kennungen.
+  // Prüfung 2: eindeutige Kennungen. Die Zeilen je eindeutiger Kennung einmal je Fassung gesammelt.
+  const collect = (lines: string[], ids: string[][]) => {
+    const byId = new Map<string, string[]>();
+    lines.forEach((line, i) => {
+      for (const w of ids[i]) {
+        if (!unique.has(w)) continue;
+        const found = byId.get(w);
+        if (found) found.push(line);
+        else byId.set(w, [line]);
+      }
+    });
+    return byId;
+  };
+  const [bo, bt, bm] = [collect(ours, idsOurs), collect(theirs, idsTheirs), collect(merged, idsMerged)];
   for (const [w, b] of unique) {
-    const withId = (lines: string[]) => lines.filter((line) => idsOf(line).includes(w));
-    const [lo, lt, lm] = [withId(ours), withId(theirs), withId(merged)];
+    const [lo, lt, lm] = [bo.get(w) ?? [], bt.get(w) ?? [], bm.get(w) ?? []];
     if (lm.length > 1) return false;
     if (lo.length > 0 && lt.length > 0) {
       if (lm.length !== 1) return false;

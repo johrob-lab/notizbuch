@@ -731,3 +731,13 @@ test('Gegenprobe: Besitzer ist die nächste weniger eingerückte Zeile darüber,
   expect(verifyMerge(base, ours, base, ['- [ ] P', '  - [ ] p1', '', '## B', '- [ ] Q', '    - Antwort (12.12.): tief %%antwort%%'])).toBe(false);
   expect(verifyMerge(base, ours, base, ['- [ ] P', '  - [ ] p1', '    - Antwort (12.12.): tief %%antwort%%', '', '- [ ] Q', '## B'])).toBe(true);
 });
+
+test('Gegenprobe: eine Kennung an zwei Zeilen der Ausgangsfassung zählt nach dem Text', () => {
+  const twice = ['- [ ] V %%ob:k1%%', '- [ ] V %%ob:k1%%', '- [ ] M'];
+  const once = ['- [ ] V %%ob:k1%%', '- [ ] M'];
+  // Beide Seiten löschen je eine Kopie: Der Text stand mehrmals da, also Konflikt.
+  expect(verifyMerge(twice, once, ['- [ ] V %%ob:k1%%', '- [ ] M'], once)).toBe(false);
+  // Nur eine Seite löscht eine Kopie.
+  expect(verifyMerge(twice, once, twice, once)).toBe(true);
+  expect(verifyMerge(twice, once, twice, twice)).toBe(false);
+});
