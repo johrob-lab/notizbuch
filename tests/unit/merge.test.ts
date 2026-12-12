@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { appendErgaenzung, toggleTask } from '../../src/lib/dailyNote';
-import { isSameLine, mergeText } from '../../src/lib/merge';
+import { isSameLine, mergeText, verifyMerge } from '../../src/lib/merge';
 import { fixture, lineOf } from './helpers';
 
 const base = fixture('05 Daily Notes/2026-10-29.md');
@@ -659,4 +659,75 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
   expect(merged).toBeGreaterThanOrEqual(300);
   expect(conflicts).toBeGreaterThanOrEqual(300);
   expect(unchanged).toBeGreaterThanOrEqual(100);
+});
+
+// Paket 24: Gegenprobe. Antwortzeilen wie in der Karte „Morgenbriefing“.
+const answer = (text: string) => `  - Antwort (12.12.): ${text} %%antwort%%`;
+
+test('Gegenprobe: eine gelöschte Zeile steht nicht wieder da, keine geht verloren, keine steht doppelt', () => {
+  expect(verifyMerge(['- [ ] P', '- [ ] Q'], ['- [ ] P', '- [ ] Q'], ['- [ ] P'], ['- [ ] P', '- [ ] Q'])).toBe(false);
+  expect(verifyMerge(['- [ ] P'], ['- [ ] P', '- [ ] C'], ['- [ ] P', '- [ ] D'], ['- [ ] P', '- [ ] C'])).toBe(false);
+  expect(verifyMerge(['- [ ] P'], ['- [ ] P', '- [ ] C'], ['- [ ] P'], ['- [ ] P', '- [ ] C', '- [ ] C'])).toBe(false);
+  expect(verifyMerge(['- [ ] P'], ['- [ ] P', '- [ ] C'], ['- [ ] P', '- [ ] D'], ['- [ ] P', '- [ ] C', '- [ ] D'])).toBe(true);
+});
+
+test('Gegenprobe: Haken, Marker und Windows-Zeilenenden ändern die Anzahl nicht', () => {
+  expect(verifyMerge(['- [ ] P', '- [ ] Q'], ['- [x] P', '- [ ] Q'], ['- [ ] P', '- [ ] Q %%gemeldet%%'], ['- [x] P', '- [ ] Q %%gemeldet%%'])).toBe(true);
+  expect(verifyMerge(['- [ ] P\r', ''], ['- [x] P\r', ''], ['- [ ] P\r', `${answer('ja')}\r`, ''], ['- [x] P\r', `${answer('ja')}\r`, ''])).toBe(true);
+});
+
+test('Gegenprobe: dieselbe Änderung auf beiden Seiten zählt einmal oder zweimal', () => {
+  expect(verifyMerge(['- [ ] P'], ['- [ ] P', '- [ ] C'], ['- [ ] P', '- [ ] C'], ['- [ ] P', '- [ ] C'])).toBe(true);
+  expect(verifyMerge(['- [ ] P'], ['- [ ] P', '- [ ] C'], ['- [ ] P', '- [ ] C'], ['- [ ] P', '- [ ] C', '- [ ] C'])).toBe(true);
+  expect(verifyMerge(['- [ ] P', '- [ ] Q'], ['- [ ] P'], ['- [ ] P'], ['- [ ] P'])).toBe(true);
+});
+
+test('Gegenprobe: löschen beide Seiten einen Text, der mehrmals dasteht, ist es ein Konflikt', () => {
+  expect(verifyMerge(['- [ ] P', '- [ ] Q', '- [ ] P'], ['- [ ] P', '- [ ] Q'], ['- [ ] Q', '- [ ] P'], ['- [ ] Q', '- [ ] P'])).toBe(false);
+  expect(verifyMerge(['a', '', 'b', ''], ['a', 'b', ''], ['a', '', 'b'], ['a', 'b'])).toBe(false);
+});
+
+test('Gegenprobe: eine Zeile nur aus Markern zählt mit ihrem Text, nicht als Leerzeile', () => {
+  const hidden = ['a', '%%', 'b', '%%'];
+  expect(verifyMerge(hidden, hidden, [...hidden, 'c'], ['a', '', 'b', '%%', 'c'])).toBe(false);
+  expect(verifyMerge(hidden, hidden, [...hidden, 'c'], [...hidden, 'c'])).toBe(true);
+});
+
+test('Gegenprobe: eine eindeutige Kennung steht genau einmal da, wenn beide Seiten sie behalten haben', () => {
+  const k1 = '- [ ] V %%ob:k1%%';
+  expect(verifyMerge([k1], ['- [x] V %%ob:k1%%'], [k1], ['- [x] V %%ob:k1%%'])).toBe(true);
+  expect(verifyMerge([k1], ['- [x] V %%ob:k1%%'], [k1], [])).toBe(false);
+  expect(verifyMerge([k1], ['- [x] V %%ob:k1%%'], [k1], ['- [x] V %%ob:k1%%', '- [x] V %%ob:k1%%'])).toBe(false);
+});
+
+test('Gegenprobe: hat eine Seite die Kennung gelöscht, steht sie nicht mehr da, und hat die andere die Zeile geändert, ist es ein Konflikt', () => {
+  const k5 = '- [ ] V %%ob:k5%%';
+  expect(verifyMerge([k5, '- [ ] M'], ['- [ ] M'], [k5, '- [ ] M'], ['- [ ] M'])).toBe(true);
+  expect(verifyMerge([k5, '- [ ] M'], ['- [ ] M'], [k5, '- [ ] M'], [k5, '- [ ] M'])).toBe(false);
+  expect(verifyMerge([k5, '- [ ] M'], ['- [ ] M'], ['- [ ] V %%ob:k5 todo:T1%%', '- [ ] M'], ['- [ ] M'])).toBe(false);
+});
+
+test('Gegenprobe: gleich lautende Punkte mit verschiedener Kennung sind verschiedene Punkte, quelle: ist keine Kennung', () => {
+  expect(verifyMerge(['- [ ] V %%ob:k1%%', '- [ ] V %%ob:k5%%', '- [ ] M'], ['- [ ] V %%ob:k5%%', '- [ ] M'], ['- [ ] V %%ob:k1%%', '- [ ] M'], ['- [ ] M'])).toBe(true);
+  expect(verifyMerge(['- [ ] V %%quelle:[[X]]%%', '- [ ] V %%quelle:[[Y]]%%', '- [ ] M'], ['- [ ] V %%quelle:[[Y]]%%', '- [ ] M'], ['- [ ] V %%quelle:[[X]]%%', '- [ ] M'], ['- [ ] M'])).toBe(false);
+});
+
+test('Gegenprobe: jede eingerückte Zeile steht unter demselben Punkt wie auf einer der beiden Seiten', () => {
+  const base = ['- [ ] P', '- [ ] Q'];
+  const ours = ['- [ ] P', answer('x'), '- [ ] Q'];
+  expect(verifyMerge(base, ours, base, ours)).toBe(true);
+  expect(verifyMerge(base, ours, base, ['- [ ] P', '- [ ] Q', answer('x')])).toBe(false);
+  // Ein abgehakter Punkt ist derselbe Punkt.
+  expect(verifyMerge(base, ours, ['- [x] P', '- [ ] Q'], ['- [x] P', answer('x'), '- [ ] Q'])).toBe(true);
+  // Gleich lautende Punkte sind für die Gegenprobe derselbe Punkt.
+  const twice = ['- [ ] P', '- [ ] Q', '- [ ] P'];
+  expect(verifyMerge(twice, [...twice, answer('x')], twice, ['- [ ] P', answer('x'), '- [ ] Q', '- [ ] P'])).toBe(true);
+});
+
+test('Gegenprobe: Besitzer ist die nächste weniger eingerückte Zeile darüber, Abschnitte prüft sie nicht', () => {
+  const base = ['- [ ] P', '  - [ ] p1', '', '## B', '- [ ] Q'];
+  const ours = ['- [ ] P', '  - [ ] p1', '    - Antwort (12.12.): tief %%antwort%%', '', '## B', '- [ ] Q'];
+  expect(verifyMerge(base, ours, base, ours)).toBe(true);
+  expect(verifyMerge(base, ours, base, ['- [ ] P', '  - [ ] p1', '', '## B', '- [ ] Q', '    - Antwort (12.12.): tief %%antwort%%'])).toBe(false);
+  expect(verifyMerge(base, ours, base, ['- [ ] P', '  - [ ] p1', '    - Antwort (12.12.): tief %%antwort%%', '', '- [ ] Q', '## B'])).toBe(true);
 });

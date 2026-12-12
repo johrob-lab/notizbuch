@@ -201,6 +201,102 @@ function resolveMarks(ours: string[], base: string[], theirs: string[]): string[
   return lines;
 }
 
+/** Die Kennungen (Markerwörter mit `ob:` oder `todo:`) einer Zeile. */
+function idsOf(line: string): string[] {
+  return [...markerWords(partsOf(line).markers)].filter((w) => w.startsWith('ob:') || w.startsWith('todo:'));
+}
+
+/** Der Schlüssel einer Zeile fürs Zählen: ihr sichtbarer Text, bei einer Zeile nur aus Markern der Text ohne Leerraum an den Enden. */
+function countKey(line: string): string {
+  const { shown } = partsOf(line);
+  if (shown !== '') return shown;
+  return line.replace(/\r$/, '').trim();
+}
+
+/** Die Paare (eingerückte Zeile, Zeile darüber mit kleinerer Einrückung) einer Fassung, als Schlüssel. */
+function ownerPairs(lines: string[]): Set<string> {
+  const pairs = new Set<string>();
+  const stack: { indent: number; shown: string }[] = [];
+  for (const line of lines) {
+    const clean = line.replace(/\r$/, '');
+    if (clean.trim() === '') continue;
+    const indent = clean.length - clean.trimStart().length;
+    const shown = partsOf(line).shown;
+    while (stack.length > 0 && stack[stack.length - 1].indent >= indent) stack.pop();
+    if (indent > 0) pairs.add(`${shown}\u0000${stack.length > 0 ? stack[stack.length - 1].shown : ''}`);
+    stack.push({ indent, shown });
+  }
+  return pairs;
+}
+
+/**
+ * Gegenprobe auf das Ergebnis von `mergeText`: Prüft `merged` gegen die drei Fassungen, damit bei gleich lautenden
+ * Zeilen kein still falsches Ergebnis durchgeht. Die Arrays sind Zeilen wie aus `text.split('\n')`. Drei Prüfungen:
+ *
+ * 1. Anzahl: Jede Zeile ohne eindeutige Kennung kommt im Ergebnis so oft vor, wie es die Änderungen beider Seiten
+ *    ergeben (bei gleichen Änderungen einmal oder beide). Löschen beide Seiten einen mehrfach vorkommenden Text,
+ *    gilt das als Konflikt.
+ * 2. Eindeutige Kennungen (`ob:`, `todo:`): Eine Kennung, die in `base` an genau einer Zeile steht, steht im
+ *    Ergebnis genau einmal, wenn beide Seiten sie behalten haben, und gar nicht, wenn eine Seite sie gelöscht hat
+ *    (und die andere die Zeile nicht geändert hat).
+ * 3. Besitzer: Jede eingerückte Zeile steht unter demselben Punkt wie auf einer der beiden Seiten.
+ *
+ * Gibt `false` zurück, sobald eine Prüfung durchfällt.
+ */
+export function verifyMerge(base: string[], ours: string[], theirs: string[], merged: string[]): boolean {
+  // Eindeutige Kennungen: in `base` an genau einer Zeile.
+  const idLines = new Map<string, string[]>();
+  for (const line of base) for (const w of idsOf(line)) idLines.set(w, [...(idLines.get(w) ?? []), line]);
+  const unique = new Map<string, string>();
+  for (const [w, found] of idLines) if (found.length === 1) unique.set(w, found[0]);
+  const hasUnique = (line: string) => idsOf(line).some((w) => unique.has(w));
+
+  // Prüfung 1: Anzahl je Schlüssel.
+  const count = (lines: string[]) => {
+    const counts = new Map<string, number>();
+    for (const line of lines) {
+      if (hasUnique(line)) continue;
+      const key = countKey(line);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const [cb, co, ct, cm] = [count(base), count(ours), count(theirs), count(merged)];
+  const keys = new Set([...cb.keys(), ...co.keys(), ...ct.keys(), ...cm.keys()]);
+  for (const key of keys) {
+    const c = cb.get(key) ?? 0;
+    const da = (co.get(key) ?? 0) - c;
+    const db = (ct.get(key) ?? 0) - c;
+    const m = cm.get(key) ?? 0;
+    if (da < 0 && db < 0 && c >= 2) return false;
+    if (da !== 0 && db !== 0 && Math.sign(da) === Math.sign(db)) {
+      const once = c + (Math.abs(da) >= Math.abs(db) ? da : db);
+      const both = c + da + db;
+      if (m < Math.min(once, both) || m > Math.max(once, both)) return false;
+    } else if (m !== c + da + db) {
+      return false;
+    }
+  }
+
+  // Prüfung 2: eindeutige Kennungen.
+  for (const [w, b] of unique) {
+    const withId = (lines: string[]) => lines.filter((line) => idsOf(line).includes(w));
+    const [lo, lt, lm] = [withId(ours), withId(theirs), withId(merged)];
+    if (lm.length > 1) return false;
+    if (lo.length > 0 && lt.length > 0) {
+      if (lm.length !== 1) return false;
+    } else {
+      if (lm.length > 0) return false;
+      if ([...lo, ...lt].some((line) => line !== b)) return false;
+    }
+  }
+
+  // Prüfung 3: Besitzer eingerückter Zeilen.
+  const allowed = new Set([...ownerPairs(ours), ...ownerPairs(theirs)]);
+  for (const pair of ownerPairs(merged)) if (!allowed.has(pair)) return false;
+  return true;
+}
+
 /**
  * Führt zwei Fassungen einer Notiz zusammen, die beide aus `base` entstanden sind: `ours` ist die Fassung der
  * App, `theirs` der neue Stand aus dem Vault. Verglichen wird zeilenweise, getrennt an `\n`. Ein `\r` bleibt am
