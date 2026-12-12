@@ -175,6 +175,21 @@ describe('suchen', () => {
     const lang = suchen([d('n.md', `${'a'.repeat(1000)} Zielwort`)], { text: 'zielwort' }, HEUTE);
     expect(lang.treffer[0].zeilen).toEqual([`…${'a'.repeat(59)} Zielwort`]);
   });
+  it('ein Ausschnitt um den Fund halbiert weder ein Emoji noch einen zerlegten Umlaut', () => {
+    const emoji = `${'Wort '.repeat(70)}😀😀 ${'x '.repeat(28)}Zielwort ${'mehr '.repeat(60)}Ende`;
+    const trema = `${'Wort '.repeat(80)}Zielwort ${'u\u0308'.repeat(200)} Ende`;
+    for (const zeile of [emoji, trema]) {
+      const z = suchen([d('r.md', zeile)], { text: 'zielwort' }, HEUTE).treffer[0].zeilen[0];
+      expect(z.length).toBeLessThanOrEqual(300);
+      expect(z.startsWith('…')).toBe(true);
+      const innen = z.slice(1, z.endsWith('…') ? -1 : undefined);
+      const ab = zeile.indexOf(innen);
+      expect(ab).toBeGreaterThan(0);
+      // Vorne und hinten schneidet der Ausschnitt zwischen zwei Zeichengruppen: kein halbes Ersatzpaar, kein abgetrenntes Trema.
+      for (const stelle of [ab, ab + innen.length]) expect(/[\uDC00-\uDFFF]|\p{M}/u.test(zeile[stelle] ?? '')).toBe(false);
+    }
+    expect(suchen([d('r.md', emoji)], { text: 'zielwort' }, HEUTE).treffer[0].zeilen[0].startsWith('…😀😀 x')).toBe(true);
+  });
 });
 
 describe('trefferText', () => {

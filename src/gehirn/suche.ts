@@ -227,7 +227,10 @@ export function fundstellen(zeile: string, anfrage: string): Array<[number, numb
   return stellen(zeile, woerter(anfrage));
 }
 
-/** Eine lange Zeile von vorn gekürzt, an einer Wortgrenze, höchstens 300 Zeichen mit „…“. */
+/**
+ * Zeigt den Anfang einer langen Zeile und schneidet hinten an einer Wortgrenze ab (mitten in einem Wort nur, wenn davon
+ * mindestens ANGESCHNITTEN Zeichen zu sehen sind), höchstens 300 Zeichen mit „…“.
+ */
 function kuerzen(z: string): string {
   return z.length > MAX_ZEICHEN ? `${z.slice(0, schnittHinten(z, MAX_ZEICHEN - 1)).trimEnd()}…` : z;
 }
@@ -245,7 +248,8 @@ function umFund(z: string, von: number, bis: number): string {
 /** Die passenden Zeilen mit je einer davor und danach, zusammengelegt, höchstens 12, je höchstens 300 Zeichen. */
 function ausschnitt(abschnitt: Abschnitt, passend: Set<number>, csv: boolean, ws: Wort[]): string[] {
   const zeilen = abschnitt.zeilen;
-  // Eine längere passende Zeile mit Fund kommt um den Fund, jede andere lange Zeile (Nachbarzeile, Treffer nur über ein Datum) von vorn gekürzt.
+  // Eine längere passende Zeile mit Fund kommt um den Fund, jede andere lange Zeile (Nachbarzeile, Treffer nur über ein Datum) zeigt ihren Anfang
+  // und wird hinten gekürzt (siehe `kuerzen`).
   const zeigen = (i: number): string => {
     const z = zeilen[i];
     if (z.length <= MAX_ZEICHEN) return z;
