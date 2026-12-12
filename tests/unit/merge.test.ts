@@ -483,25 +483,13 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
   // Antwort genau zählen. Wo es um denselben Punkt oder dieselbe Antwort geht, wird der sichtbare Text verglichen (ohne Marker,
   // das Kästchen immer als [ ]): Ganz gleiche Zeilen kann auch das Zusammenführen nicht auseinanderhalten.
   //
-  // Die bekannten Grenzen aus Paket 18 sind ausgeschlossen:
-  // - „Zwei gleiche Nachbarzeilen: Eine auf der anderen Seite gelöschte Kopie kann beim Zusammenführen zurückkommen“. In der
-  //   Ausgangsnotiz stehen gleiche Texte nie nebeneinander. Löscht eine Seite den Punkt dazwischen, können zwei Zeilen
-  //   zusammenrücken, die dieselbe Zeile sind (`isSameLine`). Solche Läufe werden übersprungen und eigens gezählt.
+  // Zwei bekannte Ausnahmen aus Paket 18 sind ausgeschlossen, weil der Generator sie nicht erzeugt:
   // - „Löscht die andere Seite einen Punkt mit Kennung und setzt dieselbe Kennung an einen gleich lautenden Punkt, … landet der
   //   Haken auf dem Punkt mit Kennung“. Die Seiten hängen Wörter nur an Marker, die schon da sind, und nie eine Kennung ob:.
   // - „Eine Zeile nur aus `%%` zählt wie eine Leerzeile“. Marker stehen nur am Ende eines Punkts oder einer Antwort.
-  //
-  // Bekannte Grenzen (Paket 21), mit anderen Startwerten gefunden. Der Generator erzeugt sie, mit seeded(2027) scheitert daran
-  // keine Prüfung:
-  // - Ein abgehakter oder markierter Punkt ist für den Zeilenvergleich eine andere Zeile. Kommt sein Text mehrmals vor, kann der
-  //   Vergleich die gleich lautenden Punkte anders paaren: Ein auf der anderen Seite gelöschter Punkt kommt zurück (P, Q, P: die
-  //   eine Seite hakt das erste P und Q ab, die andere löscht Q und ein P, das Ergebnis ist die erste Seite), oder ein Haken
-  //   landet auf einem gleich lautenden Punkt.
-  // - Löschen beide Seiten nebeneinander je einen Punkt und schreiben an seine Stelle eine Antwort, zählt das als Ersetzen Zeile
-  //   für Zeile, und eine Antwort steht danach unter einem anderen Punkt (P, Q, R: "Q weg, Antwort unter P" und "R weg, Antwort
-  //   unter Q" ergibt P mit beiden Antworten).
-  const random = seeded(2027);
-  const pick = (count: number) => Math.floor(random() * count);
+  // Alles andere, was das Zusammenführen still falsch machen könnte (zwei gleiche Nachbarzeilen, gleich lautende Punkte, die der
+  // Vergleich anders paart, Antworten unter einem anderen Punkt), macht die Gegenprobe zum Konflikt. Darum läuft der Generator
+  // für mehrere Startwerte ohne Ausnahmen.
   const texts = ['Probe klären', 'Muster bestellen', 'Beispiel prüfen', 'Vorlage senden'];
 
   type Answer = { text: string; words: string[] };
@@ -521,7 +509,7 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
     '',
   ];
 
-  const original = (): Note => {
+  const makeOriginal = (random: () => number, pick: (count: number) => number) => (): Note => {
     for (;;) {
       const chosen: string[] = [];
       while (chosen.length < 6) {
@@ -534,7 +522,7 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
     }
   };
 
-  const edit = (from: Note, side: string, changes: number): Note => {
+  const makeEdit = (pick: (count: number) => number) => (from: Note, side: string, changes: number): Note => {
     const note: Note = from.map((point) => point && { ...point, words: [...point.words], answers: [] });
     let written = 0;
     for (let k = 0; k < changes; k++) {
@@ -566,7 +554,6 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
   const shown = (line: string) => line.replace(/ %%[^%]*%%$/, '').replace(/^- \[x\] /, '- [ ] ');
   const isPoint = (line: string) => line.startsWith('- [');
   const isAnswer = (line: string) => line.startsWith('  - Antwort ');
-  const sameNeighbours = (lines: string[]) => lines.some((line, i) => i > 0 && (isSameLine(lines[i - 1], line) || isSameLine(line, lines[i - 1])));
   // Zu jeder Antwort der sichtbare Text des Punkts darüber.
   const owners = (lines: string[]) => {
     const found = new Map<string, string>();
@@ -582,19 +569,19 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
   let merged = 0;
   let conflicts = 0;
   let unchanged = 0;
-  let skipped = 0;
+  for (const seed of [2027, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+  const random = seeded(seed);
+  const pick = (count: number) => Math.floor(random() * count);
+  const original = makeOriginal(random, pick);
+  const edit = makeEdit(pick);
   for (let run = 0; run < 2000; run++) {
     const base = original();
     const idle = run % 10 === 0 ? (run % 20 === 0 ? 'links' : 'rechts') : null;
     const left = edit(base, 'links', idle === 'links' ? 0 : 1 + pick(3));
     const right = edit(base, 'rechts', idle === 'rechts' ? 0 : 1 + pick(3));
     const [o, a, b] = [base, left, right].map(linesOf);
-    if ([o, a, b].some(sameNeighbours)) {
-      skipped++; // bekannte Grenze: zwei gleiche Nachbarzeilen
-      continue;
-    }
     const r = mergeText(n(...o), n(...a), n(...b));
-    const detail = `\nAusgang: ${o.join(' | ')}\nlinks: ${a.join(' | ')}\nrechts: ${b.join(' | ')}\nErgebnis: ${r.ok ? r.text.split('\n').join(' | ') : 'Konflikt'}`;
+    const detail = `\nStartwert: ${seed}\nAusgang: ${o.join(' | ')}\nlinks: ${a.join(' | ')}\nrechts: ${b.join(' | ')}\nErgebnis: ${r.ok ? r.text.split('\n').join(' | ') : 'Konflikt'}`;
 
     // Hat eine Seite nichts geändert, ist das Ergebnis die andere.
     if (n(...a) === n(...o) || n(...b) === n(...o)) {
@@ -653,13 +640,14 @@ test('Haken, Marker und Antworten bleiben richtig, zufällige Fälle mit Kennung
     ];
     if (n(...out.filter((line) => line.endsWith('%%')).map(signature).sort()) !== n(...withMarkers.sort())) problems.push(`Kennung oder Marker: ${detail}`);
   }
+  }
 
   expect(problems.slice(0, 3)).toEqual([]);
   // Die Probe darf nicht leer laufen: genug Fälle, die sich zusammenführen lassen, und genug, die nicht.
-  expect(merged).toBeGreaterThanOrEqual(300);
-  expect(conflicts).toBeGreaterThanOrEqual(300);
-  expect(unchanged).toBeGreaterThanOrEqual(100);
-});
+  expect(merged).toBeGreaterThanOrEqual(3000);
+  expect(conflicts).toBeGreaterThanOrEqual(3000);
+  expect(unchanged).toBeGreaterThanOrEqual(1000);
+}, 20000);
 
 // Paket 24: Gegenprobe. Antwortzeilen wie in der Karte „Morgenbriefing“.
 const answer = (text: string) => `  - Antwort (12.12.): ${text} %%antwort%%`;
@@ -740,4 +728,40 @@ test('Gegenprobe: eine Kennung an zwei Zeilen der Ausgangsfassung zählt nach de
   // Nur eine Seite löscht eine Kopie.
   expect(verifyMerge(twice, once, twice, once)).toBe(true);
   expect(verifyMerge(twice, once, twice, twice)).toBe(false);
+});
+
+test('Paket 24: diese Fälle werden zum Konflikt statt still falsch', () => {
+  // P, Q, P: die eine Seite hakt das erste P und Q ab, die andere löscht Q und ein P (beide Richtungen)
+  expect(mergeText(n('- [ ] P', '- [ ] Q', '- [ ] P', ''), n('- [x] P', '- [x] Q', '- [ ] P', ''), n('- [ ] P', ''))).toEqual({ ok: false });
+  expect(mergeText(n('- [ ] P', '- [ ] Q', '- [ ] P', ''), n('- [ ] P', ''), n('- [x] P', '- [x] Q', '- [ ] P', ''))).toEqual({ ok: false });
+  // P, Q, R: „Q weg, Antwort unter P“ und „R weg, Antwort unter Q“
+  expect(mergeText(n('- [ ] P', '- [ ] Q', '- [ ] R', ''), n('- [ ] P', answer('links'), '- [ ] R', ''), n('- [ ] P', '- [ ] Q', answer('rechts'), ''))).toEqual({ ok: false });
+  // Eine neue Antwort unter einem Punkt, dessen Zeile die andere Seite gelöscht hat
+  expect(mergeText(n('- [ ] O', '- [ ] P', answer('alt'), '- [ ] Q', ''), n('- [ ] O', answer('alt'), '- [ ] Q', ''), n('- [ ] O', '- [ ] P', answer('alt'), answer('neu'), '- [ ] Q', ''))).toEqual({ ok: false });
+  // Zwei gleiche Nachbarzeilen (beide Richtungen)
+  expect(mergeText(n('- [ ] P', '- [ ] P', ''), n('- [x] P', '- [ ] P', ''), n('- [ ] P', ''))).toEqual({ ok: false });
+  expect(mergeText(n('- [ ] P', '- [ ] P', ''), n('- [ ] P', ''), n('- [x] P', '- [ ] P', ''))).toEqual({ ok: false });
+  // Gleicher Text mit und ohne Kennung
+  expect(mergeText(n('- [ ] V %%ob:k1%%', '- [ ] B', '- [ ] P', '- [ ] V', '- [ ] P', '- [ ] M', ''), n('- [ ] V %%ob:k1%%', '- [ ] B', '- [ ] P', '- [ ] M', ''), n('- [ ] B', '- [x] V', '- [ ] P', '- [ ] M', ''))).toEqual({ ok: false });
+  // Punkt mit Kennung auf der einen Seite gelöscht, auf der anderen markiert
+  expect(mergeText(n('- [ ] B', '- [ ] V %%ob:k2%%', '- [ ] P %%ob:k3%%', '- [ ] M', '- [ ] V %%ob:k5%%', '- [ ] M', ''), n('- [ ] B', '- [ ] V %%ob:k2%%', '- [ ] P %%ob:k3%%', '- [ ] M', ''), n('- [ ] B', '- [ ] V %%ob:k2 todo:T1%%', '- [ ] P %%ob:k3%%', '- [ ] V %%ob:k5 todo:T1%%', '- [ ] M', ''))).toEqual({ ok: false });
+});
+
+test('Paket 24: der Alltag geht weiter ohne Konflikt zusammen', () => {
+  // Windows-Zeilenenden, Haken hier, Antwort dort
+  expect(mergeText(n('- [ ] P\r', '- [ ] Q\r', ''), n('- [x] P\r', '- [ ] Q\r', ''), n('- [ ] P\r', '- [ ] Q\r', `${answer('ja')}\r`, ''))).toEqual({ ok: true, text: n('- [x] P\r', '- [ ] Q\r', `${answer('ja')}\r`, '') });
+  // Ergänzung mit Leerzeile hier, die Routine löscht oben eine Leerzeile und schreibt den Abendüberblick neu
+  expect(
+    mergeText(
+      n('# T', '', '', '## Morgenbriefing (automatisch)', '- [ ] P', '- [ ] Q', '', '## Abendüberblick (automatisch)', 'alt', ''),
+      n('# T', '', '', '## Morgenbriefing (automatisch)', '- [ ] P', '- [ ] Q', '', '## Ergänzungen', '', '- neu', '', '## Abendüberblick (automatisch)', 'alt', ''),
+      n('# T', '', '## Morgenbriefing (automatisch)', '- [ ] P', '- [ ] Q', '', '## Abendüberblick (automatisch)', 'neu am Abend', ''),
+    ),
+  ).toEqual({ ok: true, text: n('# T', '', '## Morgenbriefing (automatisch)', '- [ ] P', '- [ ] Q', '', '## Ergänzungen', '', '- neu', '', '## Abendüberblick (automatisch)', 'neu am Abend', '') });
+  // Antwort hier gelöscht, ihr Punkt dort abgehakt
+  expect(mergeText(n('- [ ] P', answer('weg'), '- [ ] Q', ''), n('- [ ] P', '- [ ] Q', ''), n('- [x] P', answer('weg'), '- [ ] Q', ''))).toEqual({ ok: true, text: n('- [x] P', '- [ ] Q', '') });
+  // Unterpunkt hier abgehakt, Antwort unter einem anderen Punkt dort
+  expect(mergeText(n('- [ ] P', '  - [ ] p1', '  - [ ] p2', '- [ ] Q', ''), n('- [ ] P', '  - [x] p1', '  - [ ] p2', '- [ ] Q', ''), n('- [ ] P', '  - [ ] p1', '  - [ ] p2', '- [ ] Q', answer('zu Q'), ''))).toEqual({ ok: true, text: n('- [ ] P', '  - [x] p1', '  - [ ] p2', '- [ ] Q', answer('zu Q'), '') });
+  // Gleicher Antworttext unter zwei Punkten, Haken hier, neue Antwort dort
+  expect(mergeText(n('- [ ] P', answer('ok'), '- [ ] Q', answer('ok'), '- [ ] R', ''), n('- [x] P', answer('ok'), '- [ ] Q', answer('ok'), '- [ ] R', ''), n('- [ ] P', answer('ok'), '- [ ] Q', answer('ok'), '- [ ] R', answer('neu'), ''))).toEqual({ ok: true, text: n('- [x] P', answer('ok'), '- [ ] Q', answer('ok'), '- [ ] R', answer('neu'), '') });
 });

@@ -342,11 +342,11 @@ export function verifyMerge(base: string[], ours: string[], theirs: string[], me
  *
  * Was eine Stelle, eine gleiche Änderung oder eine unveränderte Zeile ist, entscheidet der Vergleich ganzer Zeilen
  * (node-diff3). Für ihn ist eine abgehakte oder markierte Zeile eine andere Zeile, und gleiche Zeilen sind austauschbar.
- * Kommt ein Text mehrmals vor, kann der Vergleich die Zeilen anders paaren, als sie geändert wurden: Dann kann ohne
- * Konflikt eine auf der anderen Seite gelöschte Zeile zurückkommen oder ein Haken auf einer gleich lautenden Zeile
- * landen. Eine gelöschte Zeile mit einer neuen an ihrer Stelle ist für ihn eine ersetzte Zeile: Tun das beide Seiten
- * an Nachbarzeilen, gilt für jede Zeile die Änderung ihrer Seite, auch wenn eine neue Antwort so unter einen anderen
- * Punkt rückt.
+ * Kommt ein Text mehrmals vor, kann er die Zeilen anders paaren, als sie geändert wurden. Darum prüft `verifyMerge`
+ * jedes Ergebnis gegen die drei Fassungen, und fällt es durch, scheitert das Zusammenführen ebenfalls mit
+ * `{ ok: false }`. Durch lässt die Gegenprobe: Gleich lautende Punkte sind für sie derselbe Punkt (ein Haken kann auf
+ * einem gleich lautenden Punkt landen, eine Antwort unter einem gleich lautenden Punkt stehen), und die verschobene
+ * Kennung aus Paket 18.
  *
  * Ohne Vergleich geht es nur, wenn eine Seite nichts geändert hat oder beide gleich sind. Hat sonst eine der
  * drei Fassungen mehr als `MAX_LINES` Zeilen, scheitert es ebenfalls.
@@ -372,5 +372,6 @@ export function mergeText(base: string, ours: string, theirs: string): MergeResu
     if (!lines) return { ok: false };
     merged.push(...lines);
   }
+  if (!verifyMerge(baseLines, oursLines, theirsLines, merged)) return { ok: false };
   return { ok: true, text: merged.join('\n') };
 }
