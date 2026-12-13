@@ -2,9 +2,10 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SIDES, viewFor, type Side } from '../ink/chain';
 import { GestureFilter } from '../ink/gestures';
-import { meterLabel } from '../ink/meter';
+import { meterLabel, type MeterSummary } from '../ink/meter';
 import { effect } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
+import { historieNach, type Historie } from './historie';
 import { inkPrefs } from './inkPrefs';
 import { inkTools } from './inkTools';
 import { InkSurface, type NeighborPage } from '../ink/surface';
@@ -180,6 +181,7 @@ type TestAccess = {
   screenBackground(): string;
   neighbors(): { above: number | null; below: number | null };
   neighborBackground(side: Side): string | null;
+  meterSummary(): MeterSummary;
 };
 const testAccessHolder = (): { __notizbuch?: TestAccess } => window as unknown as { __notizbuch?: TestAccess };
 
@@ -198,6 +200,8 @@ export function PageView(p: Props) {
   kopfRef.current = kopf;
   const strokesRef = useRef(p.onStrokes);
   strokesRef.current = p.onStrokes;
+  const messungRef = useRef(p.messung ?? false);
+  messungRef.current = p.messung ?? false;
   // Ein Tor gegen Handballen für Fläche und Schnellwechsel: Beide liegen dort, wo beim Schreiben die Hand ruht.
   const [palm] = useState(() => new GestureFilter());
   // Heute, solange die Seite offen ist: Die Markierung und `aria-current` sollen sich nicht mitten im Schreiben ändern.
@@ -231,7 +235,7 @@ export function PageView(p: Props) {
   }, [phase]);
   // Die Werkzeugwahl gilt für alle Seiten (siehe `inkPrefs`): Wer radiert und weiterblättert, radiert weiter.
   const { tool, pen: chosenPen, color, width, eraserSize, eraserMode } = inkPrefs.value;
-  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
+  const [history, setHistory] = useState<Historie>({ canUndo: false, canRedo: false });
   const [saveFailed, setSaveFailed] = useState(false);
   const [meterText, setMeterText] = useState('');
   const [kopfMeta, setKopfMeta] = useState<Record<string, string>>(() => kopf?.complete({ kind: layout.kind, key: layout.key, meta: {}, strokes: [] }).meta ?? {});
@@ -280,8 +284,8 @@ export function PageView(p: Props) {
       prediction,
       filter: palm,
       onChange: (page) => {
-        setHistory({ canUndo: view.canUndo, canRedo: view.canRedo });
-        setMeterText(meterLabel(view.meter.summary()));
+        setHistory((alt) => historieNach(alt, view.canUndo, view.canRedo));
+        if (messungRef.current) setMeterText(meterLabel(view.meter.summary()));
         session.changed(page);
         strokesRef.current?.(page);
         griffe.geaendert(page);
@@ -365,6 +369,7 @@ export function PageView(p: Props) {
       view.setFueller(chosen.fueller);
     });
     surface.current = view;
+    view.setMessen(messungRef.current);
     griffe.flaeche(view);
 
     const access: TestAccess = {
@@ -374,6 +379,7 @@ export function PageView(p: Props) {
       screenBackground: () => view.shownBackground,
       neighbors: () => view.neighborStrokes,
       neighborBackground: (side) => view.neighborBackground(side),
+      meterSummary: () => view.meter.summary(),
     };
     const session = new PageSession({
       engine,
@@ -395,7 +401,7 @@ export function PageView(p: Props) {
       retryCues,
       onPhase: (next) => {
         if (next === 'bereit') read = true;
-        setHistory({ canUndo: view.canUndo, canRedo: view.canRedo });
+        setHistory((alt) => historieNach(alt, view.canUndo, view.canRedo));
         setPhase(next);
         setKopfMeta(view.getPage().meta);
         testAccessHolder().__notizbuch = access;
@@ -512,6 +518,14 @@ export function PageView(p: Props) {
     if (!around || !surfaceHost || !inStage) return;
     return watchCards({ stage: inStage, host: surfaceHost, frame: around, surface: () => surface.current, filter: palm });
   }, [hasCards, palm]);
+
+  // Die Messung lässt sich bei offener Seite ein- und ausschalten. Hat die Fläche schon Bewegungen gezählt, steht die Zeile gleich da.
+  useEffect(() => {
+    const view = surface.current;
+    if (!view) return;
+    view.setMessen(p.messung ?? false);
+    if (p.messung && view.meter.summary().events > 0) setMeterText(meterLabel(view.meter.summary()));
+  }, [p.messung]);
 
   const full = p.vollbild != null;
   const canWrite = !readOnly && phase !== 'unlesbar' && phase !== 'zuNeu' && phase !== 'gesperrt' && phase !== 'nichtGeladen';

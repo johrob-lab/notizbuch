@@ -360,6 +360,8 @@ export class InkSurface {
   private wheelFrom: Side | null = null;
   /** Messung der Schreibverzögerung, siehe `meter.ts`. */
   readonly meter = new InkMeter();
+  /** Ob beim Schreiben Bilder gezählt werden. Ohne `setMessen(true)` aus. */
+  private messen = false;
   private liveEvents = 0;
   private livePtsMax = 0;
   private meterRaf = 0;
@@ -1226,7 +1228,7 @@ export class InkSurface {
     this.drawing = { id: e.pointerId, builder, pen, color, box: emptyBox(), drawn: nothingDrawn(pen), tailArea: null, hist: [], free };
     this.addSample(e);
     this.liveUpdate();
-    this.startMeter();
+    if (this.messen) this.startMeter();
   }
 
   private newBuilder(pen: PenKind): StrokeBuilder {
@@ -1356,6 +1358,12 @@ export class InkSurface {
     this.clearLive(true);
     this.clearPredLayer();
     if (d && commit) this.commitStroke(d, tUp);
+  }
+
+  /** Schaltet das Zählen der Bilder ein oder aus. Wird es während eines Strichs ausgeschaltet, endet die Zählung. */
+  setMessen(an: boolean): void {
+    this.messen = an;
+    if (!an) this.stopMeter();
   }
 
   /** Zählt Bilder, solange der Stift schreibt. */
