@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DEFAULT_FUELLER } from '../../src/ink/pens';
 import { DEFAULT_INK, loadSettings, saveSettings, type Settings } from '../../src/lib/settings';
 import { openStore, type Store } from '../../src/sync/store';
-import { initInkPrefs, inkPrefs, setInkPrefs } from '../../src/ui/inkPrefs';
+import { saveAccess } from '../../src/lib/access';
+import { flushInkPrefs, initInkPrefs, inkPrefs, setInkPrefs } from '../../src/ui/inkPrefs';
 
 // Alles hier ist erfunden, auch der Token.
 const settings: Settings = { token: 'test-zugang-0123456789', repo: 'muster/vault-test', device: 'iPad', smoothing: 'mittel', prediction: true };
@@ -15,8 +16,9 @@ beforeEach(async () => {
   store = await openStore();
   await saveSettings(store, settings);
 });
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  await flushInkPrefs();
   store.close();
 });
 
@@ -112,4 +114,15 @@ test('ohne ausstehende Wahl gilt beim Start der gespeicherte Stand, und ein Fens
   setInkPrefs({ width: 'breit' }); // ohne Speicher: auch eine spätere Wahl wird nicht gespeichert
   await vi.advanceTimersByTimeAsync(500);
   expect((await loadSettings(store))!.ink).toBeUndefined();
+});
+
+test('eine Wahl, die beim Wechsel des Repositorys noch aufs Speichern wartet, bleibt und landet in den neuen Einstellungen', async () => {
+  initInkPrefs(settings, store);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  setInkPrefs({ color: 'rot' }, store);
+  const result = await saveAccess(store, { token: 'test-zugang-neu-9876543210', repo: 'muster/vault-neu', expiry: '2027-12-31' }, settings.device, settings.repo);
+  expect(result.switched).toBe(true);
+  expect(inkPrefs.value.color).toBe('rot');
+  await vi.advanceTimersByTimeAsync(500);
+  await vi.waitFor(async () => expect(await loadSettings(store)).toMatchObject({ repo: 'muster/vault-neu', ink: { color: 'rot' } }));
 });
