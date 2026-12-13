@@ -1192,6 +1192,7 @@ describe('Antwort löschen', () => {
       expect(dialogs()).toHaveLength(0);
       expect(editField(host)).not.toBeNull();
       expect(editField(host)!.value).toBe('');
+      await vi.waitFor(() => expect(document.activeElement).toBe(editField(host)));
       expect(fake.engine.write).not.toHaveBeenCalled();
       saveEdit(host, '');
       await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
