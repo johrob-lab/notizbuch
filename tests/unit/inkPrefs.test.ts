@@ -77,3 +77,39 @@ test('fountain pen settings fall back to the start values', () => {
   // Die übrige Wahl bleibt davon unberührt.
   expect(inkPrefs.value).toEqual({ ...DEFAULT_INK, fueller: { schaerfe: 1, druck: 0, rundung: 0.33, stabil: 0 } });
 });
+
+test('eine Wahl, die noch aufs Speichern wartet, übersteht einen neuen Start der Sitzung und wird gespeichert', async () => {
+  initInkPrefs(settings, store);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  setInkPrefs({ color: 'rot' }, store);
+  // Neustart im selben Fenster (etwa Zugang ändern), mit einem gespeicherten Stand ohne die neue Wahl
+  initInkPrefs({ ...settings, ink: { ...DEFAULT_INK, color: 'blau' } }, store);
+  expect(inkPrefs.value.color).toBe('rot');
+  await vi.advanceTimersByTimeAsync(500);
+  await vi.waitFor(async () => expect((await loadSettings(store))!.ink).toMatchObject({ color: 'rot' }));
+});
+
+test('nach dem Neustart zählt die neueste Wahl: gespeichert wird genau sie', async () => {
+  initInkPrefs(settings, store);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  setInkPrefs({ color: 'rot' }, store);
+  setInkPrefs({ width: 'breit' }, store);
+  initInkPrefs({ ...settings, ink: { ...DEFAULT_INK, color: 'blau' } }, store);
+  setInkPrefs({ color: 'gruen' }, store);
+  await vi.advanceTimersByTimeAsync(500);
+  await vi.waitFor(async () => expect((await loadSettings(store))!.ink).toMatchObject({ color: 'gruen', width: 'breit' }));
+});
+
+test('ohne ausstehende Wahl gilt beim Start der gespeicherte Stand, und ein Fenster, das nicht schreiben darf, speichert nichts', async () => {
+  initInkPrefs({ ...settings, ink: { ...DEFAULT_INK, color: 'blau' } }, store);
+  expect(inkPrefs.value.color).toBe('blau');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  setInkPrefs({ color: 'rot' }, store);
+  initInkPrefs(settings); // dieses Fenster darf jetzt nicht mehr schreiben
+  expect(inkPrefs.value.color).toBe('rot');
+  await vi.advanceTimersByTimeAsync(500);
+  expect((await loadSettings(store))!.ink).toBeUndefined();
+  setInkPrefs({ width: 'breit' }); // ohne Speicher: auch eine spätere Wahl wird nicht gespeichert
+  await vi.advanceTimersByTimeAsync(500);
+  expect((await loadSettings(store))!.ink).toBeUndefined();
+});

@@ -65,10 +65,23 @@ export function flushInkPrefs(): Promise<void> {
   );
 }
 
-/** Übernimmt die gespeicherte Wahl beim Start. Mit `store` speichert `setInkPrefs` später dorthin. */
+/**
+ * Übernimmt die gespeicherte Wahl beim Start. Wartet eine Wahl noch aufs Speichern, bleibt sie auf dem Bildschirm und
+ * wird, wenn ein `store` da ist, dorthin gespeichert (der Zeitgeber läuft weiter). Ohne `store` darf dieses Fenster
+ * nichts schreiben: Die ausstehende Wahl entfällt, und auch spätere Wahlen werden nicht gespeichert.
+ */
 export function initInkPrefs(s: Settings | null, store?: Store): void {
-  inkPrefs.value = sanitize(s?.ink);
-  if (store) savedTo = store;
+  if (pending) {
+    if (store) pending = store;
+    else {
+      clearTimeout(timer);
+      timer = undefined;
+      pending = null;
+    }
+  } else {
+    inkPrefs.value = sanitize(s?.ink);
+  }
+  savedTo = store ?? null;
   if (!listening && typeof document !== 'undefined') {
     listening = true;
     document.addEventListener('visibilitychange', () => {
