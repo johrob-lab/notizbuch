@@ -5,9 +5,13 @@ import { AccessForm, type AccessValues } from './AccessForm';
 // Die Einrichtung: Sie erscheint, solange auf diesem Gerät noch keine Einstellungen gespeichert sind. Danach öffnet die App den
 // heutigen Tag. Geprüft und gespeichert wird in der App (`onSubmit`), hier steht nur, was man eintragen muss.
 
-/** Das Gerät, das die Einrichtung vorwählt: „iPhone“, wenn die kürzere Seite des Bildschirms unter 600 liegt, sonst „iPad“. */
+/**
+ * Das Gerät, das die Einrichtung vorwählt: „iPhone“, wenn die kürzere Seite des Bildschirms größer als 0 und unter 600 ist, sonst „iPad“.
+ * Eine Größe von 0 × 0 heißt, der Browser sagt sie nicht: Dann lieber das iPad vorschlagen als ein falsches iPhone.
+ */
 export function vorgeschlagenesGeraet(screen: { width: number; height: number } = window.screen): Settings['device'] {
-  return Math.min(screen.width, screen.height) < 600 ? 'iPhone' : 'iPad';
+  const kurz = Math.min(screen.width, screen.height);
+  return kurz > 0 && kurz < 600 ? 'iPhone' : 'iPad';
 }
 
 type Props = {

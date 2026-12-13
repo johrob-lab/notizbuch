@@ -3253,6 +3253,7 @@ body {
   font-size: 17px;
 }
 
+/* Neben `.handy .handy-knopf` (eckige Knöpfe im Kopf) gibt es diese Regel für die Knöpfe der Suche: Sie sind Pillen mit rundem Rand. */
 .handy .knopf {
   min-width: 44px;
   height: 44px;
