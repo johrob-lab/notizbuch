@@ -307,3 +307,29 @@ test('a list that goes away after a cue during its first, still hanging listing 
   expect(listings(listDir)).toBe(1);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+/** Ein Gerät, das nie antwortet. */
+const silent = () => ({ localPaths: () => new Promise<never>(() => undefined) }) as unknown as SyncEngine;
+
+test('nach einem Wechsel des Repositorys zeigt die Liste sofort nichts mehr vom alten', async () => {
+  await mount(device(HERE), repo);
+  await wait(0);
+  expect(links()).toEqual([THERE_LABEL, HERE_LABEL]);
+
+  await mount(silent(), never);
+  expect(links()).toEqual([]);
+  expect(statuses()).toEqual([LOADING]);
+});
+
+test('antwortet das alte Gerät erst nach dem Wechsel, erscheint seine Besprechung nicht', async () => {
+  let answer: (value: { present: string[]; deleted: string[] }) => void = () => undefined;
+  const slow = { localPaths: () => new Promise((resolve) => (answer = resolve)) } as unknown as SyncEngine;
+  await mount(slow, never);
+  await mount(silent(), never);
+  await act(async () => {
+    answer({ present: [HERE], deleted: [] });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(links()).not.toContain(HERE_LABEL);
+  expect(links()).toEqual([]);
+});
