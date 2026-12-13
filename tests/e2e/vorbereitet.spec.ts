@@ -184,6 +184,27 @@ test('the card on a table page ticks a point and the notes page shows it ticked'
   await expect(knopf(page)).toHaveCount(0);
 });
 
+test('changing the Art with the card open removes the button and the card, the points show as handwriting, and back to the table brings the button with the card closed', async ({ page }) => {
+  await openSeeded(page, hashOf(1), { files: { [PAGE1]: tablePageText(1), [NOTE]: TABLE_NOTE } });
+  await knopf(page).click();
+  await expect(knopf(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator(OPEN_CARD)).toBeVisible();
+
+  const art = page.getByLabel('Art', { exact: true });
+  await art.selectOption({ label: 'Notizen' });
+  await expect(knopf(page)).toHaveCount(0);
+  // Die Handschrift der Notizseite trägt denselben Namen: Die offene Karte erkennt man an ihrer Klasse.
+  await expect(page.locator(OPEN_CARD)).toHaveCount(0);
+  await expect(page.locator('section.karte.vorbereitet')).toBeVisible();
+  await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeVisible();
+
+  await art.selectOption({ label: 'Tabelle Arbeitsvorbereitung' });
+  await expect(knopf(page)).toHaveText('Vorbereitet (2)');
+  await expect(knopf(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator(OPEN_CARD)).toHaveCount(0);
+  await expect(page.locator('section.karte.vorbereitet')).toHaveCount(0);
+});
+
 test('the pen draws nothing on the open card', async ({ page }) => {
   await openSeeded(page, hashOf(1), { files: { [PAGE1]: tablePageText(1), [NOTE]: TABLE_NOTE } });
   await knopf(page).click();

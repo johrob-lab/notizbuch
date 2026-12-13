@@ -757,6 +757,23 @@ test('Escape on Abbrechen of the answer field closes only the field in the big b
   await expect(button(page, `Antworten: ${NAME1}`)).toBeFocused();
 });
 
+test('on the office PC the focus is on the bubble after Enter on Abbrechen of the answer field', async ({ page }) => {
+  await openSeeded(page, DAY, { device: 'Firmen-PC' });
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await button(page, `Antworten: ${NAME1}`).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Antwort', { exact: true })).toBeFocused();
+  // Mit Tab zu Abbrechen, wie am PC: Das Feld hat nur wenige Knöpfe, also reichen ein paar Schritte.
+  for (let i = 0; i < 6; i++) {
+    if (await button(page, 'Abbrechen').evaluate((el) => el === document.activeElement)) break;
+    await page.keyboard.press('Tab');
+  }
+  await expect(button(page, 'Abbrechen')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Antwort', { exact: true })).toHaveCount(0);
+  await expect(button(page, `Antworten: ${NAME1}`)).toBeFocused();
+});
+
 // ---------- Eine Antwort löschen ----------
 
 const ANSWER = '  - Antwort (29.10.): Muster folgt %%antwort%%';
