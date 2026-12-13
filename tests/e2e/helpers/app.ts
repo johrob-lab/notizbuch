@@ -23,6 +23,8 @@ declare global {
       neighbors(): { above: number | null; below: number | null };
       /** Der Hintergrund, den die Vorschau des Nachbarn zeigt (SVG-Text, mit Terminen und Geburtstagen), `null` ohne ihn. */
       neighborBackground(side: 'above' | 'below'): string | null;
+      /** Die Messung der Schreibverzögerung (Bewegungen, Arbeit, Bilder), `frameAvg` 0 ohne eingeschaltete Messung. */
+      meterSummary(): { events: number; workAvg: number; workMax: number; frameAvg: number; ptsMax: number };
     };
   }
 }

@@ -126,6 +126,21 @@ test('Zeichen wie ( und + in der Anfrage werfen nichts', async () => {
   expect([...host.querySelectorAll('mark')].map((m) => m.textContent)).toContain('Muster');
 });
 
+test('Zeichen wie ( + * [ ] und \\ werden wörtlich gefunden und markiert', async () => {
+  const sonder: KopieDatei = {
+    path: '02 Projekte/Sonderzeichen.md',
+    sha: 'c',
+    text: '# Sonderzeichen\n\nFormel (a+b)*2 und [x] sowie C:\\Temp\\Muster\n',
+  };
+  const host = await mount(haken([...DATEIEN, sonder]).k);
+  for (const gesucht of ['(a+b)*2', '[x]', 'C:\\Temp']) {
+    await suche(host, gesucht);
+    const treffer = [...host.querySelectorAll('button')].filter((b) => b.textContent?.includes('Sonderzeichen'));
+    expect(treffer, gesucht).toHaveLength(1);
+    expect([...treffer[0]!.querySelectorAll('mark')].map((m) => m.textContent), gesucht).toEqual([gesucht]);
+  }
+});
+
 test('auffrischen, wenn der Reiter dran ist: gleich beim Einhängen und jedes Mal, wenn man zu ihm zurückkommt', async () => {
   const { k, auffrischen } = haken(DATEIEN);
   const host = await mount(k, true);

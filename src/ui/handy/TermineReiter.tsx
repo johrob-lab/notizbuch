@@ -6,7 +6,7 @@ import { parseTermine, type Termin } from '../../lib/termine';
 import { termineTage } from '../../lib/termineTage';
 import { geburtstagItem } from '../../pages/agenda';
 import type { SyncEngine } from '../../sync/engine';
-import { OHNE_NETZ, UNLESBAR, useVaultText } from '../useVaultText';
+import { OHNE_NETZ, useVaultText } from '../useVaultText';
 import { tagUeberschrift } from './handyText';
 
 /** `ganztägig`, `HH:MM bis HH:MM` oder nur `HH:MM`. */
@@ -24,7 +24,7 @@ export function TermineReiter(props: { engine: SyncEngine; heute: Day }): JSX.El
   const lesbar = (text: typeof termineText | typeof geburtstageText): string => (typeof text === 'string' ? text : '');
   const tage = termineTage(
     parseTermine(lesbar(termineText)),
-    parseGeburtstage(lesbar(geburtstageText === UNLESBAR ? null : geburtstageText)),
+    parseGeburtstage(lesbar(geburtstageText)),
     props.heute,
   );
   if (tage.length === 0) return <p>Keine Termine</p>;

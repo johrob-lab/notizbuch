@@ -338,6 +338,27 @@ test('the ring closes when the page is hidden or the window loses focus, and sto
   expect(closes).toBe(2);
 });
 
+test('Escape closes the ring and counts as used', () => {
+  mount();
+  const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  document.body.dispatchEvent(e);
+  expect(closes).toBe(1);
+  expect(e.defaultPrevented).toBe(true);
+});
+
+test('an Escape that someone already used leaves the ring open, and the ring stops listening when it goes', () => {
+  mount();
+  const used = (e: Event) => e.preventDefault();
+  document.body.addEventListener('keydown', used);
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  document.body.removeEventListener('keydown', used);
+  expect(closes).toBe(0);
+
+  render(null, host);
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  expect(closes).toBe(0);
+});
+
 test('the ring closes when the stage changes size, not before', () => {
   let report: ResizeObserverCallback | null = null;
   vi.stubGlobal(

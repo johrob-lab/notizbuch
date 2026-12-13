@@ -49,6 +49,9 @@ test('schlägt iPhone vor, wenn die kürzere Seite unter 600 ist', () => {
   expect(vorgeschlagenesGeraet({ width: 600, height: 900 })).toBe('iPad');
   expect(vorgeschlagenesGeraet({ width: 1024, height: 1366 })).toBe('iPad');
   expect(vorgeschlagenesGeraet({ width: 1920, height: 1080 })).toBe('iPad');
+  // Größe unbekannt (0 × 0): lieber iPad als ein falsches iPhone.
+  expect(vorgeschlagenesGeraet({ width: 0, height: 0 })).toBe('iPad');
+  expect(vorgeschlagenesGeraet({ width: 0, height: 844 })).toBe('iPad');
 });
 
 test('Einstellungen am iPhone zeigen nur Gerät, Zugang und Version', async () => {

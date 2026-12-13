@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import { networkBack, openSeeded, queued, sendToBackground, shareRepos } from './helpers/app';
-import { pen, viewOf } from './helpers/pointer';
+import { centerOf, pen, viewOf } from './helpers/pointer';
 import { touchscreen } from './helpers/touch';
 
 // „Briefing durchgehen“: Die Karte „Morgenbriefing“ der Tagesseite füllt die Bühne und wird mit „Fertig“ wieder zur Karte. Es
@@ -534,6 +534,65 @@ test('in fullscreen in a window that only reads, the row of Fertig starts below 
   await second.close();
 });
 
+/** Hängt einen Fehlerhinweis (mit dem echten Text) und einen langen einfachen Hinweis an die Bühne, wie die Seite sie zeigt. */
+async function addPageHints(page: Page): Promise<Locator> {
+  await page.evaluate((long) => {
+    const stage = document.querySelector('.buehne')!;
+    const error = document.createElement('p');
+    error.className = 'hinweis fehler';
+    error.setAttribute('role', 'alert');
+    error.textContent = 'Die letzte Änderung konnte nicht auf diesem Gerät gespeichert werden.';
+    const plain = document.createElement('p');
+    plain.className = 'hinweis';
+    plain.textContent = long;
+    stage.append(error, plain);
+  }, 'Muster Hinweis der Seite mit erfundenem Text, der lang genug ist, um auf einem schmalen Fenster in mehrere Zeilen umzubrechen und weit zu reichen.');
+  return page.locator('.buehne > .hinweis');
+}
+
+async function expectHintsOffFertig(page: Page): Promise<void> {
+  const hints = await addPageHints(page);
+  expect(await hints.count()).toBe(2);
+  const fertig = await boxOf(button(page, 'Fertig'));
+  const window = { x: 0, y: 0, ...page.viewportSize()! };
+  for (let i = 0; i < 2; i++) {
+    const box = await boxOf(hints.nth(i));
+    expect(overlap(box, fertig), `Hinweis ${i} liegt nicht auf „Fertig“`).toBe(false);
+    expect(box.y, `Hinweis ${i} beginnt unter der Zeile von „Fertig“`).toBeGreaterThanOrEqual(fertig.y + fertig.height);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(window.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(window.height);
+  }
+}
+
+test('on a narrow iPad a hint of the page does not lie on Fertig', async ({ page }) => {
+  await page.setViewportSize({ width: 744, height: 1133 });
+  await openSeeded(page, DAY, { device: 'iPad' });
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await button(page, 'Briefing durchgehen').click();
+  await expect(button(page, 'Fertig')).toBeVisible();
+  await expectHintsOffFertig(page);
+});
+
+test('in fullscreen with the window hint a hint of the page does not lie on Fertig', async ({ context, page }) => {
+  await page.setViewportSize({ width: 744, height: 1133 });
+  await openSeeded(page, DAY, { settings: { vollbild: { an: true, werkzeuge: 'kreis' }, tokenExpiry: '2026-11-08' } });
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  const second = await context.newPage();
+  await second.setViewportSize({ width: 744, height: 1133 });
+  await second.clock.setFixedTime(new Date('2026-10-29T12:00:00+01:00'));
+  await shareRepos(page, second);
+  await second.goto(`/notizbuch/${DAY}`);
+  await second.waitForFunction(() => 'currentPage' in (window.__notizbuch ?? {}));
+  await expect(second.locator('main#app')).toHaveClass(/mit-hinweis/);
+  await expect(checkbox(second, NAME1)).toBeVisible();
+  await button(second, 'Briefing durchgehen').click();
+  await expect(button(second, 'Fertig')).toBeVisible();
+  await expectHintsOffFertig(second);
+  await second.close();
+});
+
 test('on the office PC the Tab key does not reach the button Ganze Seite under the big briefing', async ({ page }) => {
   await openSeeded(page, DAY, { device: 'Firmen-PC' });
   await expect(checkbox(page, NAME1)).toBeVisible();
@@ -543,6 +602,8 @@ test('on the office PC the Tab key does not reach the button Ganze Seite under t
   const reached: string[] = [];
   for (let i = 0; i < 30; i++) {
     await page.keyboard.press('Tab');
+    // Läuft der Fokus aus der Seite hinaus (in die Leiste des Browsers), ist nichts fokussiert; sonst ist es sichtbar.
+    if ((await page.locator(':focus').count()) > 0) await expect(page.locator(':focus')).toBeVisible();
     reached.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''));
   }
   expect(reached).toContain('Hinzufügen');
@@ -696,6 +757,23 @@ test('Escape on Abbrechen of the answer field closes only the field in the big b
   await expect(button(page, `Antworten: ${NAME1}`)).toBeFocused();
 });
 
+test('on the office PC the focus is on the bubble after Enter on Abbrechen of the answer field', async ({ page }) => {
+  await openSeeded(page, DAY, { device: 'Firmen-PC' });
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await button(page, `Antworten: ${NAME1}`).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Antwort', { exact: true })).toBeFocused();
+  // Mit Tab zu Abbrechen, wie am PC: Das Feld hat nur wenige Knöpfe, also reichen ein paar Schritte.
+  for (let i = 0; i < 6; i++) {
+    if (await button(page, 'Abbrechen').evaluate((el) => el === document.activeElement)) break;
+    await page.keyboard.press('Tab');
+  }
+  await expect(button(page, 'Abbrechen')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Antwort', { exact: true })).toHaveCount(0);
+  await expect(button(page, `Antworten: ${NAME1}`)).toBeFocused();
+});
+
 // ---------- Eine Antwort löschen ----------
 
 const ANSWER = '  - Antwort (29.10.): Muster folgt %%antwort%%';
@@ -754,4 +832,42 @@ test('Escape on the delete question in the big view closes only the question', a
   await expect(briefing(page)).toHaveClass(/\bgross\b/);
   await expect(editField(page)).toHaveValue('');
   await expect(editField(page)).toBeFocused();
+});
+
+// Escape schließt nur, was zuoberst liegt: erst das Füllfeder-Fenster oder der Ring, dann die große Karte.
+/** Die Werkzeugwahl mit der Füllfeder, alle Felder ausgeschrieben (Einstellungen der Füllfeder in den Vorgaben der App). */
+const FUELLER_CHOSEN = { tool: 'pen', pen: 'fueller', color: 'schwarz', width: 'mittel', eraserSize: 'mittel', eraserMode: 'strich', scribble: true };
+
+test('Escape with the fountain pen panel open over the big briefing closes only the panel', async ({ page }) => {
+  await openSeeded(page, DAY, { settings: { ink: FUELLER_CHOSEN } });
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await button(page, 'Briefing durchgehen').click();
+  await expect(button(page, 'Fertig')).toBeVisible();
+  const panel = page.getByRole('dialog', { name: 'Füllfeder' });
+  await page.locator('.werkzeuge button[aria-label="Füllfeder"]').click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(button(page, 'Fertig')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Briefing durchgehen')).toBeVisible();
+});
+
+test('Escape with the ring open over the big briefing closes only the ring', async ({ page }) => {
+  await openSeeded(page, DAY, { settings: { vollbild: { an: true, werkzeuge: 'kreis' } } });
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await button(page, 'Briefing durchgehen').click();
+  await expect(button(page, 'Fertig')).toBeVisible();
+  const quick = '[data-testid="quick-switch"]';
+  const ring = page.locator('.ring-knopf');
+  const c = await centerOf(page, quick);
+  await pen(page).downOn(quick, c.x, c.y);
+  await expect(ring.first()).toBeVisible();
+  await pen(page).upOn(quick, c.x, c.y);
+  await expect(ring.first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ring).toHaveCount(0);
+  await expect(button(page, 'Fertig')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Briefing durchgehen')).toBeVisible();
 });

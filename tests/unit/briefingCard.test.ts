@@ -1192,6 +1192,24 @@ describe('Antwort löschen', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME1)));
   });
 
+  test('ist die Antwort während der Frage nur gewandert, löscht Löschen sie an ihrer neuen Stelle', async () => {
+    const { fake, host } = await mountAnswer();
+    await emptyAnswer(host);
+    await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+    // Über dem Punkt kommt eine Zeile dazu (ein anderes Gerät): Die Antwort rutscht eine Zeile nach unten, bleibt aber dieselbe.
+    const NEUE_ZEILE = '- [ ] Muster neue Zeile %%todo:AAMkTEST0%%';
+    const gewandert = withAnswer.replace(`${TASK1}\n`, `${NEUE_ZEILE}\n${TASK1}\n`);
+    expect(gewandert).not.toBe(withAnswer);
+    changedElsewhere(fake, gewandert);
+    await settled(host);
+    dialogButton('Löschen').click();
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note.replace(`${TASK1}\n`, `${NEUE_ZEILE}\n${TASK1}\n`), 'md'));
+    expect(fake.engine.write).toHaveBeenCalledTimes(1);
+    await settled(host);
+    expect(editField(host)).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(bubble(host, NAME1)));
+  });
+
   test('nach Löschen einer Antwort unter einem Punkt mit Unterpunkt steht der Fokus auf der Sprechblase des Punkts', async () => {
     const mitUnter = note.replace(`${TASK1}\n`, `${TASK1}\n  - [ ] Muster Unterpunkt\n${ANSWER}\n`);
     const fake = fakeEngine({ text: mitUnter, unknown: false });

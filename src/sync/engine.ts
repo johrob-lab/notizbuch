@@ -1,4 +1,5 @@
 import { signal, type Signal } from '@preact/signals';
+import { datenBehalten } from '../lib/datenBehalten';
 import { copyPathFor, mergeByKind } from './conflicts';
 import { AuthError, ConflictError, OfflineError, RateLimitError, statusOf, withTimeout, type GitHubClient } from './github';
 import { normalizePath, PathNotAllowedError } from './paths';
@@ -182,7 +183,7 @@ export class SyncEngine {
     await this.#refreshPending();
     if (session !== this.#session) return; // `stop()` kam dazwischen: nichts einrichten, ein späteres `start()` tut es einmal
     // Nicht abwarten: Safari fragt unter Umständen nach, die App läuft auch ohne Antwort.
-    Promise.resolve(navigator.storage?.persist?.()).catch(() => undefined);
+    datenBehalten();
 
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {

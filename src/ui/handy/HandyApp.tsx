@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { addDays, type Day } from '../../lib/dates';
+import { datenBehalten } from '../../lib/datenBehalten';
 import type { SyncEngine } from '../../sync/engine';
 import type { GitHubClient } from '../../sync/github';
 import { BriefingCard } from '../BriefingCard';
@@ -64,7 +65,7 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
   // Vordergrund kommt (am iPhone bleibt sie oft tagelang im Hintergrund offen), und den Speicher bitten, sie zu behalten.
   useEffect(() => {
     void kopie.auffrischen();
-    Promise.resolve(navigator.storage?.persist?.()).catch(() => undefined);
+    datenBehalten();
     const sichtbar = () => {
       if (document.visibilityState === 'visible') void kopie.auffrischen();
     };

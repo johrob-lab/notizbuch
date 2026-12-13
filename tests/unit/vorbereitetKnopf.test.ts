@@ -149,6 +149,21 @@ test('ein Haken in der Karte schreibt die Tagesnotiz, danach zählt der Knopf ei
   expect(kaestchen(host)[1].getAttribute('aria-checked')).toBe('false');
 });
 
+test('in einem Fenster, das nur liest, sind die Kästchen gesperrt und ein Klick schreibt nichts', async () => {
+  const fake = fakeEngine();
+  fake.engine.readOnly = true;
+  const host = mount(fake.as);
+  await settle();
+  act(() => knopf(host)!.click());
+  expect(karte(host)).not.toBeNull();
+  expect(kaestchen(host)).toHaveLength(2);
+  expect(kaestchen(host).every((k) => k.disabled)).toBe(true);
+  act(() => kaestchen(host)[0].click());
+  await settle();
+  expect(fake.engine.write).not.toHaveBeenCalled();
+  expect(kaestchen(host)[0].getAttribute('aria-checked')).toBe('false');
+});
+
 test('ohne vorbereiteten Block für die Besprechung gibt es keinen Knopf', async () => {
   const fremd = ['# 2026-10-29', '', '## Besprechungen (vorbereitet)', '', '### 10:00 Andere Runde', '- [ ] Fremder Punkt', ''].join('\n');
   const ohneBlock = mount(fakeEngine(fremd).as);

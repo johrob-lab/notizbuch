@@ -24,6 +24,9 @@ type Known = { local: Local | null; github: MeetingRef[] | 'laden' | 'offline' }
 
 const START: Known = { local: null, github: 'laden' };
 
+/** Das Gewusste und die Engine, zu der es gehört: Für eine andere Engine gilt wieder der Anfang. */
+type Stored = { engine: SyncEngine; known: Known };
+
 const YEAR_FOLDER = /^\d{4}$/;
 const NO_NETWORK = 'Ohne Netz siehst du nur die Besprechungen auf diesem Gerät.';
 
@@ -63,7 +66,9 @@ async function load(engine: SyncEngine, listDir: ListDir, show: (known: Partial<
 type Props = { engine: SyncEngine; listDir: ListDir };
 
 export function BesprechungenPage({ engine, listDir }: Props) {
-  const [known, setKnown] = useState<Known>(START);
+  const [stored, setStored] = useState<Stored>({ engine, known: START });
+  // Was die Liste weiß, gehört zu einer Engine: Beim Zeichnen mit einer anderen gilt der Anfang, nichts vom alten Repository.
+  const known = stored.engine === engine ? stored.known : START;
 
   useEffect(() => {
     // Endet mit der Seite (oder mit einer neuen Engine): Was danach noch ankommt, zeigt die Liste nicht mehr.
@@ -72,7 +77,8 @@ export function BesprechungenPage({ engine, listDir }: Props) {
     let missed = false;
     let stopCues: (() => void) | undefined;
     const show = (patch: Partial<Known>) => {
-      if (current) setKnown((now) => ({ ...now, ...patch }));
+      // Eine Antwort setzt ihren Teil auf den Stand ihrer Engine, nie auf den einer anderen.
+      if (current) setStored((now) => ({ engine, known: { ...(now.engine === engine ? now.known : START), ...patch } }));
     };
     // Ein neues Laden lässt stehen, was die Liste zeigt, auch den Hinweis, bis neue Antworten da sind. Es läuft nie mehr als
     // eines. Die Anlässe zählen von Anfang an: Einer, der während eines Versuchs kommt (etwa das Netz zurück, während die erste

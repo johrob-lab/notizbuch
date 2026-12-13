@@ -125,6 +125,54 @@ test('im Querformat bleibt die Leiste sichtbar und die Reiter lassen sich wechse
   await expect(tab(page, 'Suche')).toHaveAttribute('aria-current', 'page');
   await tab(page, 'Briefing').click();
   await expect(tab(page, 'Briefing')).toHaveAttribute('aria-current', 'page');
+  // Die Leiste liegt unten im Fenster, über fast die ganze Breite, und der Inhalt reicht nicht darunter.
+  const leiste = (await page.getByRole('navigation', { name: 'Ansicht' }).boundingBox())!;
+  const inhalt = (await page.locator('.handy-inhalt').boundingBox())!;
+  expect(leiste.y + leiste.height).toBeLessThanOrEqual(390);
+  expect(leiste.y).toBeGreaterThanOrEqual(390 - 100);
+  expect(leiste.width).toBeGreaterThanOrEqual(844 * 0.9);
+  expect(inhalt.y + inhalt.height).toBeLessThanOrEqual(leiste.y + 1);
+});
+
+test('ein langes Wort im Suchtreffer und beim Lesen sprengt die Breite nicht', async ({ page }) => {
+  const wort = 'L'.repeat(120);
+  const pfad = '02 Projekte/Langwort Muster.md';
+  await start(page, { ...FILES, [pfad]: `# Langwort Muster\n\nHier steht ${wort} mittendrin.\n` });
+  await tab(page, 'Suche').click();
+  await expect(page.getByText('Stand: heute 12:00')).toBeVisible();
+  await page.getByLabel('Suchen in deinen Notizen').fill('LLLLLLLLLL');
+  await page.getByRole('button', { name: 'Suchen', exact: true }).click();
+  const treffer = page.getByRole('button', { name: /Langwort Muster/ });
+  await expect(treffer).toBeVisible();
+  const breite = () =>
+    page.evaluate(() => {
+      const inhalt = document.querySelector('.handy-inhalt')!;
+      return { seite: document.documentElement.scrollWidth, sichtbar: inhalt.clientWidth, inhalt: inhalt.scrollWidth };
+    });
+  let maße = await breite();
+  expect(maße.seite).toBeLessThanOrEqual(390);
+  expect(maße.inhalt).toBeLessThanOrEqual(maße.sichtbar);
+  await treffer.click();
+  await expect(page.getByRole('button', { name: '‹ Zurück zur Liste' })).toBeVisible();
+  maße = await breite();
+  expect(maße.seite).toBeLessThanOrEqual(390);
+  expect(maße.inhalt).toBeLessThanOrEqual(maße.sichtbar);
+});
+
+test('über Mitternacht zeigt das Briefing den neuen Tag, ein geblätterter Tag bleibt', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-10-29T23:59:00+01:00'));
+  await start(page);
+  await head(page, 'Heute, Do 29.10.');
+  await page.clock.setFixedTime(new Date('2026-10-30T00:01:00+01:00'));
+  await sendToBackground(page);
+  await bringToForeground(page);
+  await head(page, 'Heute, Fr 30.10.');
+  await page.getByRole('button', { name: 'Tag zurück' }).click();
+  await head(page, 'Gestern, Do 29.10.');
+  await page.clock.setFixedTime(new Date('2026-10-31T00:01:00+01:00'));
+  await sendToBackground(page);
+  await bringToForeground(page);
+  await expect(page.getByRole('button', { name: 'Zu heute' })).toHaveText(/Do 29\.10\./);
 });
 
 // ---------- Meldungen ----------

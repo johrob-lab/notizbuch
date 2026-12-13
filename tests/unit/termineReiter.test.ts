@@ -93,3 +93,13 @@ test('der Ort steht ohne Leerzeichen in seinem eigenen span', async () => {
   expect(ort?.textContent).toBe('Musterraum');
   expect(host.querySelector('li')?.textContent).toBe('14:00 bis 15:00 Runde Werkstatt Musterraum');
 });
+
+test('solange die Termine laden, steht Termine werden geladen …', async () => {
+  const engine = {
+    read: vi.fn(async () => null),
+    lookup: vi.fn(() => new Promise<Antwort>(() => {})), // antwortet nie
+    addRemoteChangeListener: vi.fn(() => () => {}),
+  } as unknown as SyncEngine;
+  const host = await mount(engine, '2026-10-29');
+  expect(host.textContent).toBe('Termine werden geladen …');
+});

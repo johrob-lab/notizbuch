@@ -32,6 +32,20 @@ async function startIdle() {
   await e.flush(); // kehrt erst zurück, wenn auch der Abgleich vom Start fertig ist
 }
 
+test('start läuft weiter, wenn der Browser beim Behalten sofort einen Fehler wirft', async () => {
+  Object.defineProperty(navigator, 'storage', {
+    value: {
+      persist: () => {
+        throw new Error('sofort');
+      },
+    },
+    configurable: true,
+  });
+  fake.head = 'h1';
+  await startIdle();
+  expect(fake.count('head')).toBe(1);
+});
+
 // ---------- pollRemote ----------
 
 test('the first poll only stores the head', async () => {

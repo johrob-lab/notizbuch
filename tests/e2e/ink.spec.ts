@@ -981,3 +981,35 @@ test('a stroke started right after a scribble keeps its end visible', async ({ p
   await p.up(...pts[pts.length - 1]);
   expect(later).toBeGreaterThanOrEqual(now * 0.95);
 });
+
+// ---------- Messung ----------
+
+/** Ein Strich mit 12 Bewegungen im Abstand von etwa 20 ms, damit Bilder vergehen. */
+async function slowStroke(page: Page): Promise<void> {
+  const p = pen(page);
+  await p.down(200, 1000);
+  for (let i = 1; i <= 12; i++) {
+    await p.move(200 + i * 10, 1000 + (i % 2) * 6);
+    await page.waitForTimeout(20);
+  }
+  await p.up(320, 1000);
+}
+
+test('ohne Messung zählt die Seite beim Schreiben keine Bilder', async ({ page }) => {
+  await openSeeded(page, DAY, { device: 'iPad' });
+  await slowStroke(page);
+  const s = await page.evaluate(() => window.__notizbuch.meterSummary());
+  expect(s.frameAvg).toBe(0);
+  expect(s.events).toBeGreaterThan(0);
+  await expect(page.locator('.messung')).toHaveCount(0);
+});
+
+test('mit Messung zählt sie die Bilder und zeigt die Zeile wie bisher', async ({ page }) => {
+  await openSeeded(page, DAY, { device: 'iPad', settings: { messung: true } });
+  await expect(page.locator('.messung')).toHaveCount(0);
+  await slowStroke(page);
+  await expect(page.locator('.messung')).toBeVisible();
+  await expect(page.locator('.messung')).not.toHaveText('');
+  const s = await page.evaluate(() => window.__notizbuch.meterSummary());
+  expect(s.frameAvg).toBeGreaterThan(0);
+});
