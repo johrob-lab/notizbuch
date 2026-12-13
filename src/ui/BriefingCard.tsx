@@ -247,7 +247,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
   // Ein wartender Wunsch verfällt, sobald ein Feld aufgeht (`onEdit`, `onAnswerStart`): Sonst ginge der Fokus nach dessen Ende,
   // auch wenn das Senden dort veraltet ist und keinen neuen Wunsch stellt, auf den früheren Punkt. Und kein Wunsch außer dem der
   // Betra-Nr. (die hat ihre eigene Wache) nimmt den Fokus aus einem Textfeld, in das man inzwischen gewechselt ist (zum Beispiel
-  // „Ergänzung“ unten in der Karte): Der Wunsch verfällt, der Fokus bleibt dort.
+  // „Ergänzung“ unten in der Karte): Der Wunsch verfällt, der Fokus bleibt dort. Der Wunsch nach einer Betra-Nr. entsteht gar nicht
+  // erst, wenn beim Ende des Schreibens ein Feld offen ist (`onBetra`).
   useEffect(() => {
     const focus = state.focus;
     if (state.editing !== null || state.answering !== null || focus === null) return;
@@ -491,7 +492,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
    * Trägt die Betra-Nr. an einer Erinnerung „Betra anmelden“ ein, in der Warteschlange wie jede Änderung. Hat sich die Zeile
    * inzwischen geändert, findet `setBetraLine` sie an ihrer Sperre. Gibt es sie nicht mehr, wird nichts geschrieben, und die Karte
    * sagt es. Steht die Nummer schon so da, gibt es nichts zu schreiben. Ist sie geschrieben, geht der Fokus ins nächste Feld für
-   * eine Betra-Nr. (siehe den Fokus-Effekt).
+   * eine Betra-Nr. (siehe den Fokus-Effekt), außer inzwischen ist ein Feld zum Antworten oder Bearbeiten offen: Dann bleibt er, wo
+   * er ist, auch nachdem das Feld zugeht.
    */
   const onBetra = (line: number, source: string, nummer: string) => {
     if (locked || current.current.phase !== 'bereit') return;
@@ -501,7 +503,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
         if (!result.ok) return 'stale';
         return result.text === latest ? null : { text: result.text };
       },
-      { after: () => ({ focus: { line, ziel: 'betra' } }) },
+      { after: (later) => (later.editing !== null || later.answering !== null ? {} : { focus: { line, ziel: 'betra' } }) },
     ).then((outcome) => {
       if (outcome === 'written') announceNoteWrite(engine, path, ownListener.current);
     });

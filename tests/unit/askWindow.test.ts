@@ -397,14 +397,14 @@ function gate(): { promise: Promise<void>; open(): void } {
 const UNTIL_MS = 5000;
 
 /** Wartet, bis die Bedingung gilt: Die Antwort kommt über Versprechen und Zeichnen in mehreren Runden der Ereignisschleife. */
-async function until(cond: () => boolean, what = 'Bedingung', ms = UNTIL_MS): Promise<void> {
+async function until(cond: () => boolean, what: string | (() => string) = 'Bedingung', ms = UNTIL_MS): Promise<void> {
   const ende = performance.now() + ms;
   while (performance.now() < ende) {
     if (cond()) return;
     await act(() => wait(1));
   }
   if (cond()) return;
-  throw new Error(`${what} wurde nie erfüllt`);
+  throw new Error(`${typeof what === 'function' ? what() : what} wurde nie erfüllt`);
 }
 
 const press = (host: HTMLElement, name: string) => act(() => tap(button(host, name), 'mouse', performance.now()));
@@ -992,8 +992,7 @@ test('the copy opens with the window, open refreshes it, unmounting closes it', 
     const stand = kopieImSpeicher()!.stand();
     return stand.geladen === 2 && stand.gesamt === 2 && stand.vollstaendig && !stand.ohneNetz;
   };
-  await until(stehtFest, 'Stand der Kopie');
-  expect(kopieImSpeicher()!.stand()).toMatchObject({ geladen: 2, gesamt: 2, vollstaendig: true, ohneNetz: false });
+  await until(stehtFest, () => `Stand der Kopie ${JSON.stringify(kopieImSpeicher()!.stand())}`);
 
   await act(() => render(null, host));
   expect(kopieImSpeicher()).toBeNull();
@@ -1032,7 +1031,8 @@ test('the line under the buttons shows the first load and what is missing withou
   online = true;
   await press(host, 'Schließen');
   await act(() => control.current!.open());
-  // Das Auffrischen endet erst nach dem Vermerk der Zeit (`zuletzt`): Bis dahin teilt sich ein weiteres Öffnen den Lauf und fragt GitHub nicht noch einmal.
+  // Das Auffrischen endet erst nach dem Vermerk der Zeit (`zuletzt`): Bis dahin teilt sich ein weiteres Öffnen den Lauf
+  // und fragt GitHub nicht noch einmal.
   await until(() => kopieImSpeicher()!.stand().vollstaendig && kopieImSpeicher()!.stand().zuletzt !== undefined, 'vollständig');
   await until(() => brainLine(host) === '', 'keine Zeile');
   const before = copy.calls.head;

@@ -77,3 +77,12 @@ test('ein Termin weit in der Zukunft ist der letzte Tag', () => {
   const tage = termineTage(termine, [], '2026-12-11');
   expect(tage.map((t) => t.tag)).toEqual(['2099-12-31']);
 });
+
+test('ein ungültiger Tag zwischen heute und dem letzten Termin zählt nicht', () => {
+  const termine: Termin[] = [
+    { date: '2026-11-05', allDay: true, title: 'Muster eins' },
+    { date: '2026-11-31', allDay: true, title: 'Muster kaputt' },
+    { date: '2026-12-05', allDay: true, title: 'Muster zwei' },
+  ];
+  expect(termineTage(termine, [], HEUTE).map((t) => t.tag)).toEqual(['2026-11-05', '2026-12-05']);
+});

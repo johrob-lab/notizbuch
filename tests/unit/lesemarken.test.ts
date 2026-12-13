@@ -348,21 +348,19 @@ test('die Wortkarte sperrt ihre Knöpfe, solange etwas läuft', () => {
   }
 });
 
-test('läuft für ein Wort eine Aktion, ist die Karte eines anderen Worts sofort bedienbar', async () => {
-  const markeB = { ...MARKE, striche: ['m2'], box: [300, 200, 60, 10] as Rect, text: 'Zweitwort', vorschlag: 'Zweitwert' };
-  const zeileB = { ...ZEILE, schluessel: 'z2', box: [300, 200, 60, 10] as Rect, text: 'Zweitwort', striche: ['m2'], marken: [markeB] } as GeleseneZeile;
+const markeB = { ...MARKE, striche: ['m2'], box: [300, 200, 60, 10] as Rect, text: 'Zweitwort', vorschlag: 'Zweitwert' };
+const zeileB = { ...ZEILE, schluessel: 'z2', box: [300, 200, 60, 10] as Rect, text: 'Zweitwort', striche: ['m2'], marken: [markeB] } as GeleseneZeile;
+
+/** Baut die Probe mit zwei Wörtern auf einer Seite (`m1` und `m2`), `insWoerterbuch` ist die Aktion des Mitlesers dafür. */
+function zweiWoerter(insWoerterbuch: () => Promise<void>): Griffe {
   const seite = { strokes: [{ id: 'm1', pts: [] }, { id: 'm2', pts: [] }], bestaetigt: [] } as unknown as Page;
-  let scheitere!: (e: Error) => void;
-  const haengt = new Promise<void>((_, nein) => {
-    scheitere = nein;
-  });
   const fake = {
     zeilen: () => ({ value: [ZEILE, zeileB] }),
     ignoriert: () => ({ value: new Set<string>() }),
     woerterbuch: { value: [] as string[] },
     anmelden: () => () => undefined,
     strich: () => undefined,
-    insWoerterbuch: vi.fn(() => haengt),
+    insWoerterbuch: vi.fn(insWoerterbuch),
     ignorieren: vi.fn(async () => undefined),
   } as unknown as Mitleser;
   const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined };
@@ -378,6 +376,15 @@ test('läuft für ein Wort eine Aktion, ist die Karte eines anderen Worts sofort
     griffe.flaeche(flaeche);
     griffe.gezeigt(seite);
   });
+  return griffe;
+}
+
+test('läuft für ein Wort eine Aktion, ist die Karte eines anderen Worts sofort bedienbar', async () => {
+  let scheitere!: (e: Error) => void;
+  const haengt = new Promise<void>((_, nein) => {
+    scheitere = nein;
+  });
+  const griffe = zweiWoerter(() => haengt);
   act(() => {
     griffe.tippe({ x: 130, y: 205 });
   });
@@ -394,5 +401,27 @@ test('läuft für ein Wort eine Aktion, ist die Karte eines anderen Worts sofort
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(host.querySelector('[role="dialog"] [role="alert"]')!.textContent).toBe('');
+  expect(knopf('Ignorieren').disabled).toBe(false);
+});
+
+test('gelingt die Aktion für ein Wort, bleibt die Karte eines anderen Worts offen', async () => {
+  let gelinge!: () => void;
+  const laeuft = new Promise<void>((ja) => {
+    gelinge = ja;
+  });
+  const griffe = zweiWoerter(() => laeuft);
+  act(() => {
+    griffe.tippe({ x: 130, y: 205 });
+  });
+  await druecke('Ins Wörterbuch');
+  act(() => {
+    griffe.tippe({ x: 330, y: 205 });
+  });
+  expect(host.querySelector('[role="dialog"]')!.textContent).toContain('Zweitwert');
+  await act(async () => {
+    gelinge();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(host.querySelector('[role="dialog"]')!.textContent).toContain('Zweitwert');
   expect(knopf('Ignorieren').disabled).toBe(false);
 });

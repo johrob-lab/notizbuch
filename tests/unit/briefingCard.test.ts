@@ -63,6 +63,12 @@ const addButton = (host: HTMLElement) => [...host.querySelectorAll('button')].fi
 const loaded = (host: HTMLElement) => vi.waitFor(() => expect(box(host, NAME1)).not.toBeNull());
 const settled = (host: HTMLElement) => vi.waitFor(() => expect(card(host).getAttribute('aria-busy')).toBe('false'));
 
+/**
+ * Preact führt die Effekte eines Zeichnens nach dem nächsten Bild aus (`requestAnimationFrame`, dann `setTimeout`). Wer so wartet,
+ * kommt danach dran und sieht den Fokus, den die Karte nach dem letzten Zeichnen gesetzt hat, auch auf einem ausgelasteten Rechner.
+ */
+const effectsFlushed = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+
 function deferred() {
   let release!: () => void;
   const promise = new Promise<void>((resolve) => (release = resolve));
@@ -421,7 +427,7 @@ test('after Eintragen the focus stays in another field that took it while the nu
     gate.release();
     await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(writes + 1));
     await settled(host);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await effectsFlushed();
     expect(betraField(host, name)).toBeNull(); // eingetragen
     expect(document.activeElement).toBe(other());
   }
@@ -544,6 +550,33 @@ function saveEdit(host: HTMLElement, typed: string): void {
   typeEdit(host, typed);
   editField(host)!.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 }
+
+test('ist beim Eintragen einer Betra-Nr. ein Antwortfeld offen, springt der Fokus nach dessen veraltetem Senden nicht ins nächste Betra-Feld', async () => {
+  const AUFGABE = '- [ ] Muster Punkt zum Antworten';
+  const text = BETRA_NOTE.replace(EINLESEN, `${EINLESEN}\n${AUFGABE}`);
+  const { fake, host } = await mountBetra(text);
+  const gate = deferred();
+  fake.engine.lookupFresh
+    .mockImplementationOnce(async () => {
+      await gate.promise;
+      return fake.state.answer;
+    })
+    // Das Senden liest einen Stand, in dem der Punkt fehlt (auf einem anderen Gerät gelöscht): Es ist veraltet.
+    .mockImplementationOnce(async () => ({ text: fake.state.answer.text!.replace(`${AUFGABE}\n`, ''), unknown: false }));
+  enterBetra(host, FUER_ROT, '1234567');
+  await vi.waitFor(() => expect(card(host).getAttribute('aria-busy')).toBe('true'));
+  await openAnswer(host, 'Muster Punkt zum Antworten');
+  gate.release();
+  await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
+  await settled(host);
+  expect(answerField(host)).not.toBeNull();
+  typeAnswer(host, 'Muster Text');
+  sendButton(host)!.focus(); // wie im Browser: Verschwindet das Feld, steht der Fokus in keinem Textfeld
+  submitAnswer(host);
+  await vi.waitFor(() => expect(rescued(host)?.value).toBe('Muster Text'));
+  await effectsFlushed();
+  expect(betraFields(host)).not.toContain(document.activeElement);
+});
 
 describe('Antworten', () => {
   // Heute ist der 29.10.2026 (12:00 in Wien): Das Datum der Antwort ist der Tag des Antwortens.
@@ -700,7 +733,7 @@ describe('Antworten', () => {
     first.release();
     await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(2)); // die Antwort steht, der Haken hängt
     await vi.waitFor(() => expect(answerField(host)).toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await effectsFlushed();
     // Solange der Haken läuft, zeigt die Karte den Stand vor der Antwort: An der Zeile, an der der Punkt jetzt steht, steht dort
     // noch ein anderer Punkt. Auf dessen Sprechblase (und auf keiner anderen fremden) darf der Fokus nicht stehen.
     expect(card(host).getAttribute('aria-busy')).toBe('true');
@@ -740,7 +773,8 @@ describe('Antworten', () => {
     second.release();
     sendAnswer(host, 'Zweiter Text');
     await settled(host);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(rescued(host)?.value).toBe('Zweiter Text'));
+    await effectsFlushed();
     expect(document.activeElement).not.toBe(bubble(host, NAME2));
     expect(document.activeElement?.matches('button.antworten') ?? false).toBe(false);
   });
@@ -760,7 +794,7 @@ describe('Antworten', () => {
     expect(document.activeElement).toBe(addField);
     gate.release();
     await settled(host);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await effectsFlushed();
     expect(document.activeElement).toBe(addField);
   });
 
@@ -776,9 +810,10 @@ describe('Antworten', () => {
     await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(1));
     const addField = host.querySelector<HTMLInputElement>('input[aria-label="Ergänzung"]')!;
     addField.focus();
+    expect(document.activeElement).toBe(addField);
     gate.release();
     await settled(host);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await effectsFlushed();
     expect(document.activeElement).toBe(addField);
     expect(document.activeElement).not.toBe(pen(host, NAME1));
   });
@@ -818,7 +853,7 @@ describe('Antworten', () => {
     second.release();
     await settled(host);
     expect(fake.state.answer.text).toContain(`${TASK2.replace('[ ]', '[x]')}\n  - Antwort (29.10.): Muster folgt %%antwort%%\n`);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await effectsFlushed();
     expect(document.activeElement).toBe(bubble(host, NAME2));
   });
 

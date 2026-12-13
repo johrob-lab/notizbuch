@@ -81,7 +81,8 @@ export type SurfaceOptions = {
   onView?: (view: View) => void;
   /**
    * Rechtecke der Seite (x, y, Breite, Höhe in Seiteneinheiten), in denen der Stift nicht schreibt, zum Beispiel unter einer
-   * Karte. Ein Strich, der hineinläuft, endet am Rand, und einer, der darin beginnt, beginnt erst beim Verlassen. Radieren geht überall.
+   * Karte. Ein Strich, der hineinläuft, endet am Rand, und einer, der darin beginnt, beginnt erst beim Verlassen.
+   * Der Radierer achtet nicht auf diese Rechtecke.
    * Liegt dort eine Karte, die Zeiger annimmt (`DECKT`), gilt zuerst sie: Ein Strich oder Radieren, das von freier Seite unter sie
    * läuft, endet an ihrem Rand, bis zum Abheben (siehe `Drawing`).
    */
