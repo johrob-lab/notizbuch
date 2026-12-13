@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import { networkBack, openSeeded, queued, sendToBackground, shareRepos } from './helpers/app';
-import { pen, viewOf } from './helpers/pointer';
+import { centerOf, pen, viewOf } from './helpers/pointer';
 import { touchscreen } from './helpers/touch';
 
 // „Briefing durchgehen“: Die Karte „Morgenbriefing“ der Tagesseite füllt die Bühne und wird mit „Fertig“ wieder zur Karte. Es
@@ -754,4 +754,42 @@ test('Escape on the delete question in the big view closes only the question', a
   await expect(briefing(page)).toHaveClass(/\bgross\b/);
   await expect(editField(page)).toHaveValue('');
   await expect(editField(page)).toBeFocused();
+});
+
+// Escape schließt nur, was zuoberst liegt: erst das Füllfeder-Fenster oder der Ring, dann die große Karte.
+/** Die Werkzeugwahl mit der Füllfeder, alle Felder ausgeschrieben (Einstellungen der Füllfeder in den Vorgaben der App). */
+const FUELLER_CHOSEN = { tool: 'pen', pen: 'fueller', color: 'schwarz', width: 'mittel', eraserSize: 'mittel', eraserMode: 'strich', scribble: true };
+
+test('Escape with the fountain pen panel open over the big briefing closes only the panel', async ({ page }) => {
+  await openSeeded(page, DAY, { settings: { ink: FUELLER_CHOSEN } });
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await button(page, 'Briefing durchgehen').click();
+  await expect(button(page, 'Fertig')).toBeVisible();
+  const panel = page.getByRole('dialog', { name: 'Füllfeder' });
+  await page.locator('.werkzeuge button[aria-label="Füllfeder"]').click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(button(page, 'Fertig')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Briefing durchgehen')).toBeVisible();
+});
+
+test('Escape with the ring open over the big briefing closes only the ring', async ({ page }) => {
+  await openSeeded(page, DAY, { settings: { vollbild: { an: true, werkzeuge: 'kreis' } } });
+  await expect(checkbox(page, NAME1)).toBeVisible();
+  await button(page, 'Briefing durchgehen').click();
+  await expect(button(page, 'Fertig')).toBeVisible();
+  const quick = '[data-testid="quick-switch"]';
+  const ring = page.locator('.ring-knopf');
+  const c = await centerOf(page, quick);
+  await pen(page).downOn(quick, c.x, c.y);
+  await expect(ring.first()).toBeVisible();
+  await pen(page).upOn(quick, c.x, c.y);
+  await expect(ring.first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ring).toHaveCount(0);
+  await expect(button(page, 'Fertig')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Briefing durchgehen')).toBeVisible();
 });

@@ -115,6 +115,18 @@ export function ToolRing({ anchor, area, actions, filter, onAction, onClose }: P
     };
   }, []);
 
+  // Escape schließt den Ring und gilt dann als verbraucht. Zuoberst zuerst: Der Ring hört an `document`, die große Karte darunter an
+  // `window` (kommt danach) und bleibt offen. Hat schon jemand anderes Escape verbraucht (ein Feld), bleibt der Ring offen.
+  useLayoutEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      latest.current.onClose();
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, []);
+
   // Geht der Ring, während ein Zeiger daneben noch aufliegt (die Bühne ändert ihre Größe, die Seite wechselt, der Stift wählt einen
   // Knopf, während die Hand daneben liegt), wartet nichts mehr auf ihn.
   useLayoutEffect(

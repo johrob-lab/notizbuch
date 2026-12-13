@@ -302,7 +302,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
   // Escape in einer Rückfrage (<dialog>) gehört der Rückfrage: Sie antwortet mit „nein“, die Großansicht bleibt offen.
   // Escape schließt die Großansicht, wo auch immer der Fokus steht, außer in einem Feld zum Tippen: Dort gehört Escape dem Feld (in
   // der Bearbeitung verwirft es das Getippte). Ein Kästchen, das man mit der Maus angeklickt hat, behält den Fokus: Dort schließt
-  // Escape wie überall. Hat schon jemand anderes Escape verbraucht, bleibt sie offen.
+  // Escape wie überall. Hat schon jemand anderes Escape verbraucht, bleibt sie offen. Zuletzt dran: Die Großansicht hört an `window`, nach
+  // `document`, wo Füllfeder-Fenster und Ring (liegen über ihr) Escape zuerst verbrauchen.
   useEffect(() => {
     if (!gross) return;
     const escape = (e: KeyboardEvent) => {
@@ -311,8 +312,8 @@ export function BriefingCard({ engine, day, rect }: Props) {
       e.preventDefault();
       setGross(false);
     };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
   }, [gross]);
 
   /**
