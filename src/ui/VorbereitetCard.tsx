@@ -4,7 +4,9 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { MEETING_LINE, type Rect } from '../pages/layouts';
 import type { SyncEngine } from '../sync/engine';
 import { cardStyle } from './cardStyle';
+import { KartenHinweise } from './KartenHinweise';
 import { useVorbereitet } from './useVorbereitet';
+import { VorbereitetZeilen } from './VorbereitetZeilen';
 
 // Die vorbereiteten Punkte einer Besprechung: Was Claude in der Tagesnotiz unter `## Besprechungen (vorbereitet)`
 // für diese Besprechung eingetragen hat, steht hier in einer Handschrift auf den Linien der Seite, in der Farbe des blauen
@@ -47,44 +49,11 @@ export function VorbereitetCard({ engine, base, seite, rect }: Props) {
     <section class="karte vorbereitet" aria-label="Vorbereitete Punkte" style={{ ...cardStyle(rect), ...(fill.leer ? { visibility: 'hidden' } : {}) }}>
       <div class="zeilen" style={{ height: `${room}px` }}>
       <ul ref={list} style={offset > 0 ? { transform: `translateY(-${offset}px)` } : undefined}>
-        {block.zeilen.map((zeile, index) => {
-          if (zeile.art === 'aufgabe') {
-            return (
-              <li key={`${index}:${zeile.line}`} class={zeile.done ? 'aufgabe erledigt' : 'aufgabe'}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  class="haken"
-                  aria-checked={zeile.done}
-                  aria-label={zeile.text}
-                  disabled={locked || phase !== 'bereit'}
-                  onClick={() => onToggle(zeile.line, zeile.source)}
-                >
-                  <svg viewBox="0 0 30 30" aria-hidden="true">
-                    <path class="kasten" d="M4 5.5 C10 4.2 19 4.6 26 5 C26.4 12 25.8 19 25.6 25.4 C18 26 11 25.6 4.4 25.8 C4 19 4.2 11 4 5.5 Z" />
-                    {zeile.done && <path class="strich" d="M7.5 15.5 L13 21.5 L27 3.5" />}
-                  </svg>
-                </button>
-                <span>{zeile.text}</span>
-              </li>
-            );
-          }
-          return (
-            <li key={`${index}:${zeile.art}`} class={zeile.art}>
-              {zeile.art === 'text' && <span class="punkt" aria-hidden="true" />}
-              <span>{zeile.text}</span>
-            </li>
-          );
-        })}
+        <VorbereitetZeilen zeilen={block.zeilen} gesperrt={locked || phase !== 'bereit'} kaestchen="hand" onToggle={onToggle} />
       </ul>
       </div>
       {fill.mehr && <p class="mehr">weiter auf Seite {seite + 1}</p>}
-      <p class="karten-hinweis" role="status">
-        {notice && !notice.alert ? notice.text : ''}
-      </p>
-      <p class="karten-hinweis fehler" role="alert">
-        {notice?.alert ? notice.text : ''}
-      </p>
+      <KartenHinweise notice={notice} />
     </section>
   );
 }
