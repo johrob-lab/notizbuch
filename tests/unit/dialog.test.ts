@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { confirmDialog, formDialog } from '../../src/ui/Dialog';
 
 // Die Rückfrage der App: ein eigener Dialog statt window.confirm, der das iPad blockiert. Alles hier ist erfunden.
@@ -13,6 +13,7 @@ const press = (label: string) => {
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.innerHTML = '';
 });
 
@@ -36,6 +37,18 @@ test('Löschen answers yes, and the dialog is gone', async () => {
   expect(await answer).toBe(true);
   expect(dialog()).toBeNull();
   expect(document.body.children).toHaveLength(0);
+});
+
+test('öffnet sich der Dialog nicht, bleibt nichts zurück und die Frage endet mit dem Fehler', async () => {
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementationOnce(() => {
+    throw new Error('geht nicht');
+  });
+  const controller = new AbortController();
+  const before = document.body.children.length;
+  await expect(confirmDialog({ frage: 'Wirklich?', ja: 'Ja', signal: controller.signal })).rejects.toThrow('geht nicht');
+  expect(dialog()).toBeNull();
+  expect(document.body.children).toHaveLength(before);
+  expect(() => controller.abort()).not.toThrow();
 });
 
 test('Abbrechen answers no, and the dialog is gone', async () => {

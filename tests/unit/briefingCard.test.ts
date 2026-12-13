@@ -1181,6 +1181,27 @@ describe('Antwort löschen', () => {
     expect(fake.engine.write).not.toHaveBeenCalled();
   });
 
+  test('scheitert die Frage Antwort löschen, bleibt das Feld offen und die nächste Frage geht auf', async () => {
+    const spy = vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementationOnce(() => {
+      throw new Error('geht nicht');
+    });
+    try {
+      const { fake, host } = await mountAnswer();
+      await emptyAnswer(host);
+      await settled(host);
+      expect(dialogs()).toHaveLength(0);
+      expect(editField(host)).not.toBeNull();
+      expect(editField(host)!.value).toBe('');
+      expect(fake.engine.write).not.toHaveBeenCalled();
+      saveEdit(host, '');
+      await vi.waitFor(() => expect(dialogs()).toHaveLength(1));
+      dialogButton('Löschen').click();
+      await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledWith(expect.any(String), note, 'md'));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('Löschen nimmt die Antwort aus der Tagesnotiz, das Feld geht zu und der Fokus steht auf der Sprechblase des Punkts', async () => {
     const { fake, host } = await mountAnswer();
     await emptyAnswer(host);
