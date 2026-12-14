@@ -70,9 +70,11 @@ body {
 
 /*
  * Der Kopf einer Besprechung unter der Leiste mit den Werkzeugen: Thema, Datum, Zeit, Ort, Projekt und die Seiten. Rechts
- * bleibt der Streifen der Monatsreiter frei, sonst lägen Felder unter ihnen und ein Tipp träfe den Reiter.
+ * bleibt der Streifen der Monatsreiter frei, sonst lägen Felder unter ihnen und ein Tipp träfe den Reiter. Der Kopf ist auch der
+ * Anker der Karte „Vorbereitet“ (`.vorbereitet-karte`): Sie hängt an seiner Unterkante.
  */
 .kopf {
+  position: relative;
   touch-action: manipulation;
   padding: 8px max(56px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
   background: var(--leiste);
@@ -3337,12 +3339,9 @@ body {
  * bleibt frei wie im Kopf), über der Bühne. Mit z-index 3 liegt sie wie das Fenster „Frag Claude“ über Seite, Karten und
  * Monatsreitern (2) und unter der Leiste oben (4); das Fenster kommt später im Baum und liegt darum über ihr. Sie ist in Punkten
  * des Bildschirms gebaut, nicht in Seiteneinheiten, und wandert nicht mit der Seite. Jeden Zeiger, der auf ihr aufsetzt, nimmt sie
- * selbst an: Der Stift schreibt nicht unter ihr. Höchstens 60 % der Fensterhöhe, eine längere Liste blättert in ihr.
+ * selbst an: Der Stift schreibt nicht unter ihr. Höchstens 60 % der Fensterhöhe, eine längere Liste blättert in ihr. Ihr Anker ist
+ * der Kopf (Regel `.kopf` oben).
  */
-.kopf {
-  position: relative; /* der Anker der Karte: Sie hängt an der Unterkante des Kopfs */
-}
-
 .vorbereitet-karte {
   position: absolute;
   top: calc(100% + 8px);

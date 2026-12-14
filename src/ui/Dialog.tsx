@@ -61,9 +61,10 @@ export function Dialog({ frage, ja, nein, onAnswer }: DialogProps) {
 /**
  * Zeigt einen Dialog und wartet auf seine Antwort. `view` baut ihn und bekommt die Funktion, mit der er antwortet. Es zählt nur
  * die erste Antwort. Mit `signal` endet der Dialog mit „nein“, sobald das Signal abbricht. Ist es schon abgebrochen, öffnet er sich gar nicht.
+ * Lässt er sich nicht öffnen, räumt er auf und endet mit dem Fehler.
  */
 function ask(signal: AbortSignal | undefined, view: (answer: (yes: boolean) => void) => VNode): Promise<boolean> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     if (signal?.aborted) return resolve(false);
     const host = document.createElement('div');
     document.body.append(host);
@@ -78,7 +79,16 @@ function ask(signal: AbortSignal | undefined, view: (answer: (yes: boolean) => v
     };
     const abort = () => answer(false);
     signal?.addEventListener('abort', abort);
-    render(view(answer), host);
+    try {
+      render(view(answer), host);
+    } catch (error) {
+      // Der Dialog lässt sich nicht öffnen (zum Beispiel wirft `showModal`): Kein leerer Rahmen und kein Hörer bleibt zurück.
+      answered = true;
+      signal?.removeEventListener('abort', abort);
+      render(null, host);
+      host.remove();
+      reject(error);
+    }
   });
 }
 

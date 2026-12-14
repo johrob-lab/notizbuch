@@ -12,6 +12,7 @@ import { normalizePath } from '../sync/paths';
 import { AddForm } from './AddForm';
 import { cardStyle } from './cardStyle';
 import { confirmDialog } from './Dialog';
+import { KartenHinweise } from './KartenHinweise';
 import { noteToVNodes, type NoteContext } from './noteView';
 import { retryCues } from './retryCues';
 import { announceNoteWrite, noteQueue, onNoteWrite } from './noteQueue';
@@ -418,8 +419,15 @@ export function BriefingCard({ engine, day, rect }: Props) {
     if (askAbort.current !== null) return;
     const controller = new AbortController();
     askAbort.current = controller;
-    const yes = await confirmDialog({ frage: 'Antwort löschen?', ja: 'Löschen', signal: controller.signal });
-    if (askAbort.current === controller) askAbort.current = null;
+    let yes = false;
+    try {
+      yes = await confirmDialog({ frage: 'Antwort löschen?', ja: 'Löschen', signal: controller.signal });
+    } catch {
+      // Die Frage ließ sich nicht öffnen: Das gilt wie „Abbrechen“, nichts wird gelöscht.
+    } finally {
+      // Die Sperre wird in jedem Fall frei, sonst ginge nie wieder eine Frage auf.
+      if (askAbort.current === controller) askAbort.current = null;
+    }
     if (gone.current) return;
     const editing = current.current.editing;
     if (!editing || editing.nr !== nr) return;
@@ -691,13 +699,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
           );
         })}
       </div>
-      {/* Die Meldungen bleiben im Baum, auch wenn sie leer sind: Eine Meldung, die erst später erscheint, liest die Sprachausgabe nur dann vor. */}
-      <p class="karten-hinweis" role="status">
-        {notice && !notice.alert ? notice.text : ''}
-      </p>
-      <p class="karten-hinweis fehler" role="alert">
-        {notice?.alert ? notice.text : ''}
-      </p>
+      <KartenHinweise notice={notice} />
       {state.rescued !== null && (
         <div class="gerettet">
           <label>

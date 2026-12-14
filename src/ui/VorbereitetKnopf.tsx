@@ -2,8 +2,10 @@ import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { GestureFilter } from '../ink/gestures';
 import { knopfText } from '../lib/vorbereitet';
 import type { SyncEngine } from '../sync/engine';
+import { KartenHinweise } from './KartenHinweise';
 import { watchHand } from './palmGuard';
 import { useVorbereitet } from './useVorbereitet';
+import { VorbereitetZeilen } from './VorbereitetZeilen';
 
 // Die vorbereiteten Punkte auf einer Tabellenseite der Besprechung. Die Handschrift der Notizseiten (`VorbereitetCard`) läge hier
 // quer über Spalten und Zeilen der Tabelle, darum steht im Kopf neben „Für Excel herunterladen“ ein Knopf: „Vorbereitet (n)“ mit n
@@ -80,42 +82,9 @@ export function VorbereitetKnopf({ engine, base, filter }: Props) {
           }}
         >
           <ul>
-            {block.zeilen.map((zeile, index) => {
-              if (zeile.art === 'aufgabe') {
-                return (
-                  <li key={`${index}:${zeile.line}`} class={zeile.done ? 'aufgabe erledigt' : 'aufgabe'}>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      class="haken"
-                      aria-checked={zeile.done}
-                      aria-label={zeile.text}
-                      disabled={locked || phase !== 'bereit'}
-                      onClick={() => onToggle(zeile.line, zeile.source)}
-                    >
-                      <svg viewBox="0 0 30 30" aria-hidden="true">
-                        <rect class="kasten" x="4" y="4" width="22" height="22" rx="5" />
-                        {zeile.done && <path class="strich" d="M8.5 15.5 L13 20 L22 9.5" />}
-                      </svg>
-                    </button>
-                    <span>{zeile.text}</span>
-                  </li>
-                );
-              }
-              return (
-                <li key={`${index}:${zeile.art}`} class={zeile.art}>
-                  {zeile.art === 'text' && <span class="punkt" aria-hidden="true" />}
-                  <span>{zeile.text}</span>
-                </li>
-              );
-            })}
+            <VorbereitetZeilen zeilen={block.zeilen} gesperrt={locked || phase !== 'bereit'} kaestchen="glatt" onToggle={onToggle} />
           </ul>
-          <p class="karten-hinweis" role="status">
-            {notice && !notice.alert ? notice.text : ''}
-          </p>
-          <p class="karten-hinweis fehler" role="alert">
-            {notice?.alert ? notice.text : ''}
-          </p>
+          <KartenHinweise notice={notice} />
           <div class="vorbereitet-knoepfe">
             <button type="button" class="knopf" onClick={schliessen}>
               Schließen
