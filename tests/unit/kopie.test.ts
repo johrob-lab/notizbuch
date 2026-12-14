@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { openDB } from 'idb';
+import { deleteDB, openDB } from 'idb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Kopie, kopieImSpeicher, setzeKopieImSpeicher, type KopieStand } from '../../src/gehirn/kopie';
 import { base64ToUtf8 } from '../../src/sync/base64';
@@ -415,4 +415,29 @@ test('zuletzt: ein Auffrischen mit gleichem Kopf rückt es weiter', async () => 
   vi.setSystemTime(new Date('2026-11-30T15:30:00Z'));
   await kopie.auffrischen(client);
   expect(kopie.stand().zuletzt).toBe(Date.parse('2026-11-30T15:30:00Z'));
+});
+
+/** Endet das Versprechen innerhalb einer Sekunde? Sonst wartet es (zum Beispiel ein Löschen, das eine offene Verbindung blockiert). */
+const endetBald = (p: Promise<unknown>) =>
+  Promise.race([p.then(() => 'fertig'), new Promise((r) => setTimeout(() => r('wartet'), 1000))]);
+
+test('eine zweite offene Kopie gibt die Datenbank beim Löschen sofort frei', async () => {
+  const freigegeben = vi.fn();
+  const andere = await Kopie.open(REPO, 'notizbuch-gehirn-zweite', { freigegeben });
+  expect(await endetBald(Kopie.loeschen('notizbuch-gehirn-zweite'))).toBe('fertig');
+  expect(freigegeben).toHaveBeenCalledTimes(1);
+  expect(freigegeben).toHaveBeenCalledWith(andere);
+});
+
+test('eine freigegebene Kopie legt die Datenbank beim Auffrischen nicht wieder an', async () => {
+  const andere = await Kopie.open(REPO, 'notizbuch-gehirn-frei');
+  setzeKopieImSpeicher(andere);
+  // wie ein anderes Fenster, das den Schlüssel entfernt
+  expect(await endetBald(deleteDB('notizbuch-gehirn-frei'))).toBe('fertig');
+  expect(kopieImSpeicher()).toBeNull();
+  await andere.auffrischen(fakeClient({ entries: drei() }).client);
+  const neu = await Kopie.open(REPO, 'notizbuch-gehirn-frei');
+  expect(neu.dateien()).toEqual([]);
+  neu.close();
+  setzeKopieImSpeicher(null);
 });

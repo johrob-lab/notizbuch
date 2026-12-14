@@ -58,6 +58,8 @@ export class Kopie {
   #ohneNetz = false;
   #zuletzt: number | undefined;
   #lauf: Promise<KopieStand> | null = null;
+  /** Wird gerufen, wenn die Kopie sich freigibt (eine andere Verbindung will die Datenbank löschen oder erneuern). */
+  readonly #freigegeben: ((k: Kopie) => void) | undefined;
 
   private constructor(
     name: string,
@@ -67,7 +69,9 @@ export class Kopie {
     gesamt: number | undefined,
     unlesbar: Set<string>,
     zuletzt: number | undefined,
+    freigegeben: ((k: Kopie) => void) | undefined,
   ) {
+    this.#freigegeben = freigegeben;
     this.#name = name;
     this.#db = db;
     this.#dateien = [...dateien].sort(nachPfad);
@@ -79,11 +83,19 @@ export class Kopie {
     this.#zuletzt = zuletzt;
   }
 
-  static #verbinde(name: string): Promise<Db> {
+  /**
+   * Öffnet die Datenbank. Will eine andere Verbindung sie löschen oder erneuern (ein anderes Fenster oder diese Sitzung, der KI-Schlüssel
+   * wurde entfernt), schließt diese Verbindung sofort und ruft `freigeben`. Sonst wartete das Löschen, bis sie zu ist.
+   */
+  static #verbinde(name: string, freigeben: () => void): Promise<Db> {
     return openDB<GehirnDB>(name, 1, {
       upgrade(upgrading) {
         upgrading.createObjectStore('dateien', { keyPath: 'path' });
         upgrading.createObjectStore('meta');
+      },
+      blocking(_aktuell, _gewollt, event) {
+        (event.target as IDBDatabase | null)?.close();
+        freigeben();
       },
     });
   }
@@ -93,8 +105,14 @@ export class Kopie {
    * sie zuerst ganz geleert: So lässt sich nichts aus dem alten Vault lesen oder finden, und das nächste Auffrischen lädt wie beim
    * ersten Mal.
    */
-  static async open(repo: string, name = VORGABE): Promise<Kopie> {
-    const db = await Kopie.#verbinde(name);
+  static async open(repo: string, name = VORGABE, o: { freigegeben?: (k: Kopie) => void } = {}): Promise<Kopie> {
+    // Kommt die Freigabe, bevor die Kopie fertig gelesen ist, gibt es noch keine Kopie, die sich freigeben könnte.
+    let kopie: Kopie | undefined;
+    let freigabe = false;
+    const db = await Kopie.#verbinde(name, () => {
+      if (kopie) kopie.#gibFrei();
+      else freigabe = true;
+    });
     try {
       if ((await db.get('meta', 'repo')) !== repo) {
         const tx = db.transaction(['dateien', 'meta'], 'readwrite');
@@ -108,7 +126,8 @@ export class Kopie {
         db.get('meta', 'unlesbar'),
         db.get('meta', 'zuletzt'),
       ]);
-      return new Kopie(
+      if (freigabe) throw new Error('Die Kopie wurde freigegeben, bevor sie offen war.');
+      kopie = new Kopie(
         name,
         db,
         dateien,
@@ -116,7 +135,9 @@ export class Kopie {
         typeof gesamt === 'number' ? gesamt : undefined,
         new Set(Array.isArray(unlesbar) ? unlesbar : []),
         typeof zuletzt === 'number' ? zuletzt : undefined,
+        o.freigegeben,
       );
+      return kopie;
     } catch (fehler) {
       db.close();
       throw fehler;
@@ -195,7 +216,7 @@ export class Kopie {
       else if (nochmal && !this.#geschlossen && (fehler as { name?: unknown } | null)?.name === 'InvalidStateError') {
         // Safari hat die Verbindung im Hintergrund beendet. Jeder Schritt ist wiederholbar, also neu öffnen und einmal noch.
         try {
-          const neu = await Kopie.#verbinde(this.#name);
+          const neu = await Kopie.#verbinde(this.#name, () => this.#gibFrei());
           if (this.#geschlossen) {
             neu.close();
           } else {
@@ -308,6 +329,22 @@ export class Kopie {
     await this.#db.put('dateien', datei);
     this.#nachPfad.set(datei.path, datei);
     this.#dateien = [...this.#nachPfad.values()].sort(nachPfad);
+  }
+
+  /**
+   * Eine andere Verbindung will die Datenbank löschen oder erneuern: Die Kopie schließt, gilt als geschlossen (öffnet nie neu), ist
+   * nicht mehr die Kopie dieser Sitzung und meldet es einmal. Ist sie schon geschlossen, tut es nichts.
+   */
+  #gibFrei(): void {
+    if (this.#geschlossen) return;
+    this.#geschlossen = true;
+    try {
+      this.#db.close();
+    } catch {
+      // war schon zu
+    }
+    if (kopieImSpeicher() === this) setzeKopieImSpeicher(null);
+    this.#freigegeben?.(this);
   }
 
   close(): void {
