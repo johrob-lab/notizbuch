@@ -519,12 +519,12 @@ export function PageView(p: Props) {
     return watchCards({ stage: inStage, host: surfaceHost, frame: around, surface: () => surface.current, filter: palm });
   }, [hasCards, palm]);
 
-  // Die Messung lässt sich bei offener Seite ein- und ausschalten. Hat die Fläche schon Bewegungen gezählt, steht die Zeile gleich da.
+  // Die Messung lässt sich bei offener Seite ein- und ausschalten. Die Zeile steht da, sobald Bilder gezählt sind: gleich, wenn die Seite schon gemessen hat, sonst nach dem nächsten Strich.
   useEffect(() => {
     const view = surface.current;
     if (!view) return;
     view.setMessen(p.messung ?? false);
-    if (p.messung && view.meter.summary().events > 0) setMeterText(meterLabel(view.meter.summary()));
+    if (p.messung) setMeterText(meterLabel(view.meter.summary()));
   }, [p.messung]);
 
   const full = p.vollbild != null;
