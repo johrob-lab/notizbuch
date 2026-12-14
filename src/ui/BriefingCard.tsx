@@ -426,10 +426,12 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const controller = new AbortController();
     askAbort.current = controller;
     let yes = false;
+    let failed = false;
     try {
       yes = await confirmDialog({ frage: 'Antwort löschen?', ja: 'Löschen', signal: controller.signal });
     } catch {
-      // Die Frage ließ sich nicht öffnen: Das gilt wie „Abbrechen“, nichts wird gelöscht.
+      // Die Frage ließ sich nicht öffnen: Das gilt wie „Abbrechen“, nichts wird gelöscht, und die Karte sagt es.
+      failed = true;
     } finally {
       // Die Sperre wird in jedem Fall frei, sonst ginge nie wieder eine Frage auf.
       if (askAbort.current === controller) askAbort.current = null;
@@ -438,6 +440,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const editing = current.current.editing;
     if (!editing || editing.nr !== nr) return;
     if (!yes) {
+      if (failed) update({ fehler: { text: FAILED } });
       root.current?.querySelector<HTMLElement>('form.bearbeiten input, form.bearbeiten textarea')?.focus({ preventScroll: true });
       return;
     }

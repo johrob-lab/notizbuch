@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi, type Mock } from 'vitest';
 import type { Settings } from '../../src/lib/settings';
 import { SettingsPage } from '../../src/ui/Settings';
 import { confirmDialog } from '../../src/ui/Dialog';
+import { FAILED } from '../../src/ui/texts';
 
 // Der Abschnitt „KI“ der Einstellungen mit erfundenen Funktionen für die Props: Hier lässt sich bestimmen, was die Probe des
 // Schlüssels antwortet. Der Weg durch den Browser (und die Probe bei der Schnittstelle) ist Sache von tests/e2e/settings.spec.ts.
@@ -129,6 +130,16 @@ test('removing asks first', async () => {
   expect(no.onKiRemove).not.toHaveBeenCalled();
 
   expect(button(mount().host, 'Schlüssel entfernen')).toBeUndefined();
+});
+
+test('lässt sich die Rückfrage nicht öffnen, bleibt der Schlüssel und die Einstellungen sagen es', async () => {
+  const { host, onKiRemove } = mount({ ...BASE, kiKey: 'sk-ant-test-0000' });
+  vi.mocked(confirmDialog).mockRejectedValueOnce(new Error('geht nicht'));
+  await act(() => {
+    button(host, 'Schlüssel entfernen')!.click();
+  });
+  await vi.waitFor(() => expect(message(host).textContent).toBe(FAILED));
+  expect(onKiRemove).not.toHaveBeenCalled();
 });
 
 test('the model choice applies at once', async () => {

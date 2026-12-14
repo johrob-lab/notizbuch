@@ -27,6 +27,7 @@ import { routeHash, type Steps } from './router';
 import { useCsvDownload } from './useCsvDownload';
 import { VorbereitetCard } from './VorbereitetCard';
 import { VorbereitetKnopf } from './VorbereitetKnopf';
+import { FAILED } from './texts';
 
 // Eine Seite einer Besprechung: Über der Schreibfläche steht ein Formular für Thema, Datum, Zeit, Ort und Projekt, daneben
 // die Leiste für die Seiten (welche Seite von wie vielen, neue Seite, Seite löschen). Das Formular ist HTML und nicht auf
@@ -313,8 +314,16 @@ export function BesprechungPage({ base: address, n, listDir, readFile, onSteps, 
     const restore = () => {
       select.value = istTabelle(tools.current().meta) ? ART_TABELLE : '';
     };
+    setProblem('');
     if (tools.current().strokes.length > 0) {
-      if (!(await confirmDialog({ frage: ART_QUESTION, ja: 'Ändern', signal: away.signal }))) return restore();
+      try {
+        if (!(await confirmDialog({ frage: ART_QUESTION, ja: 'Ändern', signal: away.signal }))) return restore();
+      } catch {
+        // Eine Rückfrage, die nicht aufgeht, gilt wie „Abbrechen“: Die Art bleibt, die Auswahl zeigt sie wieder, und der Kopf sagt es.
+        restore();
+        setProblem(FAILED);
+        return;
+      }
     }
     tools.edit({ art: wanted });
   };

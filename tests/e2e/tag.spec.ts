@@ -1118,6 +1118,23 @@ test('cancelling the question creates nothing', async ({ page }) => {
   expect(repo.puts).toEqual([]);
 });
 
+test('lässt sich die Frage nach einer neuen Besprechung nicht öffnen, passiert nichts, und der nächste Tipp fragt', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await page.evaluate(() => {
+    const real = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () {
+      HTMLDialogElement.prototype.showModal = real;
+      throw new Error('geht nicht');
+    };
+  });
+  await button(page, '+ Besprechung').click();
+  await expect(questionOf(page)).toHaveCount(0);
+  await button(page, '+ Besprechung').click();
+  await expect(questionOf(page)).toBeVisible();
+  await questionOf(page).getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(questionOf(page)).toHaveCount(0);
+});
+
 test('+ Besprechung asks for the topic and the time, and the time starts at the next full hour', async ({ page }) => {
   const repo = await openSeeded(page, DAY);
   await button(page, '+ Besprechung').click();

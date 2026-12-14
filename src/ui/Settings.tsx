@@ -191,7 +191,15 @@ function KiSection({
   };
 
   const remove = async () => {
-    if (!(await confirmDialog({ frage: 'Den KI-Schlüssel und die Kopie deiner Notizen von diesem iPad entfernen?', ja: 'Entfernen' }))) return;
+    let yes: boolean;
+    try {
+      yes = await confirmDialog({ frage: 'Den KI-Schlüssel und die Kopie deiner Notizen von diesem iPad entfernen?', ja: 'Entfernen' });
+    } catch {
+      // Eine Rückfrage, die nicht aufgeht, gilt wie „Abbrechen“: Schlüssel und Kopie bleiben, und die Einstellungen sagen es.
+      if (mounted.current) setMessage(FAILED);
+      return;
+    }
+    if (!yes) return;
     try {
       await onKiRemove();
       if (mounted.current) setMessage('');
