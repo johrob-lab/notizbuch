@@ -20,6 +20,8 @@ const MAX_JE_DATEI = 3;
 const MAX_JE_CSV = 12;
 const MAX_ZEILEN = 12;
 const MAX_ZEICHEN = 300;
+// So lang ist der Anfang einer langen Zeile höchstens (samt Trennzeichen), der vor dem Ausschnitt um einen späten Fund stehen bleibt.
+const KOPF = 100;
 const KURZ = 4;
 
 type Tage = { von: Day; bis: Day }[];
@@ -235,26 +237,43 @@ function kuerzen(z: string): string {
   return z.length > MAX_ZEICHEN ? `${z.slice(0, schnittHinten(z, MAX_ZEICHEN - 1)).trimEnd()}…` : z;
 }
 
-/** Eine lange Zeile als Ausschnitt um den ersten Fund `[von, bis)`, höchstens 300 Zeichen mit „…“. */
-function umFund(z: string, von: number, bis: number): string {
+/**
+ * Der Anfang einer Zeile, der bei einem Ausschnitt um einen späten Fund stehen bleibt, samt Trennzeichen, höchstens KOPF Zeichen, sonst ''.
+ * Bei einer Liste (CSV) sind es die ersten ganzen Felder samt ihrem „ · “, bei einer Aufgabe das Kästchen samt Einrückung und Leerzeichen.
+ */
+function zeilenkopf(z: string, csv: boolean): string {
+  if (csv) {
+    const i = z.lastIndexOf(' · ', KOPF - 3);
+    return i < 0 ? '' : z.slice(0, i + 3);
+  }
+  const m = /^[ \t]*[-*+] \[.\] /u.exec(z);
+  return m && m[0].length <= KOPF ? m[0] : '';
+}
+
+/**
+ * Eine lange Zeile als Ausschnitt um den ersten Fund `[von, bis)`, höchstens 300 Zeichen mit „…“. Beginnt der Ausschnitt nicht am Anfang,
+ * steht der Zeilenkopf (siehe `zeilenkopf`) vor dem „…“. Beginnt er nicht hinter dem Kopf, zeigt die Zeile ihren Anfang.
+ */
+function umFund(z: string, von: number, bis: number, kopf: string): string {
   if (z.length <= MAX_ZEICHEN) return z;
   if (bis <= schnittHinten(z, MAX_ZEICHEN - 1) || von <= VORLAUF) return kuerzen(z);
   let s = schnittVorn(z, von - VORLAUF);
   while (s < z.length && /\s/.test(z[s])) s++;
-  if (z.length - s <= MAX_ZEICHEN - 1) return `…${z.slice(s)}`;
-  return `…${z.slice(s, schnittHinten(z, s + MAX_ZEICHEN - 2)).trimEnd()}…`;
+  if (kopf !== '' && s <= kopf.length) return kuerzen(z);
+  if (z.length - s <= MAX_ZEICHEN - 1 - kopf.length) return `${kopf}…${z.slice(s)}`;
+  return `${kopf}…${z.slice(s, schnittHinten(z, s + MAX_ZEICHEN - 2 - kopf.length)).trimEnd()}…`;
 }
 
 /** Die passenden Zeilen mit je einer davor und danach, zusammengelegt, höchstens 12, je höchstens 300 Zeichen. */
 function ausschnitt(abschnitt: Abschnitt, passend: Set<number>, csv: boolean, ws: Wort[]): string[] {
   const zeilen = abschnitt.zeilen;
-  // Eine längere passende Zeile mit Fund kommt um den Fund, jede andere lange Zeile (Nachbarzeile, Treffer nur über ein Datum) zeigt ihren Anfang
+  // Eine längere passende Zeile mit Fund kommt um den Fund (mit ihrem Zeilenkopf davor, siehe `zeilenkopf`), jede andere lange Zeile (Nachbarzeile, Treffer nur über ein Datum) zeigt ihren Anfang
   // und wird hinten gekürzt (siehe `kuerzen`).
   const zeigen = (i: number): string => {
     const z = zeilen[i];
     if (z.length <= MAX_ZEICHEN) return z;
     const fund = passend.has(i) ? stellen(z, ws)[0] : undefined;
-    return fund ? umFund(z, fund[0], fund[1]) : kuerzen(z);
+    return fund ? umFund(z, fund[0], fund[1], zeilenkopf(z, csv)) : kuerzen(z);
   };
   if (csv) return zeilen.map((_, i) => zeigen(i));
   const dabei = new Set<number>();
