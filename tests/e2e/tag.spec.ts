@@ -1290,7 +1290,7 @@ test('many appointments scroll inside the card, and the last one can still be op
 // ---------- Fehlende und kaputte Dateien ----------
 
 test('a BOM at the start of Termine.md does not hide the first appointment', async ({ page }) => {
-  const termine = '﻿- 2026-10-29 08:00 bis 14:00 | Abstimmung Beispiel 2027 | Musterstadt | Outlook\n';
+  const termine = '\uFEFF- 2026-10-29 08:00 bis 14:00 | Abstimmung Beispiel 2027 | Musterstadt | Outlook\n';
   await openSeeded(page, DAY, { files: { [TERMINE]: termine } });
   await expect(meetings(page).getByRole('button', { name: /Abstimmung Beispiel 2027/ })).toBeVisible();
   await expect(calendar(page).getByRole('link', { name: 'Do 29.10.2026, heute, 1 Termin', exact: true })).toBeVisible();

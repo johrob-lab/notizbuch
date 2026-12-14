@@ -262,7 +262,7 @@ test('an error with a file is announced with the file name, an error without a f
     expect.stringContaining('Abgleich hat nicht geklappt. Neuer Versuch folgt.'),
   ]);
   expect(notes.map((n) => n.getAttribute('role'))).toEqual(['alert', 'alert']);
-  for (const note of notes) expect(note.textContent).not.toMatch(/[–—]/);
+  for (const note of notes) expect(note.textContent).not.toMatch(/[\u2013\u2014]/);
   // Jede Meldung lässt sich mit einem Tipp schließen
   await act(() => (notes[1].querySelector('button') as HTMLElement).click());
   await act(() => (notes[0].querySelector('button') as HTMLElement).click());

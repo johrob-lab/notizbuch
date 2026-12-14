@@ -18,7 +18,7 @@ function stubUrl() {
 test('sharing hands over a file with the exact bytes', async () => {
   const share = vi.fn(async (_data: ShareData) => undefined);
   Object.assign(navigator, { canShare: () => true, share });
-  await csvAusgeben('﻿a;b\r\n', 'x.csv', 'teilen');
+  await csvAusgeben('\uFEFFa;b\r\n', 'x.csv', 'teilen');
   expect(share).toHaveBeenCalledTimes(1);
   const files = share.mock.calls[0][0].files ?? [];
   expect(files).toHaveLength(1);

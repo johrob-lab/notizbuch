@@ -279,9 +279,9 @@ describe('seed script: which files', () => {
 
   test('paths are normalized to NFC', async () => {
     const dir = tempDir();
-    const nfdFolder = 'Anhänge'; // a plus Trema, so liefern manche Dateisysteme "Anhänge"
+    const nfdFolder = 'Anha\u0308nge'; // a plus Trema, so liefern manche Dateisysteme "Anhänge"
     mkdirSync(join(dir, nfdFolder));
-    writeFileSync(join(dir, nfdFolder, 'Übung.md'), 'Inhalt');
+    writeFileSync(join(dir, nfdFolder, 'U\u0308bung.md'), 'Inhalt');
 
     const plan = planUploads(dir);
     expect(plan).toHaveLength(1);
@@ -382,7 +382,7 @@ describe('seed script: what happens to each file', () => {
 
   test('commit message names the file', async () => {
     expect(commitMessage('05 Daily Notes/2026-10-29.md')).toBe('Testdaten für das Notizbuch: 05 Daily Notes/2026-10-29.md');
-    expect(commitMessage('Anhänge/x.md')).toBe('Testdaten für das Notizbuch: Anhänge/x.md');
+    expect(commitMessage('Anha\u0308nge/x.md')).toBe('Testdaten für das Notizbuch: Anhänge/x.md');
 
     const fake = fakeGitHub();
     await run([], { GITHUB_TOKEN: TOKEN }, fake);

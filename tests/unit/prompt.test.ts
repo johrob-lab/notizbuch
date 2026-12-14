@@ -48,8 +48,8 @@ test('the rules hold every sentence word for word and the Paket 11 rules', () =>
   for (const alt of ['Auf Deutsch, per du, kurz und direkt.', 'Keine Gedankenstriche.', 'Schreib „KI“, nie „AI“.', 'Ein Mail-Entwurf endet mit „SG“.', '„- [ ] …“', '**fett**']) {
     expect(REGELN).toContain(alt);
   }
-  expect(REGELN).not.toContain('–');
-  expect(REGELN).not.toContain('—');
+  expect(REGELN).not.toContain('\u2013');
+  expect(REGELN).not.toContain('\u2014');
   expect(REGELN.replace('„AI“', '')).not.toContain('AI');
 });
 
