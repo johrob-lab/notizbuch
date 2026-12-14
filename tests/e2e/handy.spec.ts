@@ -453,6 +453,19 @@ test('wechselt der Fokus bei offener Tastatur innerhalb des Zugangs das Feld, ve
   expect(await unterkante(page.getByRole('button', { name: 'Prüfen und speichern' }))).toBeLessThanOrEqual(844 - 336);
 });
 
+// ---------- Vollbild ----------
+
+test('am iPhone gilt das Vollbild nie, zurück am iPad ist es wie vorher', async ({ page }) => {
+  await start(page, FILES, { settings: { vollbild: { an: true, werkzeuge: 'kreis' } } });
+  await head(page, 'Heute, Do 29.10.');
+  await expect(page.locator('#app')).not.toHaveClass(/vollbild/);
+  // Der Merker bleibt gespeichert: Wird wieder auf iPad umgestellt, gilt das Vollbild auf der Tagesseite.
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByRole('radio', { name: 'iPad', exact: true }).check();
+  await page.evaluate(() => (window.location.hash = '#/tag/2026-10-29'));
+  await expect(page.locator('#app')).toHaveClass(/vollbild/);
+});
+
 // ---------- Eine Antwort löschen ----------
 
 test('an answer can be deleted on the iPhone', async ({ page }) => {
