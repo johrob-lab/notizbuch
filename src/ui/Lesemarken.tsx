@@ -191,7 +191,7 @@ type KartenProps = {
 /**
  * Die Karte zu einer Marke, in Punkten auf dem Bildschirm. Unsicher gelesen: was Claude liest, mit „Passt“ und „Ins Wörterbuch“.
  * Ein Fehler: der Vorschlag und seine Art, mit „Ignorieren“ und „Ins Wörterbuch“. Scheitert eines von beiden, steht `fehler` im
- * Absatz darunter, der immer da ist, auch leer. Die Taste Escape schließt sie.
+ * Absatz darunter, der immer da ist, auch leer. Die Taste Escape schließt sie und gilt dann als verbraucht (die große Karte darunter bleibt offen).
  */
 export function WortKarte({ marke, ort, karte, fehler, beschaeftigt, onPasst, onWoerterbuch, onIgnorieren, onSchliessen }: KartenProps) {
   const titel = useId();
@@ -205,7 +205,9 @@ export function WortKarte({ marke, ort, karte, fehler, beschaeftigt, onPasst, on
       data-ort={ort ? '' : undefined}
       style={ort ? { left: `${ort.x}px`, top: `${ort.y}px` } : undefined}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onSchliessen();
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        onSchliessen();
       }}
     >
       <p id={titel}>{unsicher ? `Claude liest: „${marke.text}“` : `Vorschlag: „${marke.vorschlag ?? ''}“`}</p>

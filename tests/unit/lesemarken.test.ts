@@ -306,6 +306,16 @@ test('gelingt es, geht die Karte zu', async () => {
   expect(host.querySelector('[role="dialog"]')).toBeNull();
 });
 
+test('Escape in der Wortkarte schließt sie und gilt als verbraucht', async () => {
+  await oeffne({ insWoerterbuch: vi.fn(async () => undefined), ignorieren: vi.fn(async () => undefined) });
+  const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  act(() => {
+    host.querySelector('[role="dialog"] button')!.dispatchEvent(e);
+  });
+  expect(e.defaultPrevented).toBe(true);
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+});
+
 test('laufendeAktionen lässt für dieselbe Marke nur einen Aufruf zugleich laufen', async () => {
   const aktionen = laufendeAktionen();
   let fertig!: () => void;

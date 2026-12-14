@@ -202,11 +202,13 @@ function Panel({ at, filter }: { at: PanelAt; filter: GestureFilter }) {
   }, []);
 
   // Escape schließt das Fenster, wo auch immer der Fokus steht: im Fenster oder noch auf dem Knopf, der es geöffnet hat. Hat schon
-  // jemand anderes Escape verbraucht (ein Eingabefeld, das seine Änderung verwirft), bleibt es offen. Zuoberst zuerst: Das Fenster hört
+  // jemand anderes Escape verbraucht (ein Eingabefeld, das seine Änderung verwirft), bleibt es offen. Ein Escape in einer Rückfrage (<dialog>) gehört der
+  // Rückfrage: Das Fenster bleibt offen und lässt es unberührt. Zuoberst zuerst: Das Fenster hört
   // an `document` und verbraucht Escape, wenn es sich schließt. Die große Karte darunter hört an `window` (kommt danach) und bleibt offen.
   useLayoutEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest('dialog')) return;
       e.preventDefault();
       close();
     };

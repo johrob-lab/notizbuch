@@ -359,6 +359,19 @@ test('an Escape that someone already used leaves the ring open, and the ring sto
   expect(closes).toBe(0);
 });
 
+test('an Escape inside a question dialog belongs to the dialog, the ring stays open', () => {
+  mount();
+  const dialog = document.createElement('dialog');
+  const button = document.createElement('button');
+  dialog.append(button);
+  document.body.append(dialog);
+  const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  button.dispatchEvent(e);
+  dialog.remove();
+  expect(closes).toBe(0);
+  expect(e.defaultPrevented).toBe(false);
+});
+
 test('the ring closes when the stage changes size, not before', () => {
   let report: ResizeObserverCallback | null = null;
   vi.stubGlobal(

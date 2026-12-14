@@ -117,9 +117,11 @@ export function ToolRing({ anchor, area, actions, filter, onAction, onClose }: P
 
   // Escape schließt den Ring und gilt dann als verbraucht. Zuoberst zuerst: Der Ring hört an `document`, die große Karte darunter an
   // `window` (kommt danach) und bleibt offen. Hat schon jemand anderes Escape verbraucht (ein Feld), bleibt der Ring offen.
+  // Ein Escape in einer Rückfrage (<dialog>) gehört der Rückfrage: Der Ring bleibt offen und lässt es unberührt, damit sie es bekommt.
   useLayoutEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest('dialog')) return;
       e.preventDefault();
       latest.current.onClose();
     };
