@@ -435,7 +435,10 @@ test('eine freigegebene Kopie legt die Datenbank beim Auffrischen nicht wieder a
   // wie ein anderes Fenster, das den Schlüssel entfernt
   expect(await endetBald(deleteDB('notizbuch-gehirn-frei'))).toBe('fertig');
   expect(kopieImSpeicher()).toBeNull();
-  await andere.auffrischen(fakeClient({ entries: drei() }).client);
+  const { client, state } = fakeClient({ entries: drei() });
+  await andere.auffrischen(client);
+  // Eine geschlossene Kopie fragt GitHub gar nicht erst.
+  expect(state.headCalls).toBe(0);
   const neu = await Kopie.open(REPO, 'notizbuch-gehirn-frei');
   expect(neu.dateien()).toEqual([]);
   neu.close();

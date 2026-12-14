@@ -184,6 +184,8 @@ export class Kopie {
         // ein Fehler in der Oberfläche darf das Laden nicht stoppen
       }
     };
+    // Eine geschlossene Kopie fragt GitHub nicht erst. Ein Lauf, der vor dem Schließen begann, läuft weiter.
+    if (this.#geschlossen) return this.stand();
     try {
       const kopf = await withTimeout(() => client.headSha());
       this.#gesehen = kopf;

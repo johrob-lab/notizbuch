@@ -191,6 +191,7 @@ function KiSection({
   };
 
   const remove = async () => {
+    setMessage('');
     let yes: boolean;
     try {
       yes = await confirmDialog({ frage: 'Den KI-Schlüssel und die Kopie deiner Notizen von diesem iPad entfernen?', ja: 'Entfernen' });

@@ -89,8 +89,8 @@ function ask(signal: AbortSignal | undefined, view: (answer: (yes: boolean) => v
         render(null, host);
       } finally {
         // Scheitert schon das Aufräumen, bleibt der Rahmen trotzdem nicht stehen, und die Frage endet mit dem ersten Fehler.
-        host.remove();
         reject(error);
+        host.remove();
       }
     }
   });

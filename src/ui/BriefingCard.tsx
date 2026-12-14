@@ -345,7 +345,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
         if (result === 'stale') {
           update((now) => {
             const patch = shown(now, latest, draft.current);
-            return { ...patch, hinweis: patch.hinweis ?? { text: STALE_NOTICE, alert: false } };
+            return { ...patch, hinweis: patch.hinweis ?? { text: STALE_NOTICE } };
           });
           return 'stale';
         }

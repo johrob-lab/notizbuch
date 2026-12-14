@@ -140,6 +140,13 @@ test('lässt sich die Rückfrage nicht öffnen, bleibt der Schlüssel und die Ei
   });
   await vi.waitFor(() => expect(message(host).textContent).toBe(FAILED));
   expect(onKiRemove).not.toHaveBeenCalled();
+  // Beim nächsten Versuch bleibt die alte Meldung nicht stehen.
+  vi.mocked(confirmDialog).mockResolvedValueOnce(false);
+  await act(() => {
+    button(host, 'Schlüssel entfernen')!.click();
+  });
+  await vi.waitFor(() => expect(message(host).textContent).toBe(''));
+  expect(onKiRemove).not.toHaveBeenCalled();
 });
 
 test('the model choice applies at once', async () => {
