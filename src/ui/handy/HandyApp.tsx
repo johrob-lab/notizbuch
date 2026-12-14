@@ -98,7 +98,9 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
   // Tastatur, und ein Formular an seinem Ende (Ergänzen im Briefing, der Zugang in den Einstellungen) ließe sich nicht über sie
   // schieben. Liegt der Fokus in einem Formular im Inhalt, bekommt der Inhalt darum unten so viel Platz dazu, wie die Tastatur
   // verdeckt (`--tastatur`, app.css), und scrollt so weit, dass das Formular samt seinen Knöpfen über ihr steht. Geht die Tastatur zu
-  // oder der Fokus aus dem Formular, fällt der Platz wieder weg.
+  // oder der Fokus aus dem Formular, fällt der Platz wieder weg. Springt der Fokus bei offener Tastatur in ein anderes Feld oder
+  // aus den Formularen heraus, meldet iOS keine neue Größe: Die Ansicht rechnet dann beim Fokuswechsel (`focusin`) neu. Bei
+  // geschlossener Tastatur tut der Fokuswechsel nichts.
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
@@ -118,7 +120,12 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
     };
     vv.addEventListener('resize', nachziehen);
     vv.addEventListener('scroll', nachziehen);
+    const beiFokus = () => {
+      if (tastaturHoehe(window.innerHeight, vv) > 0) nachziehen();
+    };
+    document.addEventListener('focusin', beiFokus);
     return () => {
+      document.removeEventListener('focusin', beiFokus);
       vv.removeEventListener('resize', nachziehen);
       vv.removeEventListener('scroll', nachziehen);
     };

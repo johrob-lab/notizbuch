@@ -420,6 +420,39 @@ test('in den Einstellungen schiebt die Tastatur das Formular des Zugangs samt Kn
   await expect.poll(() => untenFrei(page)).toBe('8px');
 });
 
+test('springt der Fokus bei offener Tastatur in ein anderes Formular, rutscht es samt Knöpfen über die Tastatur', async ({ page }) => {
+  const punkte = Array.from({ length: 6 }, (_, i) => `- [ ] Musterpunkt ${i + 1} %%todo:AAMkKURZ${i + 1}%%`);
+  await start(page, { ...FILES, [NOTE]: noteWith(...punkte) });
+  await page.getByRole('button', { name: 'Antworten: Musterpunkt 1', exact: true }).click();
+  await expect(page.getByLabel('Antwort', { exact: true })).toBeFocused();
+  await tastatur(page, 336);
+  await expect.poll(() => untenFrei(page)).toBe('344px');
+  // Das Antwortfeld steht oben, Ergänzen liegt noch unter dem Rand der Tastatur.
+  expect(await unterkante(page.getByRole('button', { name: 'Hinzufügen' }))).toBeGreaterThan(844 - 336);
+  // Wie ein Tipp ins nächste Feld: iOS meldet dabei keine neue Größe.
+  await page.getByLabel('Ergänzung').focus();
+  await expect.poll(() => unterkante(page.getByRole('button', { name: 'Hinzufügen' }))).toBeLessThanOrEqual(844 - 336);
+  expect(await unterkante(page.getByLabel('Ergänzung'))).toBeLessThanOrEqual(844 - 336);
+  // Aus den Formularen heraus (ein Kästchen): Der Platz unten fällt weg.
+  await page.getByRole('checkbox', { name: /Musterpunkt 2/ }).focus();
+  await expect.poll(() => untenFrei(page)).toBe('8px');
+});
+
+test('wechselt der Fokus bei offener Tastatur innerhalb des Zugangs das Feld, verschiebt sich nichts', async ({ page }) => {
+  await start(page);
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByRole('button', { name: 'Zugang ändern' }).click();
+  await page.getByLabel('Token', { exact: true }).focus();
+  await tastatur(page, 336);
+  await expect.poll(() => unterkante(page.getByRole('button', { name: 'Prüfen und speichern' }))).toBeLessThanOrEqual(844 - 336);
+  const vorher = await inhalt(page).evaluate((el) => el.scrollTop);
+  await page.getByLabel('Gültig bis').focus();
+  await page.evaluate(() => new Promise((fertig) => requestAnimationFrame(() => requestAnimationFrame(fertig))));
+  expect(await inhalt(page).evaluate((el) => el.scrollTop)).toBe(vorher);
+  expect(await untenFrei(page)).toBe('344px');
+  expect(await unterkante(page.getByRole('button', { name: 'Prüfen und speichern' }))).toBeLessThanOrEqual(844 - 336);
+});
+
 // ---------- Eine Antwort löschen ----------
 
 test('an answer can be deleted on the iPhone', async ({ page }) => {
