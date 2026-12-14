@@ -27,7 +27,7 @@ type Props = {
 };
 
 export function VorbereitetKnopf({ engine, base, filter }: Props) {
-  const { block, phase, locked, notice, onToggle } = useVorbereitet(engine, base);
+  const { block, phase, locked, hinweis, fehler, onToggle } = useVorbereitet(engine, base);
   const [offen, setOffen] = useState(false);
   const id = useId();
   const knopf = useRef<HTMLButtonElement>(null);
@@ -84,7 +84,7 @@ export function VorbereitetKnopf({ engine, base, filter }: Props) {
           <ul>
             <VorbereitetZeilen zeilen={block.zeilen} gesperrt={locked || phase !== 'bereit'} kaestchen="glatt" onToggle={onToggle} />
           </ul>
-          <KartenHinweise notice={notice} />
+          <KartenHinweise hinweis={hinweis} fehler={fehler} />
           <div class="vorbereitet-knoepfe">
             <button type="button" class="knopf" onClick={schliessen}>
               Schließen

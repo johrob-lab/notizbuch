@@ -103,6 +103,28 @@ test('a write that fails puts the failure into the alert region and shows what t
   expect(fake.engine.lookup).toHaveBeenCalledTimes(2);
 });
 
+test('überschneiden sich zwei Änderungen, stehen der Fehler der ersten und der Hinweis der zweiten zusammen da, und die nächste Änderung räumt beide weg', async () => {
+  const fake = fakeEngine({ text: note, unknown: false });
+  const gate = deferred();
+  fake.engine.write.mockImplementationOnce(async () => {
+    await gate.promise;
+    throw new Error('voll');
+  });
+  const host = mount(fake.as);
+  await loaded(host);
+  tick(host, NAME1);
+  tick(host, NAME2);
+  fake.state.answer = { text: note.replace(TASK2, TASK2.replace('nachziehen', 'nachtragen')), unknown: false };
+  gate.release();
+  await vi.waitFor(() => expect(polite(host).textContent).toBe(STALE_NOTICE));
+  expect(alert(host).textContent).toBe(FAILED);
+  await settled(host);
+
+  tick(host, NAME1);
+  await vi.waitFor(() => expect(alert(host).textContent).toBe(''));
+  expect(polite(host).textContent).toBe('');
+});
+
 test('a tick starts from a fresh read', async () => {
   const fake = fakeEngine({ text: note, unknown: false });
   const host = mount(fake.as);

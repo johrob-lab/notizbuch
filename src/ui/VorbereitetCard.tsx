@@ -28,7 +28,7 @@ type Props = {
 };
 
 export function VorbereitetCard({ engine, base, seite, rect }: Props) {
-  const { block, phase, locked, notice, onToggle } = useVorbereitet(engine, base);
+  const { block, phase, locked, hinweis, fehler, onToggle } = useVorbereitet(engine, base);
   const [fill, setFill] = useState<{ leer: boolean; mehr: boolean }>({ leer: false, mehr: false });
   const list = useRef<HTMLUListElement>(null);
 
@@ -53,7 +53,7 @@ export function VorbereitetCard({ engine, base, seite, rect }: Props) {
       </ul>
       </div>
       {fill.mehr && <p class="mehr">weiter auf Seite {seite + 1}</p>}
-      <KartenHinweise notice={notice} />
+      <KartenHinweise hinweis={hinweis} fehler={fehler} />
     </section>
   );
 }
