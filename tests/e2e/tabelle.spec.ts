@@ -3,6 +3,7 @@ import { expect, test as base, type Page, type Route } from '@playwright/test';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { meetingLayout } from '../../src/pages/layouts';
+import { FAILED } from '../../src/ui/texts';
 import { localFiles, openSeeded, queued, sendToBackground } from './helpers/app';
 import { mouse, pen } from './helpers/pointer';
 
@@ -131,6 +132,37 @@ test('changing the Art of a page with strokes asks first', async ({ page }) => {
   expect(text).toContain('data-notizbuch="1"');
   expect(text).not.toContain('data-art="tabelle"');
   expect(await strokeCount(page)).toBe(1);
+});
+
+test('lässt sich die Rückfrage zur Art nicht öffnen, bleibt die Art und der Kopf sagt es', async ({ page }) => {
+  const repo = await openSeeded(page, hashOf(BASE, 1), { files: { [PAGE1]: tablePageText(1, [rowStroke()]) } });
+  const art = field(page, 'Art');
+  await expect(art).toHaveValue('tabelle');
+  await expect.poll(() => strokeCount(page)).toBe(1);
+  const before = repo.read(PAGE1);
+
+  // Das nächste Öffnen einer Rückfrage scheitert einmal, danach gilt wieder die echte Fassung.
+  await page.evaluate(() => {
+    const real = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () {
+      HTMLDialogElement.prototype.showModal = real;
+      throw new Error('geht nicht');
+    };
+  });
+  await art.selectOption({ label: 'Notizen' });
+  await expect(page.getByText(FAILED, { exact: true })).toBeVisible();
+  await expect(art).toHaveValue('tabelle');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await queued(page)).toEqual({});
+  expect(repo.read(PAGE1)).toBe(before);
+
+  // Der zweite Versuch geht auf, und die Meldung ist weg.
+  await art.selectOption({ label: 'Notizen' });
+  const dialog = page.getByRole('dialog', { name: QUESTION });
+  await expect(dialog).toBeVisible();
+  await expect(page.getByText(FAILED, { exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test('plus page on a table page makes another table page', async ({ page }) => {

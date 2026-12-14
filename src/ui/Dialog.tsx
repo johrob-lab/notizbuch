@@ -85,9 +85,13 @@ function ask(signal: AbortSignal | undefined, view: (answer: (yes: boolean) => v
       // Der Dialog lässt sich nicht öffnen (zum Beispiel wirft `showModal`): Kein leerer Rahmen und kein Hörer bleibt zurück.
       answered = true;
       signal?.removeEventListener('abort', abort);
-      render(null, host);
-      host.remove();
-      reject(error);
+      try {
+        render(null, host);
+      } finally {
+        // Scheitert schon das Aufräumen, bleibt der Rahmen trotzdem nicht stehen, und die Frage endet mit dem ersten Fehler.
+        reject(error);
+        host.remove();
+      }
     }
   });
 }

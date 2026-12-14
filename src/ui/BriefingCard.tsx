@@ -12,7 +12,7 @@ import { normalizePath } from '../sync/paths';
 import { AddForm } from './AddForm';
 import { cardStyle } from './cardStyle';
 import { confirmDialog } from './Dialog';
-import { KartenHinweise } from './KartenHinweise';
+import { KartenHinweise, type Meldung } from './KartenHinweise';
 import { noteToVNodes, type NoteContext } from './noteView';
 import { retryCues } from './retryCues';
 import { announceNoteWrite, noteQueue, onNoteWrite } from './noteQueue';
@@ -64,7 +64,6 @@ const takesText = (target: EventTarget | null): boolean =>
  * wird nichts geschrieben: Sonst entstünde neben einer Notiz, die man noch nicht sieht, eine zweite oder eine überschriebene.
  */
 type Phase = 'laden' | 'bereit' | 'offline' | 'nichtGeladen' | 'unlesbar';
-type Notice = { text: string; alert: boolean };
 /**
  * Die Zeile in Bearbeitung: `source` ist die Zeile, wie die Bearbeitung sie kennt (damit nur genau diese Zeile geändert wird),
  * `saving` das laufende Speichern, `nr` die Nummer des Felds (wie bei `Answering`).
@@ -81,7 +80,9 @@ type State = {
   phase: Phase;
   /** Der Text der Notiz, wie die Karte ihn zeigt. `null`: Für den Tag gibt es keine Notiz (oder noch keine gelesen). */
   text: string | null;
-  notice: Notice | null;
+  /** Hinweis und Fehler stehen unabhängig voneinander da, jedes mit eigener Uhr. */
+  hinweis: Meldung | null;
+  fehler: Meldung | null;
   editing: Editing | null;
   /** Das offene Antwortfeld. Bearbeiten und Antworten laufen nie gleichzeitig (sie teilen sich das Getippte, `draft`). */
   answering: Answering | null;
@@ -101,7 +102,7 @@ type State = {
   open: Record<string, boolean>;
 };
 
-const START: State = { phase: 'laden', text: null, notice: null, editing: null, answering: null, rescued: null, focus: null, pending: 0, open: {} };
+const START: State = { phase: 'laden', text: null, hinweis: null, fehler: null, editing: null, answering: null, rescued: null, focus: null, pending: 0, open: {} };
 
 /**
  * Der Text ist neu (gelesen oder geschrieben): Eine offene Bearbeitung bleibt an ihrer Zeile, auch wenn die verrutscht ist.
@@ -116,11 +117,11 @@ function shown(state: State, latest: string | null, draft: string): Partial<Stat
   if (found === null) {
     const typed = draft.trim() !== '' && draft.trim() !== visibleText(editing.source);
     return typed
-      ? { text: latest, editing: null, focus: null, rescued: draft, notice: { text: GONE, alert: false } }
-      : { text: latest, editing: null, focus: null, notice: { text: STALE_NOTICE, alert: false } };
+      ? { text: latest, editing: null, focus: null, rescued: draft, hinweis: { text: GONE } }
+      : { text: latest, editing: null, focus: null, hinweis: { text: STALE_NOTICE } };
   }
   if (found.source !== editing.source) {
-    return { text: latest, editing: { ...editing, line: found.line, source: found.source }, notice: { text: STALE_NOTICE, alert: false } };
+    return { text: latest, editing: { ...editing, line: found.line, source: found.source }, hinweis: { text: STALE_NOTICE } };
   }
   return { text: latest, editing: { ...editing, line: found.line } };
 }
@@ -135,8 +136,8 @@ function answerShown(answering: Answering, latest: string | null, draft: string)
   if (found === null) {
     // Ohne Getipptes gibt es nichts zu retten, und der Hinweis verspricht keinen Text zum Kopieren (wie bei der Bearbeitung).
     return cleanAnswer(draft) !== null
-      ? { text: latest, answering: null, rescued: draft, notice: { text: GONE, alert: false } }
-      : { text: latest, answering: null, notice: { text: STALE_NOTICE, alert: false } };
+      ? { text: latest, answering: null, rescued: draft, hinweis: { text: GONE } }
+      : { text: latest, answering: null, hinweis: { text: STALE_NOTICE } };
   }
   return { text: latest, answering: { ...answering, line: found.line, source: found.source } };
 }
@@ -293,12 +294,17 @@ export function BriefingCard({ engine, day, rect }: Props) {
     card.querySelector<HTMLElement>(`li[data-line="${focus.line}"] > .${focus.ziel}`)?.focus({ preventScroll: true });
   }, [state.editing, state.answering, state.focus, state.text, state.pending]);
 
-  // Ein Hinweis verschwindet von selbst.
+  // Hinweis und Fehler verschwinden von selbst, jedes nach seiner eigenen Uhr.
   useEffect(() => {
-    if (!state.notice) return;
-    const timer = setTimeout(() => update({ notice: null }), NOTICE_MS);
+    if (!state.hinweis) return;
+    const timer = setTimeout(() => update({ hinweis: null }), NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [state.notice]);
+  }, [state.hinweis]);
+  useEffect(() => {
+    if (!state.fehler) return;
+    const timer = setTimeout(() => update({ fehler: null }), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [state.fehler]);
 
   // Escape in einer Rückfrage (<dialog>) gehört der Rückfrage: Sie antwortet mit „nein“, die Großansicht bleibt offen.
   // Escape schließt die Großansicht, wo auch immer der Fokus steht, außer in einem Feld zum Tippen: Dort gehört Escape dem Feld (in
@@ -326,20 +332,20 @@ export function BriefingCard({ engine, day, rect }: Props) {
    * Scheitert etwas, steht danach wieder da, was wirklich in der Notiz ist.
    */
   const act = (change: Change, o: { after?: (now: State) => Partial<State>; saves?: number } = {}): Promise<Outcome> => {
-    update((now) => ({ pending: now.pending + 1, notice: null }));
+    update((now) => ({ pending: now.pending + 1, hinweis: null, fehler: null }));
     return noteQueue(engine, path)(async (): Promise<Outcome> => {
       try {
         const { text: latest, unknown } = await engine.lookupFresh(path);
         if (unknown) {
           // Ob es die Notiz gibt, ist offen (kein Netz): Nichts schreiben, sonst entstünde neben ihr eine zweite.
-          update({ notice: { text: OFFLINE, alert: false } });
+          update({ hinweis: { text: OFFLINE } });
           return 'failed';
         }
         const result = change(latest);
         if (result === 'stale') {
           update((now) => {
             const patch = shown(now, latest, draft.current);
-            return { ...patch, notice: patch.notice ?? { text: STALE_NOTICE, alert: false } };
+            return { ...patch, hinweis: patch.hinweis ?? { text: STALE_NOTICE } };
           });
           return 'stale';
         }
@@ -359,9 +365,9 @@ export function BriefingCard({ engine, day, rect }: Props) {
         // Unklar, was geschrieben ist: neu lesen und zeigen, was wirklich da ist.
         try {
           const { text: latest, unknown } = await engine.lookup(path);
-          update((now) => ({ ...(unknown ? {} : shown(now, latest, draft.current)), notice: { text: FAILED, alert: true } }));
+          update((now) => ({ ...(unknown ? {} : shown(now, latest, draft.current)), fehler: { text: FAILED } }));
         } catch {
-          update({ notice: { text: FAILED, alert: true } });
+          update({ fehler: { text: FAILED } });
         }
         return 'failed';
       } finally {
@@ -396,7 +402,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
     draft.current = visibleText(source);
     fieldCount.current += 1;
-    update({ editing: { line, source, saving: false, nr: fieldCount.current }, focus: null, notice: null });
+    update({ editing: { line, source, saving: false, nr: fieldCount.current }, focus: null, hinweis: null, fehler: null });
   };
 
   const onDraft = (text: string) => {
@@ -420,10 +426,12 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const controller = new AbortController();
     askAbort.current = controller;
     let yes = false;
+    let failed = false;
     try {
       yes = await confirmDialog({ frage: 'Antwort löschen?', ja: 'Löschen', signal: controller.signal });
     } catch {
-      // Die Frage ließ sich nicht öffnen: Das gilt wie „Abbrechen“, nichts wird gelöscht.
+      // Die Frage ließ sich nicht öffnen: Das gilt wie „Abbrechen“, nichts wird gelöscht, und die Karte sagt es.
+      failed = true;
     } finally {
       // Die Sperre wird in jedem Fall frei, sonst ginge nie wieder eine Frage auf.
       if (askAbort.current === controller) askAbort.current = null;
@@ -432,13 +440,14 @@ export function BriefingCard({ engine, day, rect }: Props) {
     const editing = current.current.editing;
     if (!editing || editing.nr !== nr) return;
     if (!yes) {
+      if (failed) update({ fehler: { text: FAILED } });
       root.current?.querySelector<HTMLElement>('form.bearbeiten input, form.bearbeiten textarea')?.focus({ preventScroll: true });
       return;
     }
     if (editing.saving) return;
     // Gelöscht wird nur die Antwort, die beim Fragen im Feld stand: Hat sich ihr Text geändert, sagt es die Karte.
     if (editing.source !== asked) {
-      update({ notice: { text: STALE_NOTICE, alert: false } });
+      update({ hinweis: { text: STALE_NOTICE } });
       return;
     }
     const { line, source } = editing;
@@ -524,7 +533,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
     if (locked || now.phase !== 'bereit' || now.editing || now.answering) return;
     draft.current = '';
     fieldCount.current += 1;
-    update({ answering: { line, source, saving: false, nr: fieldCount.current }, focus: null, notice: null });
+    update({ answering: { line, source, saving: false, nr: fieldCount.current }, focus: null, hinweis: null, fehler: null });
   };
 
   const onAnswerCancel = () =>
@@ -574,10 +583,10 @@ export function BriefingCard({ engine, day, rect }: Props) {
     }
     if (outcome === 'stale') {
       update((later) => {
-        if (sending(later)) return { answering: null, rescued: text, notice: { text: GONE, alert: false } };
+        if (sending(later)) return { answering: null, rescued: text, hinweis: { text: GONE } };
         // Das Feld ist schon zu (abgebrochen, oder der neueste Stand hat es geschlossen). Der Hinweis „Die Zeile hat sich geändert“
         // träfe nicht zu: Die Antwort steht nirgends, auch nicht zum Kopieren. Steht schon Text zum Kopieren da, bleibt sein Hinweis.
-        return later.notice?.text === STALE_NOTICE ? { notice: { text: ANSWER_GONE, alert: false } } : {};
+        return later.hinweis?.text === STALE_NOTICE ? { hinweis: { text: ANSWER_GONE } } : {};
       });
       return false;
     }
@@ -655,7 +664,6 @@ export function BriefingCard({ engine, day, rect }: Props) {
   const busy = state.phase === 'laden' || state.pending > 0;
   const empty = ready && state.text === null;
   const nothing = state.text !== null && html.intro === '' && sections.length === 0;
-  const notice = state.notice;
 
   return (
     // Groß hat die Karte keinen Ort auf der Seite: Sie füllt den Rahmen der Karten (app.css). Nach der letzten Betra-Nr. nimmt sie
@@ -699,7 +707,7 @@ export function BriefingCard({ engine, day, rect }: Props) {
           );
         })}
       </div>
-      <KartenHinweise notice={notice} />
+      <KartenHinweise hinweis={state.hinweis} fehler={state.fehler} />
       {state.rescued !== null && (
         <div class="gerettet">
           <label>

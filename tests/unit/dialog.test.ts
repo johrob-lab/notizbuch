@@ -51,6 +51,20 @@ test('öffnet sich der Dialog nicht, bleibt nichts zurück und die Frage endet m
   expect(() => controller.abort()).not.toThrow();
 });
 
+test('scheitert auch das Aufräumen, bleibt nichts zurück und die Frage endet mit dem ersten Fehler', async () => {
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementationOnce(() => {
+    throw new Error('geht nicht');
+  });
+  const original = Element.prototype.remove;
+  vi.spyOn(Element.prototype, 'remove').mockImplementation(function (this: Element) {
+    if (this instanceof HTMLDialogElement) throw new Error('auch das nicht');
+    original.call(this);
+  });
+  const before = document.body.children.length;
+  await expect(confirmDialog({ frage: 'Wirklich?', ja: 'Ja' })).rejects.toThrow('geht nicht');
+  expect(document.body.children).toHaveLength(before);
+});
+
 test('Abbrechen answers no, and the dialog is gone', async () => {
   const answer = confirmDialog({ frage: 'Seite wirklich löschen?', ja: 'Löschen' });
   await settle();

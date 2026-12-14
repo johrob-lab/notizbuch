@@ -43,7 +43,17 @@ export function useKopie(client: CopyClient, repo: string): KopieHaken {
     setKopie(null);
     setStand(null);
     setLaeuft(false);
-    geoeffnet.current = Kopie.open(repo).then(
+    // Ein anderes Fenster oder diese Sitzung entfernt den KI-Schlüssel und löscht die Datenbank: Die Kopie schließt sich dann selbst, sonst
+    // wartete das Löschen, bis diese Verbindung zu ist. Das Fenster zeigt danach keine Kopie mehr und frischt nichts mehr auf.
+    const freigegeben = (k: Kopie) => {
+      if (vorbei || offen.current !== k) return;
+      offen.current = null;
+      lauf.current = null;
+      setKopie(null);
+      setStand(null);
+      setLaeuft(false);
+    };
+    geoeffnet.current = Kopie.open(repo, undefined, { freigegeben }).then(
       (k) => {
         if (vorbei) {
           k.close();

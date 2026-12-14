@@ -2,7 +2,9 @@ import { h, render } from 'preact';
 import { act } from 'preact/test-utils';
 import { afterEach, expect, test, vi } from 'vitest';
 import { GestureFilter } from '../../src/ink/gestures';
+import { STALE_NOTICE } from '../../src/lib/briefingEdit';
 import type { SyncEngine } from '../../src/sync/engine';
+import { FAILED } from '../../src/ui/texts';
 import { VorbereitetKnopf } from '../../src/ui/VorbereitetKnopf';
 
 // Der Knopf „Vorbereitet (n)“ im Kopf einer Tabellenseite mit einer erfundenen Engine: Er zählt die offenen Aufgaben der Besprechung,
@@ -172,4 +174,42 @@ test('ohne vorbereiteten Block für die Besprechung gibt es keinen Knopf', async
   expect(ohneBlock.querySelector('button')).toBeNull();
   expect(ohneNotiz.querySelector('button')).toBeNull();
   expect(ohneBlock.innerHTML).toBe('');
+});
+
+test('Fehler und Hinweis stehen zusammen da, jeder verschwindet 8 Sekunden nach seiner Meldung', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  try {
+    const fake = fakeEngine();
+    fake.engine.write.mockRejectedValueOnce(new Error('voll'));
+    const host = mount(fake.as);
+    await settle();
+    act(() => knopf(host)!.click());
+    const fehler = () => host.querySelector('p.karten-hinweis.fehler[role="alert"]')!.textContent;
+    const hinweis = () => host.querySelector('p.karten-hinweis[role="status"]')!.textContent;
+
+    act(() => kaestchen(host)[0].click());
+    await vi.waitFor(() => expect(fehler()).toBe(FAILED));
+    await settle();
+
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    fake.stand.antwort = { text: NOTIZ.replace(AUFGABE2, '- [ ] Muster umbenannt'), unknown: false };
+    act(() => kaestchen(host)[1].click());
+    await vi.waitFor(() => expect(hinweis()).toBe(STALE_NOTICE));
+    await settle();
+    expect(fehler()).toBe(FAILED);
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(fehler()).toBe('');
+    expect(hinweis()).toBe(STALE_NOTICE);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(hinweis()).toBe('');
+  } finally {
+    vi.useRealTimers();
+  }
 });

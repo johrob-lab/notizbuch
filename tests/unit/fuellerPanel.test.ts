@@ -37,6 +37,19 @@ test('Escape schließt das Füllfeder-Fenster und gilt als verbraucht', async ()
   expect(e.defaultPrevented).toBe(true);
 });
 
+test('ein Escape in einem Feld einer Rückfrage gehört der Rückfrage, das Fenster bleibt offen', async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  const dialog = document.createElement('dialog');
+  const feld = document.createElement('input');
+  dialog.append(feld);
+  document.body.append(dialog);
+  const e = escape();
+  feld.dispatchEvent(e);
+  dialog.remove();
+  expect(fuellerPanel.value).not.toBeNull();
+  expect(e.defaultPrevented).toBe(false);
+});
+
 test('ein Escape, das schon verbraucht ist, lässt das Füllfeder-Fenster offen', async () => {
   await new Promise((r) => setTimeout(r, 0));
   const used = (e: Event) => e.preventDefault();

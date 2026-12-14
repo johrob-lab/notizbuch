@@ -4,6 +4,7 @@ import { dailyNotePath } from '../lib/filenames';
 import { splitBase, vorbereitetFuer, type VorbereitetBlock } from '../lib/vorbereitet';
 import type { SyncEngine } from '../sync/engine';
 import { normalizePath } from '../sync/paths';
+import type { Meldung } from './KartenHinweise';
 import { announceNoteWrite, noteQueue, onNoteWrite } from './noteQueue';
 import { retryCues } from './retryCues';
 import { FAILED } from './texts';
@@ -22,8 +23,9 @@ export type Vorbereitet = {
   phase: 'laden' | 'bereit' | 'fehler';
   /** Im zweiten Fenster eines Geräts (die Engine liest nur) hakt nichts ab. */
   locked: boolean;
-  /** Was die Ansicht nach einem Haken sagt: die Zeile hat sich geändert, oder das Schreiben ist gescheitert (`alert`). */
-  notice: { text: string; alert: boolean } | null;
+  /** Was die Ansicht nach einem Haken sagt: die Zeile hat sich geändert (`hinweis`), oder das Schreiben ist gescheitert (`fehler`). */
+  hinweis: Meldung | null;
+  fehler: Meldung | null;
   /** Hakt die Zeile `line` der Tagesnotiz ab oder wieder auf, wenn sie dort noch `source` heißt. */
   onToggle(line: number, source: string): void;
 };
@@ -34,7 +36,8 @@ export function useVorbereitet(engine: SyncEngine, base: string): Vorbereitet {
   const locked = engine.readOnly;
   const [text, setText] = useState<string | null>(null);
   const [phase, setPhase] = useState<'laden' | 'bereit' | 'fehler'>('laden');
-  const [notice, setNotice] = useState<{ text: string; alert: boolean } | null>(null);
+  const [hinweis, setHinweis] = useState<Meldung | null>(null);
+  const [fehler, setFehler] = useState<Meldung | null>(null);
   const gone = useRef(false);
 
   const reload = () => {
@@ -76,11 +79,18 @@ export function useVorbereitet(engine: SyncEngine, base: string): Vorbereitet {
     return retryCues(() => void reload());
   }, [phase, engine, path]);
 
+  // Jede Meldung hat ihre eigene Uhr.
   useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    if (!hinweis) return;
+    const timer = setTimeout(() => setHinweis(null), NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [hinweis]);
+
+  useEffect(() => {
+    if (!fehler) return;
+    const timer = setTimeout(() => setFehler(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [fehler]);
 
   const block = useMemo(() => vorbereitetFuer(text, base), [text, base]);
 
@@ -96,7 +106,7 @@ export function useVorbereitet(engine: SyncEngine, base: string): Vorbereitet {
         if (!result.ok) {
           if (!gone.current) {
             setText(latest);
-            setNotice({ text: STALE_NOTICE, alert: false });
+            setHinweis({ text: STALE_NOTICE });
           }
           return;
         }
@@ -105,7 +115,7 @@ export function useVorbereitet(engine: SyncEngine, base: string): Vorbereitet {
         announceNoteWrite(engine, path);
       } catch {
         if (gone.current) return;
-        setNotice({ text: FAILED, alert: true });
+        setFehler({ text: FAILED });
         try {
           const { text: latest, unknown } = await engine.lookup(path);
           if (!unknown && !gone.current) setText(latest);
@@ -116,5 +126,5 @@ export function useVorbereitet(engine: SyncEngine, base: string): Vorbereitet {
     });
   };
 
-  return { block, phase, locked, notice, onToggle };
+  return { block, phase, locked, hinweis, fehler, onToggle };
 }
