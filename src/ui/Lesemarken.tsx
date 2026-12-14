@@ -266,8 +266,12 @@ export function MarkenListe({ marken, onWahl }: { marken: readonly Marke[]; onWa
  * bekommt es einmal und entsteht deswegen nicht neu.
  */
 export type LeseGriffe = {
-  /** Die Fläche ist da (auch eine neue für dieselbe Seite): Von ihr liest der Mitleser die Striche. */
-  flaeche(view: InkSurface): void;
+  /**
+   * Die Fläche ist da (auch eine neue für dieselbe Seite): Von ihr liest der Mitleser die Striche. Sie kommt mit ihrem Pfad. Nach dem
+   * Blättern gehört die alte Fläche noch einen Augenblick zur Seite, bis die neue da ist; angemeldet wird nur mit der Fläche des
+   * eigenen Pfads.
+   */
+  flaeche(view: InkSurface, path: string): void;
   /** Die Fläche zeigt eine Seite (gelesen, fremde Änderung, Übergabe beim Weiterscrollen). */
   gezeigt(page: Page): void;
   /** Auf der Fläche hat sich etwas geändert (`onChange`). */
@@ -325,7 +329,9 @@ export function useMitlesen(o: Seite) {
   const aktiv = o.pruefen && kontext && o.bereit ? o.pruefen : undefined;
   const mitleser = aktiv?.mitleser ?? undefined;
   const zeigt = mitleser !== undefined && aktiv?.an === true;
-  const [flaeche, setFlaeche] = useState<InkSurface | null>(null);
+  const [flaecheStand, setFlaeche] = useState<{ view: InkSurface; path: string } | null>(null);
+  /** Die Fläche, die zum Pfad dieser Seite gehört (nach dem Blättern erst, wenn die neue da ist). */
+  const flaeche = flaecheStand !== null && flaecheStand.path === o.path ? flaecheStand.view : null;
   const [seite, setSeite] = useState<Page | null>(null);
   /** Zählt, wie oft die Fläche eine Seite gezeigt hat: Danach werden veraltete Bestätigungen gesucht. */
   const [gezeigt, setGezeigt] = useState(0);
@@ -378,9 +384,9 @@ export function useMitlesen(o: Seite) {
 
   const griffe = useMemo<LeseGriffe>(
     () => ({
-      flaeche: (view) => {
+      flaeche: (view, path) => {
         stand.current.flaeche = view;
-        setFlaeche(view);
+        setFlaeche({ view, path });
       },
       gezeigt: (page) => {
         setSeite(page);

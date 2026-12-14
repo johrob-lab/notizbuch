@@ -370,7 +370,7 @@ export function PageView(p: Props) {
     });
     surface.current = view;
     view.setMessen(messungRef.current);
-    griffe.flaeche(view);
+    griffe.flaeche(view, path);
 
     const access: TestAccess = {
       currentPage: () => view.getPage(),

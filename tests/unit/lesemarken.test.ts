@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { h, render } from 'preact';
+import { useLayoutEffect } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { InkSurface } from '../../src/ink/surface';
 import type { Bestaetigung, Page, Stroke } from '../../src/ink/types';
-import type { Mitleser } from '../../src/lesen/mitleser';
+import type { Mitleser, SeitenQuelle } from '../../src/lesen/mitleser';
 import type { GeleseneZeile } from '../../src/lesen/speicher';
 import type { LeseFeld } from '../../src/lesen/zeilen';
 import { tagLayout, type Rect } from '../../src/pages/layouts';
@@ -267,7 +268,7 @@ async function oeffne(leser: { insWoerterbuch: () => Promise<void>; ignorieren: 
   act(() => render(h(Probe, {}), host));
   const flaeche = { getPage: () => SEITE, setBestaetigt: () => undefined, strichImGang: false } as unknown as InkSurface;
   act(() => {
-    griffe.flaeche(flaeche);
+    griffe.flaeche(flaeche, 'p');
     griffe.gezeigt(SEITE);
   });
   act(() => {
@@ -373,7 +374,7 @@ function zweiWoerter(insWoerterbuch: () => Promise<void>): Griffe {
   act(() => render(h(Probe, {}), host));
   const flaeche = { getPage: () => seite, setBestaetigt: () => undefined, strichImGang: false } as unknown as InkSurface;
   act(() => {
-    griffe.flaeche(flaeche);
+    griffe.flaeche(flaeche, 'p');
     griffe.gezeigt(seite);
   });
   return griffe;
@@ -424,4 +425,33 @@ test('gelingt die Aktion für ein Wort, bleibt die Karte eines anderen Worts off
   });
   expect(host.querySelector('[role="dialog"]')!.textContent).toContain('Zweitwert');
   expect(knopf('Ignorieren').disabled).toBe(false);
+});
+
+test('nach dem Blättern meldet sich die neue Seite nur mit ihrer eigenen Fläche an', () => {
+  const an: string[] = [];
+  const ab: string[] = [];
+  const striche = (q: SeitenQuelle) => q.page().strokes.map((s) => s.id).join(',');
+  const fake = {
+    zeilen: () => ({ value: [] }),
+    ignoriert: () => ({ value: new Set<string>() }),
+    woerterbuch: { value: [] as string[] },
+    anmelden: (path: string, q: SeitenQuelle) => {
+      an.push(`${path}:${striche(q)}`);
+      return () => ab.push(`${path}:${striche(q)}`);
+    },
+    strich: () => undefined,
+  } as unknown as Mitleser;
+  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined };
+  const flaecheMit = (id: string) =>
+    ({ getPage: () => ({ strokes: [{ id, pts: [] }], bestaetigt: [] }), setBestaetigt: () => undefined, strichImGang: false }) as unknown as InkSurface;
+  // Wie PageView: Die Fläche entsteht im Layout-Effekt, nachdem mit dem neuen Pfad gezeichnet wurde.
+  function Probe({ path, id }: { path: string; id: string }) {
+    const l = useMitlesen({ pruefen, path, layout: LAYOUT, meta: {}, bereit: true });
+    useLayoutEffect(() => l.griffe.flaeche(flaecheMit(id), path), [path]);
+    return null;
+  }
+  act(() => render(h(Probe, { path: 'tag-1', id: 'a1' }), host));
+  act(() => render(h(Probe, { path: 'tag-2', id: 'b1' }), host));
+  expect(an).toEqual(['tag-1:a1', 'tag-2:b1']);
+  expect(ab).toEqual(['tag-1:a1']);
 });
