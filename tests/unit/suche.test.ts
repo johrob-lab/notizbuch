@@ -205,6 +205,43 @@ describe('suchen', () => {
     const kopf = 'ID: S-0042 · Fachlinie: Muster · Datum: 2027-04-07 · Abschnitt: Musterstadt Nord · ';
     expect(suchen([f], { text: 'qqqqq' }, HEUTE).treffer[0].zeilen).toEqual([`${kopf}Hinweis: ${'q'.repeat(207)}…`]);
   });
+  it('spart das „…“ kein Zeichen, zeigt die Zeile ihren Anfang', () => {
+    const such = { text: 'qqqqq' };
+    const zeilen = (name: string, text: string) => suchen([d(name, text)], such, HEUTE).treffer[0].zeilen;
+    const mitte = 'Wort '.repeat(12);
+    // Ein Zeichen zwischen Kästchen und Ausschnitt: die Zeile von vorn, wie eine gewöhnlich gekürzte.
+    expect(zeilen('a.md', `- [ ] (${mitte}${'q'.repeat(300)}`)).toEqual([`- [ ] (${mitte}${'q'.repeat(232)}…`]);
+    // Zwei Zeichen: das „…“ wie bisher.
+    expect(zeilen('b.md', `- [ ] ((${mitte}${'q'.repeat(300)}`)).toEqual([`- [ ] …${mitte}${'q'.repeat(232)}…`]);
+    // Ohne Kopf zählt der Zeilenanfang.
+    expect(zeilen('c.md', `(${mitte}${'q'.repeat(300)}`)).toEqual([`(${mitte}${'q'.repeat(238)}…`]);
+    expect(zeilen('e.md', `((${mitte}${'q'.repeat(300)}`)).toEqual([`…${mitte}${'q'.repeat(238)}…`]);
+  });
+  it('ein Zeilenkopf mit genau 100 Zeichen bleibt stehen, mit 101 nicht', () => {
+    const such = { text: 'zielwort' };
+    const lang = `${'Wort '.repeat(80)}Zielwort`;
+    const ende = `…${'Wort '.repeat(12)}Zielwort`;
+    const csv = (zeile: string) => d('07 Anhänge/Notizbuch/2027/Sperren Beispiel 2027.csv', `A;B;Text\n${zeile}\n`);
+    const x = 'x'.repeat(44);
+    const kopf100 = `A: ${x} · B: ${'y'.repeat(44)} · `;
+    expect(kopf100.length).toBe(100);
+    expect(suchen([csv(`${x};${'y'.repeat(44)};${lang}`)], such, HEUTE).treffer[0].zeilen).toEqual([`${kopf100}${ende}`]);
+    // Mit 101 Zeichen endet der Kopf am Feld davor.
+    expect(suchen([csv(`${x};${'y'.repeat(45)};${lang}`)], such, HEUTE).treffer[0].zeilen).toEqual([`A: ${x} · ${ende}`]);
+    const aufgabe100 = `${' '.repeat(94)}- [ ] `;
+    expect(aufgabe100.length).toBe(100);
+    expect(suchen([d('a.md', `${aufgabe100}${lang}`)], such, HEUTE).treffer[0].zeilen).toEqual([`${aufgabe100}${ende}`]);
+    expect(suchen([d('b.md', ` ${aufgabe100}${lang}`)], such, HEUTE).treffer[0].zeilen).toEqual([ende]);
+  });
+  it('ein „ · “ mitten in einem Feld zählt beim Zeilenkopf wie eine Feldgrenze', () => {
+    const f = d(
+      '07 Anhänge/Notizbuch/2027/Sperren Beispiel 2027.csv',
+      `Abschnitt;Hinweis\nMusterweg ${'v'.repeat(70)} · Nord ${'w'.repeat(30)};${'Wort '.repeat(80)}Zielwort\n`,
+    );
+    expect(suchen([f], { text: 'zielwort' }, HEUTE).treffer[0].zeilen).toEqual([
+      `Abschnitt: Musterweg ${'v'.repeat(70)} · …${'Wort '.repeat(12)}Zielwort`,
+    ]);
+  });
   it('eine lange Aufgabe mit Emoji oder zerlegtem Umlaut behält ihr Kästchen und halbiert nichts', () => {
     const trema = 'u' + String.fromCharCode(0x308); // u und Trema als zwei Zeichen
     const zeilen = [
