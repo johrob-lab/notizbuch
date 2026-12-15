@@ -252,14 +252,15 @@ function zeilenkopf(z: string, csv: boolean): string {
 
 /**
  * Eine lange Zeile als Ausschnitt um den ersten Fund `[von, bis)`, höchstens 300 Zeichen mit „…“. Beginnt der Ausschnitt nicht am Anfang,
- * steht der Zeilenkopf (siehe `zeilenkopf`) vor dem „…“. Beginnt er nicht hinter dem Kopf, zeigt die Zeile ihren Anfang.
+ * steht der Zeilenkopf (siehe `zeilenkopf`) vor dem „…“. Beginnt er höchstens ein Zeichen hinter dem Kopf (ohne Kopf: hinter dem Zeilenanfang),
+ * zeigt die Zeile ihren Anfang: Das „…“ spart dann kein Zeichen.
  */
 function umFund(z: string, von: number, bis: number, kopf: string): string {
   if (z.length <= MAX_ZEICHEN) return z;
   if (bis <= schnittHinten(z, MAX_ZEICHEN - 1) || von <= VORLAUF) return kuerzen(z);
   let s = schnittVorn(z, von - VORLAUF);
   while (s < z.length && /\s/.test(z[s])) s++;
-  if (kopf !== '' && s <= kopf.length) return kuerzen(z);
+  if (s <= kopf.length + 1) return kuerzen(z);
   if (z.length - s <= MAX_ZEICHEN - 1 - kopf.length) return `${kopf}…${z.slice(s)}`;
   return `${kopf}…${z.slice(s, schnittHinten(z, s + MAX_ZEICHEN - 2 - kopf.length)).trimEnd()}…`;
 }
