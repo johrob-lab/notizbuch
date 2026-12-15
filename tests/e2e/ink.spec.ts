@@ -995,12 +995,14 @@ async function slowStroke(page: Page): Promise<void> {
   await p.up(320, 1000);
 }
 
-test('ohne Messung zählt die Seite beim Schreiben keine Bilder', async ({ page }) => {
+test('ohne Messung zählt die Seite beim Schreiben nichts mit', async ({ page }) => {
   await openSeeded(page, DAY, { device: 'iPad' });
   await slowStroke(page);
+  // Geschrieben wurde (die Seite zählt ihre Stiftbewegungen selbst), gemessen nichts.
+  const live = await page.evaluate(() => window.__notizbuch.liveStats());
+  expect(live.events).toBeGreaterThan(0);
   const s = await page.evaluate(() => window.__notizbuch.meterSummary());
-  expect(s.frameAvg).toBe(0);
-  expect(s.events).toBeGreaterThan(0);
+  expect(s).toMatchObject({ events: 0, workAvg: 0, workMax: 0, frameAvg: 0, ptsMax: 0 });
   await expect(page.locator('.messung')).toHaveCount(0);
 });
 
@@ -1012,4 +1014,6 @@ test('mit Messung zählt sie die Bilder und zeigt die Zeile wie bisher', async (
   await expect(page.locator('.messung')).not.toHaveText('');
   const s = await page.evaluate(() => window.__notizbuch.meterSummary());
   expect(s.frameAvg).toBeGreaterThan(0);
+  expect(s.events).toBeGreaterThan(0);
+  expect(s.ptsMax).toBeGreaterThan(0);
 });

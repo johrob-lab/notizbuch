@@ -1682,8 +1682,11 @@ export class InkSurface {
       this.predict(e);
       this.liveEvents++;
       this.livePtsMax = Math.max(this.livePtsMax, pts);
-      this.meter.points(pts);
-      this.meter.event(performance.now() - t0, t0);
+      // Ohne Messung zählt die Seite nichts mit (siehe `setMessen`).
+      if (this.messen) {
+        this.meter.points(pts);
+        this.meter.event(performance.now() - t0, t0);
+      }
     } else if (er && e.pointerId === er.id) {
       e.preventDefault();
       for (const ev of samples(e)) {
