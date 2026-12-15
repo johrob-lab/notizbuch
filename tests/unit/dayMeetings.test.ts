@@ -80,7 +80,7 @@ test('a day without appointments lists just its meetings, a day with nothing lis
 
 test('umlauts match whether they are one character or a letter and a diaeresis', () => {
   const list = parseTermine('- 2026-10-29 09:00 bis 10:00 | Müller Runde\n');
-  const found = meeting('2026-10-29 0900 Müller Runde');
+  const found = meeting('2026-10-29 0900 Mu\u0308ller Runde');
   expect(dayEntries(D, list, [found])[0]).toMatchObject({ kind: 'termin', meeting: found });
 });
 

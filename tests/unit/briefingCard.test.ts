@@ -125,6 +125,33 @@ test('überschneiden sich zwei Änderungen, stehen der Fehler der ersten und der
   expect(polite(host).textContent).toBe('');
 });
 
+test('die Fehlerzeile verschwindet 8 Sekunden nach dem letzten Fehler, ein neuer Fehler lässt ihre Uhr neu laufen', async () => {
+  // Die unechte Uhr läuft mit der echten mit (wie im Test zur Antwort, die während der Frage umgeschrieben wurde): So laufen die Effekte.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  try {
+    const fake = fakeEngine({ text: note, unknown: false });
+    fake.engine.write.mockRejectedValue(new Error('voll'));
+    const host = mount(fake.as);
+    await loaded(host);
+    tick(host, NAME1);
+    await vi.waitFor(() => expect(alert(host).textContent).toBe(FAILED));
+    await settled(host);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(alert(host).textContent).toBe(FAILED);
+    tick(host, NAME1);
+    await vi.waitFor(() => expect(fake.engine.write).toHaveBeenCalledTimes(2));
+    await settled(host);
+    await vi.waitFor(() => expect(alert(host).textContent).toBe(FAILED));
+    // 7 Sekunden nach dem zweiten Fehler (12 nach dem ersten) steht die Zeile noch, nach 8 ist sie weg.
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(alert(host).textContent).toBe(FAILED);
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(alert(host).textContent).toBe(''));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test('a tick starts from a fresh read', async () => {
   const fake = fakeEngine({ text: note, unknown: false });
   const host = mount(fake.as);

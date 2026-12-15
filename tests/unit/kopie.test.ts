@@ -444,3 +444,24 @@ test('eine freigegebene Kopie legt die Datenbank beim Auffrischen nicht wieder a
   neu.close();
   setzeKopieImSpeicher(null);
 });
+
+test('wird die Kopie freigegeben, während sie noch aufgeht, wartet das Löschen nicht, und sie entsteht nicht wieder', async () => {
+  const name = 'notizbuch-gehirn-beim-oeffnen';
+  let loeschen: Promise<void> | undefined;
+  const echt = indexedDB.open.bind(indexedDB);
+  // Wie ein anderes Fenster, das den Schlüssel entfernt: Das Löschen beginnt, sobald die Verbindung der Kopie steht, also bevor sie fertig gelesen ist.
+  const spy = vi.spyOn(indexedDB, 'open').mockImplementation((...args: Parameters<IDBFactory['open']>) => {
+    const req = echt(...args);
+    req.addEventListener('success', () => (loeschen ??= deleteDB(name)), { once: true });
+    return req;
+  });
+  const freigegeben = vi.fn();
+  const [ergebnis] = await Promise.allSettled([Kopie.open(REPO, name, { freigegeben })]);
+  spy.mockRestore();
+  expect(loeschen).toBeDefined();
+  expect(await endetBald(loeschen!)).toBe('fertig');
+  // Beides ist richtig: Das Öffnen scheitert, oder es gelingt, und die Kopie wurde gleich freigegeben.
+  if (ergebnis.status === 'fulfilled') expect(freigegeben).toHaveBeenCalledWith(ergebnis.value);
+  else expect(freigegeben).not.toHaveBeenCalled();
+  expect((await indexedDB.databases()).map((db) => db.name)).not.toContain(name);
+});

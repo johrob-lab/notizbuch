@@ -57,7 +57,7 @@ test('trims every part', () => {
 });
 
 test('a line with decomposed umlauts (NFD, a letter and the two dots apart) is read like one with composed umlauts', () => {
-  const nfd = '- 2026-10-30 ganztägig | Übung Beispiel | Mühle | Outlook\n';
+  const nfd = '- 2026-10-30 ganzta\u0308gig | U\u0308bung Beispiel | Mu\u0308hle | Outlook\n';
   expect(nfd).not.toBe(nfd.normalize('NFC')); // wirklich zerlegt
   expect(parseTermine(nfd)).toEqual([
     { date: '2026-10-30', start: undefined, end: undefined, allDay: true, title: 'Übung Beispiel', place: 'Mühle', source: 'Outlook' },

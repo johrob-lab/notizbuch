@@ -220,7 +220,7 @@ function liesAus(dateien: readonly KopieDatei[], stand: KopieStand, eingabe: Obj
   if (abschnitt) zeile += `, Abschnitt „${abschnitt}“`;
   if (teil !== undefined) zeile += `, Teil ${teil}`;
 
-  let inhalt = istCsv ? csvZeilen(datei.text).join('\n') : datei.text.replace(/^﻿/, '').replace(/\r\n/g, '\n');
+  let inhalt = istCsv ? csvZeilen(datei.text).join('\n') : datei.text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   if (abschnitt) {
     const a = istCsv ? null : abschnittText(inhalt, abschnitt);
     if (a === null) {

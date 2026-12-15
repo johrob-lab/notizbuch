@@ -84,7 +84,7 @@ test('eine bei jedem Zeichnen neue Funktion liest die Datei nur einmal', async (
 });
 
 test('eine Änderung zur NFC-Form eines zerlegt gegebenen Pfads liest die Datei unter dem NFC-Pfad neu', async () => {
-  const nfd = 'Kalender/Gebühr.md';
+  const nfd = 'Kalender/Gebu\u0308hr.md';
   const nfc = 'Kalender/Gebühr.md';
   const { engine, change, as } = fakeEngine('a');
   const host = mount({ engine: as, path: nfd, parse: (text) => [text] });

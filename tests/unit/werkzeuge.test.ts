@@ -76,7 +76,7 @@ describe('lesen', () => {
     expect(findePfad(DATEIEN, 'Sperren Test.csv')).toBe('07 Anhänge/Notizbuch/2027/Sperren Test.csv');
     expect(findePfad(DATEIEN, 'Nichts')).toBeNull();
     expect(findePfad([d('a/X.md', ''), d('b/X.md', '')], 'X')).toBeNull();
-    expect(findePfad([d('a/Ä.md', '')], 'Ä'.normalize('NFD'))).toBe('a/Ä.md');
+    expect(findePfad([d('a/Ä.md', '')], 'A\u0308'.normalize('NFD'))).toBe('a/Ä.md');
   });
   it('liest in Teilen an Zeilengrenzen', () => {
     const zeilen = Array.from({ length: 200 }, (_, i) => `${String(i).padStart(3, '0')}${'x'.repeat(96)}`);

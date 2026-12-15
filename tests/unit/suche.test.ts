@@ -165,9 +165,66 @@ describe('suchen', () => {
     // Ein Fund über der Kante der gewöhnlichen Kürzung ist ganz zu sehen.
     const kante = suchen([d('q.md', `${'Wort '.repeat(59)}Zielwort ${'mehr '.repeat(99)}mehr`)], { text: 'zielwort' }, HEUTE);
     expect(kante.treffer[0].zeilen[0].startsWith(`…${'Wort '.repeat(12)}Zielwort mehr`)).toBe(true);
-    // Zeilen einer CSV ebenso.
+    // Zeilen einer CSV ebenso, mit ihrem ersten Feld davor.
     const csv = d('07 Anhänge/Notizbuch/2027/Lang.csv', `Datum;Bemerkung\n2027-04-07;${'Wort '.repeat(80)}Zielwort\n`);
-    expect(suchen([csv], { text: 'zielwort' }, HEUTE).treffer[0].zeilen).toEqual([`…${'Wort '.repeat(12)}Zielwort`]);
+    expect(suchen([csv], { text: 'zielwort' }, HEUTE).treffer[0].zeilen).toEqual([`Datum: 2027-04-07 · …${'Wort '.repeat(12)}Zielwort`]);
+  });
+  it('eine lange Zeile einer Liste behält bei einem Fund hinten ihre ersten Felder bis 100 Zeichen', () => {
+    const such = { text: 'zielwort' };
+    const lang = `${'Wort '.repeat(80)}Zielwort`;
+    const csv = (kopf: string, zeile: string) => d('07 Anhänge/Notizbuch/2027/Sperren Beispiel 2027.csv', `${kopf}\n${zeile}\n`);
+    const a = csv('ID;Fachlinie;Datum;Abschnitt;Hinweis', `S-0042;Muster;2027-04-07;Musterstadt Nord;${lang}`);
+    const ra = suchen([a], such, HEUTE);
+    const ea = `ID: S-0042 · Fachlinie: Muster · Datum: 2027-04-07 · Abschnitt: Musterstadt Nord · …${'Wort '.repeat(12)}Zielwort`;
+    expect(ra.treffer[0].zeilen).toEqual([ea]);
+    expect(trefferText(such, ra)).toContain(`\n  ${ea}`);
+    const x = 'x'.repeat(20);
+    const b = csv('A;B;C;D;Text', `${x};${x};${x};${x};${lang}`);
+    expect(suchen([b], such, HEUTE).treffer[0].zeilen).toEqual([`A: ${x} · B: ${x} · C: ${x} · …${'Wort '.repeat(12)}Zielwort`]);
+    // Ist schon das erste Feld länger als 100 Zeichen, gibt es keinen Kopf.
+    const c = csv('Hinweis;Rest', `${'Wort '.repeat(30)}Anfang;${lang}`);
+    expect(suchen([c], such, HEUTE).treffer[0].zeilen).toEqual([`…${'Wort '.repeat(12)}Zielwort`]);
+  });
+  it('eine lange Aufgabe behält bei einem Fund hinten ihr Kästchen, eine Aufzählung mit Link nicht', () => {
+    const such = { text: 'zielwort' };
+    const zeilen = (name: string, text: string) => suchen([d(name, text)], such, HEUTE).treffer[0].zeilen;
+    const lang = `${'Wort '.repeat(80)}Zielwort`;
+    expect(zeilen('a.md', `- [ ] ${lang}`)).toEqual([`- [ ] …${'Wort '.repeat(12)}Zielwort`]);
+    expect(zeilen('b.md', `  - [x] ${lang}`)).toEqual([`  - [x] …${'Wort '.repeat(12)}Zielwort`]);
+    const c = zeilen('c.md', `- [ ] ${'Wort '.repeat(80)}Zielwort am Ende ${'mehr '.repeat(99)}mehr`)[0];
+    expect(c.length).toBeLessThanOrEqual(300);
+    expect(c.startsWith(`- [ ] …${'Wort '.repeat(12)}Zielwort am Ende`)).toBe(true);
+    expect(c.endsWith('…')).toBe(true);
+    expect(zeilen('e.md', `- [Text](https://example.org) ${lang}`)).toEqual([`…${'Wort '.repeat(12)}Zielwort`]);
+  });
+  it('berühren sich Kopf und Fund, zeigt die Zeile ihren Anfang', () => {
+    const f = d(
+      '07 Anhänge/Notizbuch/2027/Sperren Beispiel 2027.csv',
+      `ID;Fachlinie;Datum;Abschnitt;Hinweis\nS-0042;Muster;2027-04-07;Musterstadt Nord;${'q'.repeat(300)}\n`,
+    );
+    const kopf = 'ID: S-0042 · Fachlinie: Muster · Datum: 2027-04-07 · Abschnitt: Musterstadt Nord · ';
+    expect(suchen([f], { text: 'qqqqq' }, HEUTE).treffer[0].zeilen).toEqual([`${kopf}Hinweis: ${'q'.repeat(207)}…`]);
+  });
+  it('eine lange Aufgabe mit Emoji oder zerlegtem Umlaut behält ihr Kästchen und halbiert nichts', () => {
+    const trema = 'u' + String.fromCharCode(0x308); // u und Trema als zwei Zeichen
+    const zeilen = [
+      `- [ ] ${'Wort '.repeat(70)}😀😀 ${'x '.repeat(28)}Zielwort ${'mehr '.repeat(60)}Ende`,
+      `- [ ] ${'Wort '.repeat(80)}Zielwort ${trema.repeat(200)} Ende`,
+    ];
+    for (const zeile of zeilen) {
+      const z = suchen([d('r.md', zeile)], { text: 'zielwort' }, HEUTE).treffer[0].zeilen[0];
+      expect(z.length).toBeLessThanOrEqual(300);
+      expect(z.startsWith('- [ ] …')).toBe(true);
+      const innen = z.slice('- [ ] …'.length, z.endsWith('…') ? -1 : undefined);
+      const ab = zeile.indexOf(innen);
+      expect(ab).toBeGreaterThan(6);
+      // Vorne und hinten schneidet der Ausschnitt zwischen zwei Zeichengruppen: kein halbes Ersatzpaar, kein abgetrenntes Trema.
+      for (const stelle of [ab, ab + innen.length]) {
+        const c = zeile.charCodeAt(stelle);
+        expect(c >= 0xdc00 && c <= 0xdfff).toBe(false);
+        expect(/\p{M}/u.test(zeile[stelle] ?? '')).toBe(false);
+      }
+    }
   });
   it('am Anfang des Ausschnitts fällt ein kurzer Wortrest weg, von einem sehr langen Wort bleibt ein großes Stück', () => {
     const vorn = suchen([d('m.md', `${'Wort '.repeat(80)}ab Zielwort ${'mehr '.repeat(99)}mehr`)], { text: 'zielwort' }, HEUTE);

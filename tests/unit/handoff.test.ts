@@ -27,7 +27,7 @@ test('another page or a late page does not get it, and it is gone afterwards', (
 
 test('the newest handoff wins and paths are compared in NFC', () => {
   offerHandoff(h('a.svg', 1000));
-  offerHandoff(h('Jänner.svg', 1100)); // a plus Trema (NFD), so liefern manche Eingaben es
+  offerHandoff(h('Ja\u0308nner.svg', 1100)); // a plus Trema (NFD), so liefern manche Eingaben es
   expect(takeHandoff('Jänner.svg', 1200)?.at).toBe(1100);
 });
 

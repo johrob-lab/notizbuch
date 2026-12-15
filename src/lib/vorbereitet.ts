@@ -23,8 +23,8 @@ export type VorbereitetZeile =
 /** Ein Block: seine Überschrift, wie sie in der Notiz steht, und seine Zeilen. */
 export type VorbereitetBlock = { heading: string; zeilen: VorbereitetZeile[] };
 
-const BLOCK_HEADING = /^﻿?###[ \t]+(\S.*?)\s*$/;
-const ANY_HEADING = /^﻿?#{1,6}[ \t]+\S/;
+const BLOCK_HEADING = /^\uFEFF?###[ \t]+(\S.*?)\s*$/;
+const ANY_HEADING = /^\uFEFF?#{1,6}[ \t]+\S/;
 const TIME = /^(\d{1,2}):(\d{2})(?:\s+|$)/;
 const BOLD_ONLY = /^(\*\*|__)(.+)\1:?$/;
 

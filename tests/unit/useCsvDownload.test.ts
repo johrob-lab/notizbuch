@@ -10,7 +10,7 @@ import { useCsvDownload } from '../../src/ui/useCsvDownload';
 // erfundenen `readFile`, die Ausgabe (Teilen oder Download) aus erfundenen Teilen-Funktionen des Browsers.
 
 const KEINE = 'Noch keine Liste. Sperren fehlen.';
-const CSV = '﻿a;b\r\n1;2\r\n';
+const CSV = '\uFEFFa;b\r\n1;2\r\n';
 const D = { csvPath: 'x/Liste.csv', jsonPath: 'x/Liste.json', name: 'Liste.csv', seite: 2, neuester: 0, keine: KEINE };
 
 let host: HTMLElement;
