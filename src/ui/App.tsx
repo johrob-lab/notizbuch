@@ -479,8 +479,8 @@ export function App() {
   const sperrenKey = (lastSperren === undefined ? null : neuerSperrenKey(lastSperren)) ?? aktuellerSperrenKey(today);
 
   // Vollbild gilt nur auf Seiten, nie in den Einstellungen und in der Liste der Besprechungen, und nie am iPhone (der Merker bleibt für das iPad gespeichert).
-  const vollbild = boot.phase === 'bereit' ? vollbildOf(boot.settings) : null;
-  const fullscreen = vollbild !== null && vollbild.an && route.view !== 'einstellungen' && route.view !== 'besprechungen' && boot.phase === 'bereit' && boot.settings.device !== 'iPhone';
+  const vollbild = boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? vollbildOf(boot.settings) : null;
+  const fullscreen = vollbild !== null && vollbild.an && route.view !== 'einstellungen' && route.view !== 'besprechungen';
 
   // Wohin ‹ und › führen, in der Leiste oben wie im Rad: Die Schritte einer Besprechung gelten nur für die Seite, die sie gemeldet hat.
   const steps = pageSteps?.hash === here ? pageSteps.steps : undefined;
