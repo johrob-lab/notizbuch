@@ -360,7 +360,7 @@ export class InkSurface {
   private wheelFrom: Side | null = null;
   /** Messung der Schreibverzögerung, siehe `meter.ts`. */
   readonly meter = new InkMeter();
-  /** Ob beim Schreiben Bilder gezählt werden. Ohne `setMessen(true)` aus. */
+  /** Ob beim Schreiben gemessen wird (Bilder, Arbeit und Punkte je Bewegung). Ohne `setMessen(true)` aus. */
   private messen = false;
   private liveEvents = 0;
   private livePtsMax = 0;
@@ -1360,7 +1360,7 @@ export class InkSurface {
     if (d && commit) this.commitStroke(d, tUp);
   }
 
-  /** Schaltet das Zählen der Bilder ein oder aus. Wird es während eines Strichs ausgeschaltet, endet die Zählung. */
+  /** Schaltet die Messung ein oder aus (Bilder, Arbeit und Punkte je Bewegung). Wird sie während eines Strichs ausgeschaltet, endet die Zählung. */
   setMessen(an: boolean): void {
     this.messen = an;
     if (!an) this.stopMeter();
