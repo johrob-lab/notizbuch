@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import { feldVon } from '../../src/ink/lasso';
 import { serializePage } from '../../src/ink/svg';
 import type { Bestaetigung, Stroke } from '../../src/ink/types';
@@ -65,9 +65,36 @@ const griff = async (page: Page) => {
   return { x: ecke.x + 8, y: ecke.y + 8 };
 };
 const hinweis = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
-
-// Noch ohne Verwendung: Aufgabe 6 baut darauf auf.
-void NEXT_TAG;
+const einfuegen = (page: Page) => page.getByRole('toolbar', { name: 'Einfügen' });
+/**
+ * Tippt mit dem Stift auf einen Knopf eines Menüs des Lassos, sobald das Menü zu sehen ist: wie am iPad über das Tor gegen Handballen
+ * (`useActivation`), nicht mit der Maus.
+ */
+const stiftAuf = async (page: Page, menu: 'Auswahl' | 'Einfügen', name: string) => {
+  await expect(menu === 'Auswahl' ? menue(page) : einfuegen(page)).toBeVisible();
+  await pen(page).tapOn(`[role="toolbar"][aria-label="${menu}"] [aria-label="${name}"]`);
+};
+/** Ob das Kopierte im Speicherbereich `meta` liegt (Schlüssel `lassoAblage`): Erst dann übersteht es einen Neustart. */
+const abgelegt = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<boolean>((resolve, reject) => {
+        const open = indexedDB.open('notizbuch');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db.transaction('meta', 'readonly').objectStore('meta').get('lassoAblage');
+          request.onerror = () => {
+            db.close();
+            reject(request.error);
+          };
+          request.onsuccess = () => {
+            db.close();
+            resolve(typeof request.result === 'string');
+          };
+        };
+      }),
+  );
 
 test('the lasso sits right of the eraser, shows no colours or widths and writes nothing', async ({ page }) => {
   await openSeeded(page, DAY);
@@ -459,4 +486,186 @@ test('below the frame the menu leaves the handle free', async ({ page }) => {
   const m = (await menue(page).boundingBox())!;
   expect(m.y).toBeGreaterThanOrEqual(g.y + 22); // die Trefferzone des Griffs (22 Punkte um seine Mitte) bleibt frei
   expect(m.y).toBeCloseTo(g.y + 22 + 8, 0); // Unterkante des Rahmens, Trefferzone, 8 Abstand
+});
+
+test('Kopieren keeps the selection and says Kopiert', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  const vorher = await currentStrokes(page);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  expect((await auswahl(page))?.ids).toEqual(['a', 'b']);
+  await expect(hinweis(page, 'Kopiert')).toBeVisible();
+  expect(await currentStrokes(page)).toEqual(vorher);
+  await expect(button(page, 'Rückgängig')).toBeDisabled(); // Kopieren ändert die Seite nicht
+});
+
+test('a pen tap on another day offers Einfügen, the copy lands centred at the tap with new ids and the time of pasting', async ({ page }) => {
+  const vorher = Date.now();
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await menue(page).getByRole('button', { name: 'Kopieren', exact: true }).click();
+  await page.evaluate((h) => { window.location.hash = h; }, NEXT_DAY);
+  await waitForDay(page, '2026-10-30');
+  await pen(page).tap(300, 1000);
+  await einfuegen(page).getByRole('button', { name: 'Einfügen', exact: true }).click();
+  const neu = await currentStrokes(page);
+  expect(neu).toHaveLength(2);
+  expect(neu.every((s) => !['a', 'b'].includes(s.id) && s.t >= vorher)).toBe(true);
+  const box = (await auswahl(page))!.box;
+  expect((box[0] + box[2]) / 2).toBeCloseTo(300, 0);
+  expect((box[1] + box[3]) / 2).toBeCloseTo(1000, 0);
+  await expect.poll(async () => (await queued(page))[NEXT_TAG]).toBeDefined();
+  await pen(page).tap(300, 1300); // ein Tipp neben der Auswahl beendet sie nur
+  await pen(page).tap(300, 1300);
+  await einfuegen(page).getByRole('button', { name: 'Einfügen', exact: true }).click();
+  expect(await currentStrokes(page)).toHaveLength(4); // mehrmals einfügen geht
+  await button(page, 'Rückgängig').click();
+  expect(await currentStrokes(page)).toHaveLength(2);
+});
+
+test('Ausschneiden is one step, the copy stays after undo, pasting into the same field of the same page keeps the time', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Ausschneiden');
+  expect(await strokeIds(page)).toEqual(['c']);
+  expect(await auswahl(page)).toBeNull();
+  await expect(menue(page)).toHaveCount(0);
+
+  await pen(page).tap(130, 1100);
+  await stiftAuf(page, 'Einfügen', 'Einfügen');
+  const nachher = await currentStrokes(page);
+  expect(nachher).toHaveLength(3);
+  const [c, a, b] = nachher;
+  expect([c.id, a.id === 'a', b.id === 'b']).toEqual(['c', false, false]);
+  expect([a.t, b.t]).toEqual([1000, 1000]); // dieselbe Seite und dasselbe Feld wie beim Ausschneiden
+  const felder = tagLayout('2026-10-29').fields;
+  expect([feldVon(felder, a.pts), feldVon(felder, b.pts)]).toEqual(['notizen', 'notizen']);
+
+  await button(page, 'Rückgängig').click();
+  expect(await strokeIds(page)).toEqual(['c']);
+  await button(page, 'Rückgängig').click();
+  expect(await strokeIds(page)).toEqual(['a', 'b', 'c']);
+  await expect(button(page, 'Rückgängig')).toBeDisabled(); // Ausschneiden war ein einziger Schritt
+
+  await pen(page).tap(130, 1100);
+  await expect(einfuegen(page)).toBeVisible(); // die Ablage bleibt bei Rückgängig
+});
+
+test('without a copy a pen tap shows nothing, with a selection a tap only ends it', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).tap(600, 1400);
+  await page.waitForTimeout(200);
+  await expect(einfuegen(page)).toHaveCount(0); // frische App: nichts kopiert
+
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  await pen(page).tap(600, 1400);
+  await expect(menue(page)).toHaveCount(0); // gezeichnet wie ein Menü „Einfügen“ es würde
+  expect(await auswahl(page)).toBeNull();
+  await expect(einfuegen(page)).toHaveCount(0); // der Tipp beendet nur die Auswahl
+
+  await pen(page).tap(600, 1400);
+  await expect(einfuegen(page)).toBeVisible();
+});
+
+test('pasting where the copy would lie under a card shows the hint and pastes nothing', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  const vorher = await currentStrokes(page);
+  await pen(page).tap(300, 640); // beendet erst die Auswahl
+  await pen(page).tap(300, 640); // am Rand des Morgenbriefings (bis 630): Die Kopie ragt hinein
+  await stiftAuf(page, 'Einfügen', 'Einfügen');
+  await expect(hinweis(page, 'Hier ist kein Platz für die Schrift.')).toBeVisible();
+  expect(await currentStrokes(page)).toEqual(vorher);
+  expect(await auswahl(page)).toBeNull();
+  await expect(button(page, 'Rückgängig')).toBeDisabled();
+});
+
+test('the copy survives a reload', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  await expect.poll(() => abgelegt(page)).toBe(true);
+  await page.reload();
+  await waitForDay(page, '2026-10-29');
+  await lasso(page);
+  await pen(page).tap(300, 1000);
+  await stiftAuf(page, 'Einfügen', 'Einfügen');
+  const neu = (await currentStrokes(page)).filter((s) => !['a', 'b', 'c'].includes(s.id));
+  expect(neu).toHaveLength(2);
+});
+
+test('a pasted copy carries the confirmed words', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C], [{ wort: 'Probe', zeile: 'Probe', striche: ['a'] }]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  await page.evaluate((h) => {
+    window.location.hash = h;
+  }, NEXT_DAY);
+  await waitForDay(page, '2026-10-30');
+  await pen(page).tap(300, 1000);
+  await stiftAuf(page, 'Einfügen', 'Einfügen');
+  const [a] = await currentStrokes(page); // die Kopie von a, in der Reihenfolge der Seite vor der von b
+  expect(['a', 'b']).not.toContain(a.id);
+  await expect.poll(async () => (await queued(page))[NEXT_TAG]).toContain(`{"wort":"Probe","zeile":"Probe","striche":["${a.id}"]}`);
+});
+
+test('the Einfügen menu goes away on a tap elsewhere, another tool and another page', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  await pen(page).tap(600, 1400); // beendet die Auswahl
+  await expect(menue(page)).toHaveCount(0);
+
+  // Ein Tipp daneben schließt das Menü nur, es wandert nicht mit. Erst der nächste Tipp öffnet es an der neuen Stelle.
+  await pen(page).tap(600, 1400);
+  await expect(einfuegen(page)).toBeVisible();
+  await pen(page).tap(300, 1100);
+  await expect(einfuegen(page)).toHaveCount(0);
+  await pen(page).tap(300, 1100);
+  await expect(einfuegen(page)).toBeVisible();
+  const tipp = await page.evaluate(() => window.__notizbuch.toClient(300, 1100));
+  const m = (await einfuegen(page).boundingBox())!;
+  expect(m.x + m.width / 2).toBeCloseTo(tipp.x, 0);
+  expect(m.y + m.height).toBeCloseTo(tipp.y - 12, 0); // Unterkante 12 über der Tippstelle
+
+  await button(page, 'Kugelschreiber').click();
+  await expect(einfuegen(page)).toHaveCount(0);
+
+  await lasso(page);
+  await pen(page).tap(600, 1400);
+  await expect(einfuegen(page)).toBeVisible();
+  await page.evaluate((h) => {
+    window.location.hash = h;
+  }, NEXT_DAY);
+  await waitForDay(page, '2026-10-30');
+  await expect(einfuegen(page)).toHaveCount(0);
+});
+
+test('the word buttons are 44 high, at the top of the stage the Einfügen menu stands 12 below the tap', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  const wortknopf = async (knopf: Locator) => {
+    const b = (await knopf.boundingBox())!;
+    expect(b.height).toBe(44);
+    expect(b.width).toBeGreaterThanOrEqual(44);
+  };
+  for (const name of ['Ausschneiden', 'Kopieren']) await wortknopf(menue(page).getByRole('button', { name, exact: true }));
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  await pen(page).tap(600, 20); // beendet die Auswahl
+  await pen(page).tap(600, 20); // ganz oben: Über der Tippstelle ist kein Platz für das Menü
+  await expect(einfuegen(page)).toBeVisible();
+  await wortknopf(einfuegen(page).getByRole('button', { name: 'Einfügen', exact: true }));
+  const tipp = await page.evaluate(() => window.__notizbuch.toClient(600, 20));
+  expect((await einfuegen(page).boundingBox())!.y).toBeCloseTo(tipp.y + 12, 0);
 });

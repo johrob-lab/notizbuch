@@ -2,7 +2,8 @@ import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Box } from '../ink/bounds';
 import { SIDES, viewFor, type Side } from '../ink/chain';
-import { GestureFilter, type View } from '../ink/gestures';
+import { GestureFilter, type Pt2, type View } from '../ink/gestures';
+import { LASSO_HINWEIS } from '../ink/lasso';
 import { meterLabel, type MeterSummary } from '../ink/meter';
 import { effect, useSignal, type Signal } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
@@ -22,7 +23,8 @@ import type { AskHooks } from './ask';
 import { watchCards } from './cardGestures';
 import { placeLayer } from './cardStyle';
 import { offerHandoff, takeHandoff, updateHandoff, type Handoff } from './handoff';
-import { LassoMenue } from './LassoMenue';
+import { ablage, ladeAblage, merkeAblage } from './lassoAblage';
+import { EinfuegenMenue, LassoMenue } from './LassoMenue';
 import { useMitlesen, type PruefenHooks } from './Lesemarken';
 import type { Neighbors, NeighborSpec } from './neighbors';
 import { PageSession, previewStrokes, type Phase } from './pageSession';
@@ -207,6 +209,8 @@ function MenueDerAuswahl(p: {
   ansicht: Signal<View | null>;
   buehne: RefObject<HTMLDivElement | null>;
   filter: GestureFilter;
+  onAusschneiden(): void;
+  onKopieren(): void;
   onLoeschen(): void;
   onFarbe(c: InkColor): void;
 }) {
@@ -219,8 +223,29 @@ function MenueDerAuswahl(p: {
       ansicht={p.ansicht.value}
       buehne={{ w: stage?.clientWidth ?? 0, h: stage?.clientHeight ?? 0 }}
       filter={p.filter}
+      onAusschneiden={p.onAusschneiden}
+      onKopieren={p.onKopieren}
       onLoeschen={p.onLoeschen}
       onFarbe={p.onFarbe}
+    />
+  );
+}
+
+/**
+ * Das Menü „Einfügen“ (`EinfuegenMenue`) an der Stelle, die die Fläche meldet (`onEinfuegenOrt`), nur wenn etwas kopiert ist (`ablage`).
+ * Wie `MenueDerAuswahl` liest es Ort, Ansicht und das Kopierte selbst.
+ */
+function MenueZumEinfuegen(p: { ort: Signal<Pt2 | null>; ansicht: Signal<View | null>; buehne: RefObject<HTMLDivElement | null>; filter: GestureFilter; onEinfuegen(): void }) {
+  const ort = p.ort.value;
+  if (!ort || !ablage.value) return null;
+  const stage = p.buehne.current;
+  return (
+    <EinfuegenMenue
+      ort={ort}
+      ansicht={p.ansicht.value}
+      buehne={{ w: stage?.clientWidth ?? 0, h: stage?.clientHeight ?? 0 }}
+      filter={p.filter}
+      onEinfuegen={p.onEinfuegen}
     />
   );
 }
@@ -284,9 +309,15 @@ export function PageView(p: Props) {
   // Objekt, darum steht es nicht im Effekt der Fläche.
   const lesen = useMitlesen({ pruefen: p.pruefen, path, layout, meta, bereit: phase === 'bereit' && !readOnly });
   const { griffe } = lesen;
-  // Die Auswahl des Lassos und die Ansicht, wie die Fläche sie meldet. Das Menü der Auswahl folgt beiden (`MenueDerAuswahl`).
+  // Die Auswahl des Lassos und die Ansicht, wie die Fläche sie meldet. Das Menü der Auswahl folgt beiden (`MenueDerAuswahl`), das Menü
+  // „Einfügen“ der Ansicht und der Stelle, an der der Stift getippt hat (`MenueZumEinfuegen`).
   const auswahl = useSignal<Auswahl | null>(null);
   const ansicht = useSignal<View | null>(null);
+  const einfuegenOrt = useSignal<Pt2 | null>(null);
+  // Das Kopierte gilt für alle Seiten. Gelesen wird es einmal je Engine, wo geschrieben werden kann.
+  useEffect(() => {
+    if (!readOnly) void ladeAblage(engine);
+  }, [engine, readOnly]);
   // Der Hinweis des Lassos, den die Fläche zuletzt gemeldet hat. Jeder ist ein neues Objekt: Auch derselbe Text beginnt seine Zeit neu.
   const [lassoHinweis, setLassoHinweis] = useState<{ text: string } | null>(null);
   useEffect(() => {
@@ -360,6 +391,9 @@ export function PageView(p: Props) {
         auswahl.value = a;
       },
       onHinweis: (text) => setLassoHinweis({ text }),
+      onEinfuegenOrt: (at) => {
+        einfuegenOrt.value = at;
+      },
       noInk: layout.cards.map((card) => card.rect),
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
       // im Verlauf, die App baut dann die Seite neu auf wie bei jeder anderen Adresse. Damit dabei nichts springt, legt diese
@@ -654,6 +688,23 @@ export function PageView(p: Props) {
   });
   const { actions, quick } = ink;
 
+  // Ausschneiden und Kopieren legen die Auswahl als das Kopierte ab (`merkeAblage`): sofort für alle Seiten, gespeichert für den nächsten
+  // Start. Ausschneiden nimmt sie dann von der Seite, Kopieren lässt sie stehen und sagt es.
+  const ablegen = (ausschneiden: boolean) => {
+    const view = surface.current;
+    const kopie = view?.auswahlAblage();
+    if (!view || !kopie) return;
+    void merkeAblage(engine, kopie);
+    if (ausschneiden) view.auswahlLoeschen();
+    else setLassoHinweis({ text: LASSO_HINWEIS.kopiert });
+  };
+  // „Einfügen“ setzt das Kopierte an die Stelle, an der der Stift getippt hat.
+  const einfuegen = () => {
+    const kopie = ablage.value;
+    const at = einfuegenOrt.value;
+    if (kopie && at) surface.current?.einfuegen(kopie, at);
+  };
+
   // Eine Änderung am Kopf ändert die Kopfdaten der Fläche an Ort und Stelle (dieselbe Seite, dieselben Striche) und geht
   // dann wie ein Strich durch die Sitzung: mit allen Strichen, die die Fläche jetzt hat, und den neuen Kopfdaten.
   const tools: KopfTools | undefined = kopf && {
@@ -738,17 +789,20 @@ export function PageView(p: Props) {
           </div>
         )}
         {lesen.liste}
-        {/* Das Menü an der Auswahl des Lassos liegt nach den Karten und damit über ihnen: Über dem Rahmen steht oft eine Karte. */}
+        {/* Die Menüs des Lassos liegen nach den Karten und damit über ihnen: Über dem Rahmen oder der Tippstelle steht oft eine Karte. */}
         {canWrite && (
           <MenueDerAuswahl
             auswahl={auswahl}
             ansicht={ansicht}
             buehne={stage}
             filter={palm}
+            onAusschneiden={() => ablegen(true)}
+            onKopieren={() => ablegen(false)}
             onLoeschen={() => surface.current?.auswahlLoeschen()}
             onFarbe={(c) => surface.current?.auswahlFarbe(c)}
           />
         )}
+        {canWrite && <MenueZumEinfuegen ort={einfuegenOrt} ansicht={ansicht} buehne={stage} filter={palm} onEinfuegen={einfuegen} />}
         {/* Die Tageszahlen sind auf der Seite gezeichnet. Als Links sind sie auch mit der Tastatur und für Sprachausgabe da. */}
         {days.length > 0 && (
           <nav class="tage" aria-label="Tage dieser Seite">
