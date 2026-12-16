@@ -1,8 +1,8 @@
 import { useRef } from 'preact/hooks';
 import type { GestureFilter, TouchMark } from '../ink/gestures';
 
-// Was Ring, Lasche, Rad und das Regler-Fenster gemeinsam brauchen: den Zeiger an einem Knopf festhalten, auf sein Abheben
-// warten, prüfen, ob er noch auf dem Knopf liegt, und die Regel, wer einen Knopf auslöst.
+// Was Ring, Lasche, Rad, das Regler-Fenster und die Werkzeugleiste gemeinsam brauchen: den Zeiger an einem Knopf festhalten, auf
+// sein Abheben warten, prüfen, ob er noch auf dem Knopf liegt, und die Regeln, wer einen Knopf auslöst.
 
 /** Hält den Zeiger am Element fest. Ein künstliches Ereignis hat keinen aktiven Zeiger, dann bleibt es beim Versuch. */
 export function capturePointer(el: Element, id: number): void {
@@ -76,4 +76,79 @@ export function useActivation<B extends Pressable>(filter: GestureFilter, act: (
       if (e.detail === 0) act(b);
     },
   });
+}
+
+/** So lange nach dem Stift kann noch der Klick kommen, den der Browser aus seinem Tipp macht. */
+const KLICK_NACH_STIFT_MS = 1000;
+
+/**
+ * Knöpfe der Werkzeugleiste: Der Stift löst beim Abheben aus (über dem Knopf), Tastatur, Maus und Finger wie bisher über den Klick.
+ * Den Klick, den der Browser nach dem Stift noch schickt, nimmt der Hook nicht noch einmal.
+ */
+export function useLeistenKnopf<B extends Pressable>(filter: GestureFilter, act: (b: B) => void) {
+  /** Welcher Stift auf welchem Knopf liegt (sein `key`). */
+  const pressed = useRef(new Map<number, string>());
+  /** Der Knopf, den der Stift zuletzt ausgelöst hat, und bis wann der nächste Klick des Browsers auf ihm noch von diesem Tipp stammt. */
+  const vomStift = useRef<{ key: string; bis: number } | null>(null);
+
+  // Der Stift meldet dem Tor sein Aufsetzen und Abheben, auch auf einem gesperrten Knopf: Solange er aufliegt, ist ein Finger die Hand.
+  function press(e: PointerEvent, b: B) {
+    if (e.pointerType !== 'pen') return;
+    filter.penDown(e.timeStamp);
+    if (b.disabled) return;
+    pressed.current.set(e.pointerId, b.key);
+    capturePointer(e.currentTarget as Element, e.pointerId);
+  }
+
+  function release(e: PointerEvent, b: B) {
+    if (e.pointerType !== 'pen') return;
+    filter.penUp(e.timeStamp);
+    const key = pressed.current.get(e.pointerId);
+    pressed.current.delete(e.pointerId);
+    if (key !== b.key || e.type !== 'pointerup' || b.disabled || !inside(e, e.currentTarget as Element)) return;
+    vomStift.current = { key: b.key, bis: e.timeStamp + KLICK_NACH_STIFT_MS };
+    act(b);
+  }
+
+  function click(e: MouseEvent, b: B) {
+    const s = vomStift.current;
+    // Der Klick, den der Browser aus dem Tipp des Stifts macht (`detail` ab 1), kommt nach dem Abheben: Der Stift hat schon ausgelöst.
+    // Ohne Zeiger (`detail` 0: Tastatur, `click()`) löst er immer aus.
+    if (e.detail >= 1 && s?.key === b.key && e.timeStamp <= s.bis) {
+      vomStift.current = null;
+      return;
+    }
+    if (!b.disabled) act(b);
+  }
+
+  return (b: B) => ({
+    onPointerDown: (e: PointerEvent) => press(e, b),
+    onPointerUp: (e: PointerEvent) => release(e, b),
+    onPointerCancel: (e: PointerEvent) => release(e, b),
+    onClick: (e: MouseEvent) => click(e, b),
+  });
+}
+
+/**
+ * Ein Stifttipp neben einem Knopf der Leiste hat ihn eben ausgelöst (`click()`, `detail` 0). Safari macht aus dem Tipp danach noch einen
+ * eigenen Klick und gibt ihn oft einem Knopf neben dem Tipp, diesem oder einem anderen: Der Tipp wirkte sonst zweimal. Darum erreicht
+ * der nächste Klick mit Zeiger (`detail` ab 1) niemanden, bis ein neuer Zeiger aufsetzt, höchstens 1 s lang. Ein echter Klick setzt
+ * immer zuerst als Zeiger auf, die Tastatur klickt mit `detail` 0. Gibt zurück, wie man das vorzeitig beendet.
+ */
+export function schluckeKlickNachStift(): () => void {
+  const stop = () => {
+    window.removeEventListener('click', schlucke, true);
+    window.removeEventListener('pointerdown', stop, true);
+    clearTimeout(timer);
+  };
+  const schlucke = (e: MouseEvent) => {
+    if (e.detail < 1) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    stop();
+  };
+  const timer = setTimeout(stop, KLICK_NACH_STIFT_MS);
+  window.addEventListener('click', schlucke, true);
+  window.addEventListener('pointerdown', stop, true);
+  return stop;
 }

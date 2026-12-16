@@ -2,7 +2,7 @@ import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Box } from '../ink/bounds';
 import { SIDES, viewFor, type Side } from '../ink/chain';
-import { GestureFilter, type Pt2, type View } from '../ink/gestures';
+import { GestureFilter, TAP_SLOP_PX, type Pt2, type View } from '../ink/gestures';
 import { LASSO_HINWEIS } from '../ink/lasso';
 import { meterLabel, type MeterSummary } from '../ink/meter';
 import { effect, useSignal, type Signal } from '@preact/signals';
@@ -25,10 +25,11 @@ import { placeLayer } from './cardStyle';
 import { offerHandoff, takeHandoff, updateHandoff, type Handoff } from './handoff';
 import { ablage, ladeAblage, merkeAblage } from './lassoAblage';
 import { EinfuegenMenue, LassoMenue } from './LassoMenue';
+import { knopfFuer } from './leisteTreffer';
 import { useMitlesen, type PruefenHooks } from './Lesemarken';
 import type { Neighbors, NeighborSpec } from './neighbors';
 import { PageSession, previewStrokes, type Phase } from './pageSession';
-import { useActivation } from './pointerBits';
+import { capturePointer, schluckeKlickNachStift, useActivation } from './pointerBits';
 import { QuickSwitch } from './QuickSwitch';
 import { retryCues } from './retryCues';
 import { routeHash, type Route } from './router';
@@ -674,6 +675,31 @@ export function PageView(p: Props) {
   const pruefenPause = pruefen?.an ? pruefen.pause : null;
   const pruefenPress = useActivation(palm, () => pruefen?.umschalten());
 
+  // Die Leiste mit den Werkzeugen. Ein Stift, der auf ihrem Rand aufsetzt (nicht auf einem Knopf: Rand oben und unten, Abstände,
+  // Trennlinien), meldet dem Tor sein Aufsetzen und Abheben wie auf einem Knopf. War es ein Tipp (ein Weg unter `TAP_SLOP_PX`), gilt
+  // er für den nächsten Knopf, höchstens 16 Punkte von dort, wo er aufsetzte (`knopfFuer`).
+  const leiste = useRef<HTMLDivElement>(null);
+  /** Der Stift, der auf dem Rand der Leiste aufsetzte, und wo (Bildschirmpunkte). */
+  const randTipp = useRef<{ id: number; x: number; y: number } | null>(null);
+  const randAuf = (e: PointerEvent) => {
+    if (e.pointerType !== 'pen' || (e.target as Element).closest('button')) return;
+    palm.penDown(e.timeStamp);
+    capturePointer(e.currentTarget as Element, e.pointerId);
+    randTipp.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  const randAb = (e: PointerEvent) => {
+    const auf = randTipp.current;
+    if (auf?.id !== e.pointerId) return;
+    randTipp.current = null;
+    palm.penUp(e.timeStamp);
+    if (e.type !== 'pointerup' || Math.hypot(e.clientX - auf.x, e.clientY - auf.y) >= TAP_SLOP_PX || !leiste.current) return;
+    const knopf = knopfFuer(leiste.current, auf.x, auf.y);
+    if (!knopf) return;
+    knopf.click();
+    // Safari macht aus dem Tipp danach noch einen eigenen Klick, oft auf einen Knopf gleich daneben: Der löst nichts mehr aus.
+    schluckeKlickNachStift();
+  };
+
   const wheel = p.vollbild === 'kreis';
   const ink = inkTools({
     surface,
@@ -732,7 +758,7 @@ export function PageView(p: Props) {
     <div class="seite">
       {/* Nur ansehen heißt: keine Werkzeuge, also auch keine Leiste. Sonst bleibt sie stehen, damit die Seite nicht springt. */}
       {!readOnly && !full && (
-        <div class="leiste">
+        <div class="leiste" ref={leiste} onPointerDown={randAuf} onPointerUp={randAb} onPointerCancel={randAb}>
           {canWrite && (
             <Toolbar
               tool={tool}
@@ -753,6 +779,7 @@ export function PageView(p: Props) {
               onUndo={() => surface.current?.undo()}
               onRedo={() => surface.current?.redo()}
               onFit={() => surface.current?.zoomToFit()}
+              filter={palm}
             />
           )}
           {/* Rechts außen in der Zeile der Werkzeuge: Oben in der Leiste ist im Hochformat kein Platz. */}
