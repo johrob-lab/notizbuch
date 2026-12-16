@@ -69,6 +69,30 @@ test('scaling grows points and widths, but no stroke gets thinner than 0.1 mm', 
   expect([kleinFein.widthMm, kleinFein.w, kleinFein.pts[1].w, kleinFein.pts[1].x].map((v) => Math.round(v * 1000) / 1000)).toEqual([0.1, 0.6, 0.6, 12.5]);
 });
 
+/** Ein feiner Strich mit leichtem Druck: im Mittel 0,4 Einheiten breit, dünner als 0,1 mm (0,6 Einheiten). */
+const duenn = () => strich('d', [], { widthMm: 0.1, w: 0.4, pts: [{ x: 10, y: 10, w: 0.3 }, { x: 20, y: 10, w: 0.5 }] });
+const breiten = (s: Stroke) => [s.w, ...s.pts.map((p) => p.w)].map((v) => Math.round(v * 1000) / 1000);
+
+test('a colour change keeps the width of a stroke thinner than 0.1 mm, also of every point', () => {
+  const [s] = umbauen([duenn()], { umbau: KEIN_UMBAU, farbe: 'blau', felder: [], jetzt: 0, neueId }).striche;
+  expect([s.color, ...breiten(s)]).toEqual(['blau', 0.4, 0.3, 0.5]);
+});
+
+test('shrinking stops at 0.1 mm', () => {
+  const [s] = umbauen([strich('a', [[10, 10], [20, 10]])], { umbau: { ...KEIN_UMBAU, k: 0.25 }, felder: [], jetzt: 0, neueId }).striche;
+  expect(breiten(s)).toEqual([0.6, 0.6, 0.6]);
+});
+
+test('shrinking keeps a stroke that is already thinner than 0.1 mm as it is', () => {
+  const [s] = umbauen([duenn()], { umbau: { ...KEIN_UMBAU, k: 0.5 }, felder: [], jetzt: 0, neueId }).striche;
+  expect(breiten(s)).toEqual([0.4, 0.3, 0.5]);
+});
+
+test('only enlarging makes a stroke thicker', () => {
+  const [s] = umbauen([duenn()], { umbau: { ...KEIN_UMBAU, k: 2 }, felder: [], jetzt: 0, neueId }).striche;
+  expect(breiten(s)).toEqual([0.8, 0.6, 1]);
+});
+
 test('a colour recolours every stroke but the pencil', () => {
   const blei = strich('p', [[10, 10]], { tool: 'bleistift', color: 'grau' });
   expect(umbauen([strich('a', [[1, 1]]), blei], { umbau: KEIN_UMBAU, farbe: 'blau', felder: [], jetzt: 0, neueId }).striche.map((s) => s.color)).toEqual(['blau', 'grau']);

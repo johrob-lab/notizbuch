@@ -97,7 +97,9 @@ export function feldVon(felder: Felder, pts: readonly Pt[]): string {
 function bauen(quelle: readonly Stroke[], o: Optionen, behalten: (i: number, neuePts: Pt[]) => boolean): { striche: Stroke[]; ids: Map<string, string> } {
   const u = o.umbau;
   const neu = quelle.map((s) => {
-    const kb = s.w > 0 ? Math.max(u.k, (WIDTH_MM.fein * MM) / s.w) : u.k;
+    // Breiter wird ein Strich nur beim Vergrößern. Beim Verkleinern wird er nicht dünner als die feinste Breite der Leiste, und
+    // einer, der schon dünner ist, bleibt, wie er ist.
+    const kb = s.w > 0 ? Math.max(u.k, Math.min(1, (WIDTH_MM.fein * MM) / s.w)) : u.k;
     const pts = s.pts.map((p) => ({ ...umbauPunkt(p, u), w: p.w * kb }));
     return { s, pts, kb };
   });

@@ -1,16 +1,17 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { Box } from '../ink/bounds';
 import { SIDES, viewFor, type Side } from '../ink/chain';
-import { GestureFilter } from '../ink/gestures';
+import { GestureFilter, type View } from '../ink/gestures';
 import { meterLabel, type MeterSummary } from '../ink/meter';
-import { effect } from '@preact/signals';
+import { effect, useSignal, type Signal } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
 import { historieNach, type Historie } from './historie';
 import { inkPrefs } from './inkPrefs';
 import { inkTools } from './inkTools';
 import { InkSurface, type NeighborPage } from '../ink/surface';
 import { serializePage } from '../ink/svg';
-import type { FieldBox, Page, Stroke } from '../ink/types';
+import type { FieldBox, InkColor, Page, Stroke } from '../ink/types';
 import { noteDayOf, pageHeader, pageLabel } from '../ki/pageInfo';
 import { todayVienna, type Day } from '../lib/dates';
 import type { VollbildWerkzeuge } from '../lib/settings';
@@ -21,6 +22,7 @@ import type { AskHooks } from './ask';
 import { watchCards } from './cardGestures';
 import { placeLayer } from './cardStyle';
 import { offerHandoff, takeHandoff, updateHandoff, type Handoff } from './handoff';
+import { LassoMenue } from './LassoMenue';
 import { useMitlesen, type PruefenHooks } from './Lesemarken';
 import type { Neighbors, NeighborSpec } from './neighbors';
 import { PageSession, previewStrokes, type Phase } from './pageSession';
@@ -172,7 +174,8 @@ const NOT_LOADED = 'Diese Seite konnte nicht geladen werden. Neuer Versuch, soba
 /**
  * Testzugang: nur lesen, enthält keine Geheimnisse. Er steht da, sobald die Seite gelesen ist. `screenBackground` ist der
  * Hintergrund, den die Fläche gerade zeigt, mit allem, was nur auf dem Bildschirm steht. `neighbors` sagt, wie viele Striche
- * die Vorschau der Nachbarn zeigt (`null` ohne Nachbarn), `neighborBackground` den Hintergrund ihrer Vorschau.
+ * die Vorschau der Nachbarn zeigt (`null` ohne Nachbarn), `neighborBackground` den Hintergrund ihrer Vorschau. `auswahl` ist die
+ * Auswahl des Lassos (Ids und Rahmen), ohne Auswahl `null`.
  */
 type TestAccess = {
   currentPage(): Page;
@@ -182,8 +185,40 @@ type TestAccess = {
   neighbors(): { above: number | null; below: number | null };
   neighborBackground(side: Side): string | null;
   meterSummary(): MeterSummary;
+  auswahl(): { ids: string[]; box: Box } | null;
 };
 const testAccessHolder = (): { __notizbuch?: TestAccess } => window as unknown as { __notizbuch?: TestAccess };
+
+/** Was die Fläche über die Auswahl des Lassos meldet (`onAuswahl`). */
+type Auswahl = { box: Box; zug: boolean };
+
+/**
+ * Das Menü der Auswahl (`LassoMenue`) mit Auswahl und Ansicht aus ihren Signalen. Es liest sie selbst: So zeichnet beim Blättern und
+ * Zoomen nur das Menü neu, nicht die ganze Seite, und ohne Auswahl hört es gar nicht auf die Ansicht. Die Größe der Bühne misst es
+ * dabei an ihrem Element.
+ */
+function MenueDerAuswahl(p: {
+  auswahl: Signal<Auswahl | null>;
+  ansicht: Signal<View | null>;
+  buehne: RefObject<HTMLDivElement | null>;
+  filter: GestureFilter;
+  onLoeschen(): void;
+  onFarbe(c: InkColor): void;
+}) {
+  const auswahl = p.auswahl.value;
+  if (!auswahl) return null;
+  const stage = p.buehne.current;
+  return (
+    <LassoMenue
+      auswahl={auswahl}
+      ansicht={p.ansicht.value}
+      buehne={{ w: stage?.clientWidth ?? 0, h: stage?.clientHeight ?? 0 }}
+      filter={p.filter}
+      onLoeschen={p.onLoeschen}
+      onFarbe={p.onFarbe}
+    />
+  );
+}
 
 export function PageView(p: Props) {
   const { engine, layout, path, sigma, prediction, kopf, overlay, marks = '' } = p;
@@ -244,6 +279,9 @@ export function PageView(p: Props) {
   // Objekt, darum steht es nicht im Effekt der Fläche.
   const lesen = useMitlesen({ pruefen: p.pruefen, path, layout, meta, bereit: phase === 'bereit' && !readOnly });
   const { griffe } = lesen;
+  // Die Auswahl des Lassos und die Ansicht, wie die Fläche sie meldet. Das Menü der Auswahl folgt beiden (`MenueDerAuswahl`).
+  const auswahl = useSignal<Auswahl | null>(null);
+  const ansicht = useSignal<View | null>(null);
 
   // Die Fläche entsteht, bevor der Browser die neue Seite zum ersten Mal zeigt (darum `useLayoutEffect`): Ein Effekt danach käme
   // erst nach diesem Bild, und nach jedem Wechsel stünde ein Bild lang die leere Bühne da. Beim Weiterscrollen, wo die Seite an
@@ -299,10 +337,15 @@ export function PageView(p: Props) {
         if (hit) window.location.hash = routeHash({ view: 'tag', key: hit.day });
       },
       // Die Karten und die Marken über der Fläche liegen im Maßstab der Seite und wandern mit ihr. Der Stift schreibt nicht unter
-      // die Karten, durch die Marken hindurch schon.
+      // die Karten, durch die Marken hindurch schon. Das Menü der Auswahl wandert auch mit.
       onView: (now) => {
         placeLayer(cards.current, now);
         griffe.ansicht(now);
+        ansicht.value = now;
+      },
+      pfad: path,
+      onAuswahl: (a) => {
+        auswahl.value = a;
       },
       noInk: layout.cards.map((card) => card.rect),
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
@@ -380,6 +423,7 @@ export function PageView(p: Props) {
       neighbors: () => view.neighborStrokes,
       neighborBackground: (side) => view.neighborBackground(side),
       meterSummary: () => view.meter.summary(),
+      auswahl: () => view.auswahlJetzt(),
     };
     const session = new PageSession({
       engine,
@@ -423,6 +467,7 @@ export function PageView(p: Props) {
       if (offered) updateHandoff(offered, leaving(offered.from.side));
       session.close();
       view.destroy();
+      auswahl.value = null; // die Auswahl gehörte zur Fläche, die jetzt geht
     };
   }, [engine, layout, path, days, calendar, shown, readOnly, locked, sigma, prediction, palm]);
 
@@ -679,6 +724,17 @@ export function PageView(p: Props) {
           </div>
         )}
         {lesen.liste}
+        {/* Das Menü an der Auswahl des Lassos liegt nach den Karten und damit über ihnen: Über dem Rahmen steht oft eine Karte. */}
+        {canWrite && (
+          <MenueDerAuswahl
+            auswahl={auswahl}
+            ansicht={ansicht}
+            buehne={stage}
+            filter={palm}
+            onLoeschen={() => surface.current?.auswahlLoeschen()}
+            onFarbe={(c) => surface.current?.auswahlFarbe(c)}
+          />
+        )}
         {/* Die Tageszahlen sind auf der Seite gezeichnet. Als Links sind sie auch mit der Tastatur und für Sprachausgabe da. */}
         {days.length > 0 && (
           <nav class="tage" aria-label="Tage dieser Seite">

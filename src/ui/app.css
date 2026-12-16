@@ -1050,6 +1050,26 @@ body {
   pointer-events: none;
 }
 
+/*
+ * Das Menü an der Auswahl des Lassos über ihrem Rahmen, den Ort setzt LassoMenue.tsx. Die Knöpfe sind die der Werkzeugleiste, 44
+ * Punkte hoch. Es liegt im DOM nach den Karten und damit über ihnen, unter der großen Karte, der Lasche, dem Rad und dem Fenster der
+ * Füllfeder.
+ */
+.lasso-menue {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--linie);
+  border-radius: 14px;
+  background: var(--leiste);
+  color: #2e3630;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  touch-action: none;
+}
+
 .schnellwechsel {
   position: absolute;
   display: inline-flex;

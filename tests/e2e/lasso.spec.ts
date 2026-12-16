@@ -1,7 +1,7 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { serializePage } from '../../src/ink/svg';
 import type { Bestaetigung, Stroke } from '../../src/ink/types';
-import { openSeeded } from './helpers/app';
+import { bringToForeground, lastHead, openSeeded, queued } from './helpers/app';
 import { pen, type PathPoint } from './helpers/pointer';
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben (zum Beispiel eine Ausnahme beim Zeichnen). */
@@ -53,9 +53,12 @@ const currentStrokes = (page: Page) => page.evaluate(() => window.__notizbuch.cu
 const strokeIds = async (page: Page) => (await currentStrokes(page)).map((s) => s.id);
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const lasso = (page: Page) => button(page, 'Lasso').click();
+const menue = (page: Page) => page.getByRole('toolbar', { name: 'Auswahl' });
+const auswahl = (page: Page) => page.evaluate(() => window.__notizbuch.auswahl());
+const waitForDay = (page: Page, key: string) => page.waitForFunction((k) => window.__notizbuch?.currentPage?.().key === k, key);
 
-// Noch ohne Verwendung: Aufgabe 4 bis 7 bauen darauf auf.
-void [TAG, NEXT_DAY, NEXT_TAG, SCHLINGE, A, B, C, seite, strokeIds];
+// Noch ohne Verwendung: Aufgabe 6 baut darauf auf.
+void NEXT_TAG;
 
 test('the lasso sits right of the eraser, shows no colours or widths and writes nothing', async ({ page }) => {
   await openSeeded(page, DAY);
@@ -93,4 +96,116 @@ test('with the lasso the quick switch shows it and a pen tap goes back to the la
   await lasso(page);
   await pen(page).tapOn('[data-testid="quick-switch"]');
   await expect(button(page, 'Füllfeder')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a loop selects what lies mostly inside and shows the frame and the menu above it', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  for (const name of ['Schwarz', 'Blau', 'Rot', 'Grün']) {
+    const b = (await menue(page).getByRole('button', { name, exact: true }).boundingBox())!;
+    expect([b.width, b.height]).toEqual([44, 44]);
+  }
+  const loeschen = (await menue(page).getByRole('button', { name: 'Löschen', exact: true }).boundingBox())!;
+  expect(loeschen.height).toBe(44);
+  expect(loeschen.width).toBeGreaterThanOrEqual(44);
+  const box = (await auswahl(page))!.box;
+  const oben = await page.evaluate(([x, y]) => window.__notizbuch.toClient(x, y), [box[0], box[1]]);
+  const m = (await menue(page).boundingBox())!;
+  expect(m.y + m.height).toBeLessThanOrEqual(oben.y - 8 - 8 + 0.5); // Rahmen 8 über der Auswahl, Menü 8 darüber
+});
+
+test('Löschen removes the selection in one step and undo brings back the same ids', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await menue(page).getByRole('button', { name: 'Löschen', exact: true }).click();
+  expect(await strokeIds(page)).toEqual(['c']);
+  expect(await auswahl(page)).toBeNull();
+  await expect(menue(page)).toHaveCount(0);
+  await button(page, 'Rückgängig').click();
+  expect(await strokeIds(page)).toEqual(['a', 'b', 'c']);
+  await expect(button(page, 'Rückgängig')).toBeDisabled();
+});
+
+test('a colour gives the selection new ids with the same time, the pencil stays grey, undo and redo swap back and forth', async ({ page }) => {
+  const P = strich('p', 100, 780, { tool: 'bleistift', color: 'grau' });
+  const bestaetigt = [{ wort: 'Probe', zeile: 'Probe', striche: ['a'] }];
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, P, C], bestaetigt) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
+  const [a, p] = await currentStrokes(page);
+  expect([a.id === 'a', a.color, a.t, p.id, p.color]).toEqual([false, 'blau', 1000, 'p', 'grau']);
+  expect((await auswahl(page))!.ids).toEqual([a.id, 'p']);
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(`"striche":["${a.id}"]`);
+  await button(page, 'Rückgängig').click();
+  expect(await strokeIds(page)).toEqual(['a', 'p', 'c']);
+  await expect.poll(async () => (await queued(page))[TAG]).toContain('"striche":["a"]');
+  await button(page, 'Wiederholen').click();
+  expect((await strokeIds(page))[0]).toBe(a.id);
+});
+
+test('a pen tap outside ends the selection, a new loop replaces it, a loop around nothing selects nothing', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  await pen(page).tap(600, 1400);
+  expect(await auswahl(page)).toBeNull();
+  await pen(page).stroke(SCHLINGE);
+  expect((await auswahl(page))?.ids).toEqual(['a', 'b']);
+  await expect(menue(page)).toBeVisible(); // damit „Menü weg“ unten etwas prüft
+  await pen(page).stroke([[500, 1300], [560, 1300], [560, 1360], [500, 1360], [500, 1300]]);
+  expect(await auswahl(page)).toBeNull();
+  await expect(menue(page)).toHaveCount(0);
+});
+
+test('another tool, undo, redo and the next page end the selection', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  const auswaehlen = async () => {
+    await pen(page).stroke(SCHLINGE);
+    await expect(menue(page)).toBeVisible();
+  };
+  const beendet = async () => {
+    expect(await auswahl(page)).toBeNull();
+    await expect(menue(page)).toHaveCount(0);
+  };
+  await lasso(page);
+  await auswaehlen();
+  await button(page, 'Kugelschreiber').click();
+  await beendet();
+
+  await lasso(page);
+  await auswaehlen();
+  await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
+  expect(await auswahl(page)).not.toBeNull(); // die Farbe lässt sie stehen
+  await button(page, 'Rückgängig').click();
+  await beendet();
+
+  await auswaehlen();
+  await button(page, 'Wiederholen').click();
+  await beendet();
+
+  await auswaehlen();
+  await page.evaluate((h) => {
+    window.location.hash = h;
+  }, NEXT_DAY);
+  await waitForDay(page, '2026-10-30');
+  await beendet();
+});
+
+test('a change from another device ends the selection, and nothing stale moves afterwards', async ({ page }) => {
+  const repo = await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await expect.poll(() => lastHead(page)).not.toBeNull();
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  repo.commit(TAG, seite([A, B, C, strich('d', 400, 900)]));
+  await bringToForeground(page);
+  await expect.poll(() => strokeIds(page)).toContain('d');
+  expect(await auswahl(page)).toBeNull();
+  await expect(menue(page)).toHaveCount(0);
+  await pen(page).stroke([[130, 750], [130, 950]]); // dort war der Rahmen: jetzt nur eine Schlinge ohne Fläche
+  expect(await strokeIds(page)).toEqual(['a', 'b', 'c', 'd']);
 });
