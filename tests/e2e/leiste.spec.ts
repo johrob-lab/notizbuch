@@ -97,6 +97,27 @@ test('a pen that moves away on the margin and comes back is no tap', async ({ pa
   await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('a pen whose lift on the margin got lost does not make the next tap on a button act twice', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const leiste = await boxOf(page, LEISTE);
+  const knopf = await boxOf(page, toolAt('Füllfeder'));
+  const fueller = tool(page, 'Füllfeder');
+  const x = knopf.x + knopf.width / 2;
+  const aufRand = leiste.y + leiste.height - 3;
+  const aufKnopf = knopf.y + knopf.height - 2;
+  // Keine 10 Punkte auseinander: Zählte der alte Rand-Tipp noch, wäre der Tipp auf den Knopf zugleich ein Tipp auf den Rand.
+  expect(aufRand - aufKnopf).toBeLessThan(10);
+  // Der Stift setzt auf dem Rand unter der Füllfeder auf, sein Abheben kommt nie an. Dann tippt er auf die Füllfeder, knapp über ihrer
+  // Unterkante: Sie ist gewählt, und ihr Fenster bleibt zu. Löste sie zweimal aus (Abheben und Klick vom Rand), ginge es auf.
+  await pen(page).downOn(LEISTE, x, aufRand);
+  await countClicks(page);
+  await pen(page).downOn(toolAt('Füllfeder'), x, aufKnopf);
+  await pen(page).upOn(toolAt('Füllfeder'), x, aufKnopf);
+  await expect(fueller).toHaveAttribute('aria-pressed', 'true');
+  await expect(fueller).toHaveAttribute('aria-expanded', 'false');
+  expect(await clicks(page)).toBe(0);
+});
+
 test('the click Safari sends after the pen does not act twice', async ({ page }) => {
   await openSeeded(page, DAY);
   const fueller = tool(page, 'Füllfeder');
@@ -329,6 +350,52 @@ test('while the pen rests in the strip a finger is the hand, and a cancelled con
     [600, 340],
   ]);
   expect((await viewOf(page)).y).toBeLessThan(vorher.y);
+});
+
+test('a finger that lay down before a pen tap in the strip neither taps nor undoes', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const eraser = await centerOf(page, toolAt('Radierer'));
+  // Ein Strich im Feld unter den Karten. Danach die Pause für die Hand abwarten: Gleich nach dem Stift nähme das Tor keinen Finger an.
+  await pen(page).stroke([
+    [200, 700],
+    [320, 700],
+  ]);
+  const vorher = await strokes(page);
+  expect(vorher).toHaveLength(1);
+  await page.waitForTimeout(300);
+  const ansicht = await viewOf(page);
+  // Die Hand liegt schon mit zwei Fingern auf, als der Stift im Streifen unter den Radierer tippt, und hebt gleich danach ab, alles in
+  // weniger als 300 ms. Ohne den Stift wäre das ein Zwei-Finger-Tipp, der den Strich rückgängig macht. Mit ihm war es die Hand.
+  await touch(page, 0).down(400, 800);
+  await touch(page, 1).down(500, 800);
+  await tapSurface(page, eraser.x, bottom + 6);
+  await touch(page, 0).up(400, 800);
+  await touch(page, 1).up(500, 800);
+  await expect(tool(page, 'Radierer')).toHaveAttribute('aria-pressed', 'true');
+  expect(await strokes(page)).toEqual(vorher);
+  expect(await viewOf(page)).toEqual(ansicht);
+});
+
+test('a page shift by a finger that lay down before a pen tap in the strip is taken back', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const eraser = await centerOf(page, toolAt('Radierer'));
+  const vorher = await viewOf(page);
+  // Ein Finger schiebt die Seite 40 Einheiten hoch und bleibt liegen, dann tippt der Stift im Streifen unter den Radierer. Wie bei jedem
+  // Aufsetzen des Stifts war der Finger die Hand: Die Seite springt zurück, und sein Abheben ändert nichts mehr.
+  await touch(page).stroke(
+    [
+      [600, 800],
+      [600, 760],
+    ],
+    { lift: false },
+  );
+  expect((await viewOf(page)).y).toBeLessThan(vorher.y);
+  await tapSurface(page, eraser.x, bottom + 6);
+  await touch(page).up(600, 760);
+  await expect(tool(page, 'Radierer')).toHaveAttribute('aria-pressed', 'true');
+  expect(await viewOf(page)).toEqual(vorher);
 });
 
 test('a pen in the strip that hovers again without a lift leaves nothing', async ({ page }) => {

@@ -455,9 +455,9 @@ export class InkSurface {
   /**
    * Der Stift, der im Schutzstreifen unter der Werkzeugleiste aufgesetzt hat (`schutzstreifen`), solange offen ist, ob er tippt oder
    * schreibt: sein Aufsetzen (`auf`) und seine Bewegungen seitdem (`wege`), in ihrer Reihenfolge und mit ihren Zeiten. Begonnen hat
-   * noch nichts, nur das Tor gegen Handballen weiß von ihm, und die Fläche hat ihn eingefangen. Kommt er `TAP_SLOP_PX` weit, läuft
-   * alles, als hätte er beim Aufsetzen begonnen (`streifenNachreichen`). Hebt er ab, ohne so weit gekommen zu sein, auch nicht mit dem
-   * Abheben, war es ein Tipp (`streifenAb`).
+   * noch nichts: Das Tor gegen Handballen weiß von ihm, die Fläche hat ihn eingefangen und die Finger, die schon lagen, als Hand
+   * vergessen. Kommt er `TAP_SLOP_PX` weit, läuft alles, als hätte er beim Aufsetzen begonnen (`streifenNachreichen`). Hebt er ab, ohne
+   * so weit gekommen zu sein, auch nicht mit dem Abheben, war es ein Tipp (`streifenAb`).
    */
   private streifen: Streifen | null = null;
   private gesture: Gesture | null = null;
@@ -2230,6 +2230,12 @@ export class InkSurface {
       this.streifen = null; // sein Abheben kam nie an
       // Im Schutzstreifen unter der Werkzeugleiste beginnt noch nichts: Erst der Weg des Stifts zeigt, ob er tippt oder schreibt.
       if (this.imStreifen(e)) {
+        // Die Finger, die schon liegen, waren die Hand, wie bei jedem Aufsetzen des Stifts: Was sie eben verschoben haben, springt
+        // zurück, und ihr Abheben tippt nicht und macht nichts rückgängig, auch wenn ein Knopf den Tipp nimmt. Das Nachreichen tut
+        // dasselbe noch einmal, ohne Wirkung.
+        this.endGesture(true);
+        this.touches.clear();
+        this.forgetTaps();
         this.capture(e);
         this.streifen = { auf: e, wege: [] };
       } else this.stiftAufsetzen(e);

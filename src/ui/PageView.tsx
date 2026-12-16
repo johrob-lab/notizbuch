@@ -694,7 +694,11 @@ export function PageView(p: Props) {
   /** Der Stift, der auf dem Rand der Leiste aufsetzte, wo (Bildschirmpunkte) und wie weit er sich seitdem davon entfernt hat. */
   const randTipp = useRef<{ id: number; x: number; y: number; weit: number } | null>(null);
   const randAuf = (e: PointerEvent) => {
-    if (e.pointerType !== 'pen' || (e.target as Element).closest('button')) return;
+    if (e.pointerType !== 'pen') return;
+    // Ein alter Rand-Tipp, dessen Abheben nie ankam, endet mit jedem Aufsetzen des Stifts, auch auf einem Knopf: Sonst zählte dessen
+    // Abheben auch für den alten Tipp, und der Knopf löste zweimal aus.
+    randTipp.current = null;
+    if ((e.target as Element).closest('button')) return;
     palm.penDown(e.timeStamp);
     capturePointer(e.currentTarget as Element, e.pointerId);
     randTipp.current = { id: e.pointerId, x: e.clientX, y: e.clientY, weit: 0 };

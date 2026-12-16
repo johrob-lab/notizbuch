@@ -874,9 +874,9 @@ Dass Markierungen vom Mitlesen beim Verschieben mitwandern, ist nur in den Tests
 
 ### 3.31 Sperren 2027 und Stift in der Leiste
 
-Neu: **Sperren** geht bei den zwei Monaten auf, in denen geplant wird (heute plus 12 Wochen), und ein Stifttipp an der Werkzeugleiste trifft den Knopf auch knapp daneben oder knapp darunter, ohne auf der Seite etwas zu malen oder zu radieren. Mach die Probe nicht zwischen 18:45 und 19:15 Uhr. Schreib nur das Probewort von unten, am Ende radierst du es wieder weg.
+Neu: **Sperren** geht bei den zwei Monaten auf, in denen geplant wird (heute plus 12 Wochen), und ein Stifttipp an der Werkzeugleiste trifft den Knopf auch knapp daneben oder knapp darunter, ohne auf der Seite etwas zu malen oder zu radieren. Ein einzelner Punkt (etwa ein i-Punkt) bis etwa 2 mm unter einem Knopf der Leiste zählt als Tipp auf diesen Knopf. Setz Punkte dort darum etwas tiefer. Mach die Probe nicht zwischen 18:45 und 19:15 Uhr. Schreib nur das Probewort von unten, am Ende radierst du es wieder weg.
 
-1. Sperren: Tippe oben auf **Sperren**. Erwartet: Es gehen die zwei Monate auf, in denen der Tag in 12 Wochen liegt (am 16.12.2026 März und April 2027). Hattest du schon eine Sperrenseite offen, die noch nicht vorbei ist, kommt diese.
+1. Sperren: Tippe oben auf **Sperren**. Erwartet: Es gehen die zwei Monate auf, in denen der Tag in 12 Wochen liegt (am 16.12.2026 März und April 2027). Hattest du schon eine Sperrenseite offen, die noch nicht vorbei ist, kommt diese. Kommen noch November und Dezember 2026, war das deine zuletzt offene Seite: Blättere zweimal mit **›** zu März und April 2027. Ab dann kommt diese Seite, bis der April vorbei ist.
 2. Blättere mit **›** eine Seite weiter, öffne den heutigen Tag und tippe wieder auf **Sperren**. Erwartet: Es kommt die Seite, auf die du geblättert hast.
 3. Vorbereiten: Öffne die Tagesseite von heute, tippe in der Leiste auf **Kugelschreiber** und schiebe die Seite mit dem Finger so, dass das Feld **Notizen** gleich unter der Leiste beginnt.
 4. Schreib ganz oben, direkt unter der Leiste, das Wort „Probe“. Erwartet: Das Wort steht vollständig da, auch der erste Strich.
