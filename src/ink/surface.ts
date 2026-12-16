@@ -44,6 +44,7 @@ import { isScribble, scribbleTargets } from './scribble';
 import { newStrokeId, StrokeBuilder } from './stroke';
 import { storedForm } from './svg';
 import type { EraserMode, EraserSize } from '../lib/settings';
+import type { Kasten } from '../ui/leisteTreffer';
 import {
   INK,
   MM,
@@ -141,6 +142,10 @@ export type SurfaceOptions = {
    * anderen Werkzeug, einer neuen Seite (`setPage`), beim Sperren (`setReadOnly`), nach dem Einfügen und wenn die Fläche geht.
    */
   onEinfuegenOrt?: (at: Pt2 | null) => void;
+  /** Der Schutzstreifen unter der Werkzeugleiste in Bildschirmpunkten, sonst null (Vollbild, keine Leiste). */
+  schutzstreifen?: () => Kasten | null;
+  /** Ein Stifttipp im Schutzstreifen (Aufsetzpunkt in Bildschirmpunkten). true: ein Knopf der Leiste hat ihn genommen. */
+  onStreifenTipp?: (x: number, y: number) => boolean;
 };
 
 /** Eine Nachbarseite für die Vorschau: ihre Striche und ihr Hintergrund als fertiges SVG (wie bei `setPage`). */
@@ -198,6 +203,8 @@ type Schlinge = { id: number; punkte: Pt2[]; start: Pt2; weit: number; einfuegen
  * ohne Wirkung. `bild` ist das Rechteck der Seite, das das Bild der Auswahl zeigt (`zugBild`), `null`, wenn nichts von ihr zu sehen war.
  */
 type Zug = { art: 'schieben' | 'groesse'; id: number; mark: TouchMark | null; start: Pt2; jetzt: Pt2; umbau: Umbau; bewegt: boolean; bild: Box | null };
+/** Ein Stift im Schutzstreifen unter der Werkzeugleiste: sein Aufsetzen und seine Bewegungen seitdem, wie sie ankamen (siehe `streifen`). */
+type Streifen = { auf: PointerEvent; wege: PointerEvent[] };
 
 /** Ab so vielen Punkten auf der Seite zoomt eine Geste nur das Bild und zeichnet erst am Ende neu. */
 const HEAVY_POINTS = 8000;
@@ -445,6 +452,13 @@ export class InkSurface {
   private penKnown: number | null = null;
   /** Der Stift, den die Fläche erst unterwegs bemerkt hat (siehe `noticePen`), und wie sie aufhört, auf sein Ende zu hören. */
   private noticed: { id: number; stop: () => void } | null = null;
+  /**
+   * Der Stift, der im Schutzstreifen unter der Werkzeugleiste aufgesetzt hat (`schutzstreifen`), solange offen ist, ob er tippt oder
+   * schreibt: sein Aufsetzen (`auf`) und seine Bewegungen seitdem (`wege`), in ihrer Reihenfolge und mit ihren Zeiten. Begonnen hat
+   * noch nichts, nur das Tor gegen Handballen weiß von ihm, und die Fläche hat ihn eingefangen. Kommt er `TAP_SLOP_PX` weit, läuft
+   * alles, als hätte er beim Aufsetzen begonnen (`streifenNachreichen`). Hebt er vorher ab, war es ein Tipp (`streifenAb`).
+   */
+  private streifen: Streifen | null = null;
   private gesture: Gesture | null = null;
   private liveArea: Box | null = null;
   private predArea: Box | null = null;
@@ -794,10 +808,11 @@ export class InkSurface {
 
   /**
    * Ein Strich im Gang: Der Stift schreibt oder radiert gerade, er liegt auf und hat noch nicht abgehoben, oder das Lasso zieht eine
-   * Schlinge oder die Auswahl (Stift oder Finger). Das Mitlesen wartet so lange und baut keine Bilder.
+   * Schlinge oder die Auswahl (Stift oder Finger). Auch ein Stift im Schutzstreifen, bei dem noch offen ist, ob er tippt oder schreibt
+   * (`streifen`). Das Mitlesen wartet so lange und baut keine Bilder.
    */
   get strichImGang(): boolean {
-    return this.drawing !== null || this.erasing !== null || this.schlinge !== null || this.zug !== null;
+    return this.drawing !== null || this.erasing !== null || this.schlinge !== null || this.zug !== null || this.streifen !== null;
   }
 
   /**
@@ -2211,28 +2226,12 @@ export class InkSurface {
     if (e.pointerType === 'pen') {
       this.filter.penDown(e.timeStamp);
       this.penKnown = e.pointerId;
-      this.endGesture(true); // die Hand lag schon auf dem Bildschirm: was die Finger eben verschoben haben, war sie
-      this.touches.clear();
-      this.forgetTaps();
-      if (this.drawing) this.finishDraw(true);
-      if (this.erasing) this.finishErase();
-      this.schlingeVerwerfen(); // ihr Abheben kam nie an
-      // Zog ein Finger die Auswahl, war er die Hand, und ein Zug des Stifts, dessen Abheben nie ankam, gilt nicht: Sie springt zurück.
-      this.zugZurueck();
-      // Jedes Aufsetzen des Stifts schließt das Menü „Einfügen“. Mit dem Lasso ist ein Tipp, der es schließt, nur das.
-      const einfuegenWarOffen = this.einfuegenSchliessen();
-      // Auf einer Nachbarseite oder im Spalt davor schreibt und radiert der Stift nicht, gleich welches Werkzeug gilt: Sein
-      // Aufsetzen macht sie zur offenen Seite. Erst der nächste Kontakt schreibt, dann auf ihr.
-      const side = this.neighborAt(this.local(e));
-      if (side) {
-        this.openNeighbor(side);
-        return;
-      }
-      if (this.readOnly) return;
-      this.capture(e);
-      // Das Lasso schreibt und radiert nichts und misst nichts: Der Stift zieht eine Schlinge.
-      if (this.tool === 'lasso') this.lassoAufsetzen(e, einfuegenWarOffen);
-      else this.beginDraw(e);
+      this.streifen = null; // sein Abheben kam nie an
+      // Im Schutzstreifen unter der Werkzeugleiste beginnt noch nichts: Erst der Weg des Stifts zeigt, ob er tippt oder schreibt.
+      if (this.imStreifen(e)) {
+        this.capture(e);
+        this.streifen = { auf: e, wege: [] };
+      } else this.stiftAufsetzen(e);
       return;
     }
     if (e.pointerType === 'touch' && !this.filter.acceptTouch(e, e.timeStamp)) return;
@@ -2245,9 +2244,85 @@ export class InkSurface {
     this.rebaseGesture();
   };
 
+  /**
+   * Was das Aufsetzen des Stifts auf der Seite bewirkt, nachdem das Tor gegen Handballen davon erfahren hat (`onDown`). Aus dem
+   * Schutzstreifen kommt es nachgereicht, mit dem gemerkten Aufsetzen (`streifenNachreichen`).
+   */
+  private stiftAufsetzen(e: PointerEvent): void {
+    this.endGesture(true); // die Hand lag schon auf dem Bildschirm: was die Finger eben verschoben haben, war sie
+    this.touches.clear();
+    this.forgetTaps();
+    if (this.drawing) this.finishDraw(true);
+    if (this.erasing) this.finishErase();
+    this.schlingeVerwerfen(); // ihr Abheben kam nie an
+    // Zog ein Finger die Auswahl, war er die Hand, und ein Zug des Stifts, dessen Abheben nie ankam, gilt nicht: Sie springt zurück.
+    this.zugZurueck();
+    // Jedes Aufsetzen des Stifts schließt das Menü „Einfügen“. Mit dem Lasso ist ein Tipp, der es schließt, nur das.
+    const einfuegenWarOffen = this.einfuegenSchliessen();
+    // Auf einer Nachbarseite oder im Spalt davor schreibt und radiert der Stift nicht, gleich welches Werkzeug gilt: Sein
+    // Aufsetzen macht sie zur offenen Seite. Erst der nächste Kontakt schreibt, dann auf ihr.
+    const side = this.neighborAt(this.local(e));
+    if (side) {
+      this.openNeighbor(side);
+      return;
+    }
+    if (this.readOnly) return;
+    this.capture(e);
+    // Das Lasso schreibt und radiert nichts und misst nichts: Der Stift zieht eine Schlinge.
+    if (this.tool === 'lasso') this.lassoAufsetzen(e, einfuegenWarOffen);
+    else this.beginDraw(e);
+  }
+
+  // Der Schutzstreifen: Ein Stifttipp gleich unter der Werkzeugleiste ist meist für einen Knopf gemeint und soll auf der Seite nichts
+  // hinterlassen, ein Strich von dort soll ganz da sein. Darum wartet die Fläche, bis der Stift weit genug kommt oder abhebt.
+
+  /** Setzt der Stift im Schutzstreifen unter der Werkzeugleiste auf (`schutzstreifen`)? Ohne Leiste gibt es keinen. */
+  private imStreifen(e: PointerEvent): boolean {
+    const k = this.opts.schutzstreifen?.();
+    return !!k && e.clientX >= k.left && e.clientX <= k.right && e.clientY >= k.top && e.clientY <= k.bottom;
+  }
+
+  /**
+   * Der Stift aus dem Schutzstreifen schreibt doch, radiert, zieht eine Schlinge oder die Auswahl (oder tippt auf die Seite, siehe
+   * `streifenAb`): Sein Aufsetzen und seine Bewegungen kommen jetzt, in ihrer Reihenfolge und mit ihren Orten und Zeiten, als wären
+   * sie eben erst eingetroffen. Das Tor gegen Handballen weiß schon seit dem Aufsetzen von ihm.
+   */
+  private streifenNachreichen(st: Streifen): void {
+    this.streifen = null;
+    this.stiftAufsetzen(st.auf);
+    for (const ev of st.wege) this.onMove(ev);
+  }
+
+  /**
+   * Der Stift aus dem Schutzstreifen hebt ab (`e`), bevor er `TAP_SLOP_PX` weit kam: ein Tipp, für den Knopf der Leiste darüber
+   * (`onStreifenTipp`, mit dem Aufsetzpunkt). Nimmt ihn einer, geschieht auf der Seite nichts, und das Tor erfährt nur das Abheben.
+   * Sonst gilt der Tipp der Seite wie bisher. Bricht das System den Stift ab, oder schwebt er schon (sein Abheben kam nie an), geschieht
+   * nichts.
+   */
+  private streifenAb(st: Streifen, e: PointerEvent): void {
+    this.streifen = null;
+    if (e.type === 'pointerup' && !this.opts.onStreifenTipp?.(st.auf.clientX, st.auf.clientY)) {
+      this.streifenNachreichen(st);
+      this.onUp(e);
+      return;
+    }
+    this.filter.penUp(e.timeStamp);
+    this.penKnown = null;
+  }
+
   private onMove = (e: PointerEvent): void => {
-    const { drawing: d, erasing: er, schlinge: sl, zug: z } = this;
-    if (d && e.pointerId === d.id) {
+    const { streifen: st, drawing: d, erasing: er, schlinge: sl, zug: z } = this;
+    if (st && e.pointerId === st.auf.pointerId) {
+      // Der Stift im Schutzstreifen: Seine Bewegungen warten, bis er `TAP_SLOP_PX` weit kommt. Schwebt er, kam sein Abheben nie an.
+      e.preventDefault();
+      if (e.buttons === 0) {
+        this.streifenAb(st, e);
+        return;
+      }
+      st.wege.push(e);
+      const { clientX: x, clientY: y } = st.auf;
+      if (samples(e).some((ev) => Math.hypot(ev.clientX - x, ev.clientY - y) >= TAP_SLOP_PX)) this.streifenNachreichen(st);
+    } else if (d && e.pointerId === d.id) {
       e.preventDefault();
       const t0 = performance.now();
       for (const ev of samples(e)) {
@@ -2359,7 +2434,11 @@ export class InkSurface {
   }
 
   private onUp = (e: PointerEvent): void => {
-    const { drawing: d, erasing: er, schlinge: sl, zug: z } = this;
+    const { streifen: st, drawing: d, erasing: er, schlinge: sl, zug: z } = this;
+    if (st && e.pointerId === st.auf.pointerId) {
+      this.streifenAb(st, e);
+      return;
+    }
     // Mit der Zeit des Abhebens: Ruhte der Stift davor, ohne noch Punkte zu schicken, endet die Füllfeder trotzdem langsam.
     if (d && e.pointerId === d.id) this.finishDraw(true, e.timeStamp);
     else if (er && e.pointerId === er.id) this.finishErase();

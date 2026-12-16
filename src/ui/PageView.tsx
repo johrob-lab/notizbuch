@@ -25,7 +25,7 @@ import { placeLayer } from './cardStyle';
 import { offerHandoff, takeHandoff, updateHandoff, type Handoff } from './handoff';
 import { ablage, ladeAblage, merkeAblage } from './lassoAblage';
 import { EinfuegenMenue, LassoMenue } from './LassoMenue';
-import { knopfFuer } from './leisteTreffer';
+import { knopfFuer, schutzstreifenVon } from './leisteTreffer';
 import { useMitlesen, type PruefenHooks } from './Lesemarken';
 import type { Neighbors, NeighborSpec } from './neighbors';
 import { PageSession, previewStrokes, type Phase } from './pageSession';
@@ -258,6 +258,8 @@ export function PageView(p: Props) {
   const readOnly = p.readOnly || locked;
   const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
+  /** Die Leiste mit den Werkzeugen. Ohne sie (Vollbild, nur ansehen) ist `current` null. */
+  const leiste = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const cards = useRef<HTMLDivElement>(null);
   const surface = useRef<InkSurface | null>(null);
@@ -397,6 +399,17 @@ export function PageView(p: Props) {
       onHinweis: (text) => setLassoHinweis({ text }),
       onEinfuegenOrt: (at) => {
         einfuegenOrt.value = at;
+      },
+      // Gleich unter der Werkzeugleiste liegt auf der Fläche der Schutzstreifen: Ein Stifttipp dort gilt dem nächsten Knopf darüber
+      // (`knopfFuer`, wie auf dem Rand der Leiste) und hinterlässt auf der Seite nichts. Ohne Leiste (Vollbild) gibt es keinen.
+      schutzstreifen: () => (leiste.current ? schutzstreifenVon(leiste.current.getBoundingClientRect()) : null),
+      onStreifenTipp: (x, y) => {
+        const knopf = leiste.current && knopfFuer(leiste.current, x, y);
+        if (!knopf) return false;
+        knopf.click();
+        // Wie beim Rand der Leiste: Ein Klick, den Safari aus dem Tipp danach noch macht, löst nichts mehr aus.
+        schluckeKlickNachStift();
+        return true;
       },
       noInk: layout.cards.map((card) => card.rect),
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
@@ -678,7 +691,6 @@ export function PageView(p: Props) {
   // Die Leiste mit den Werkzeugen. Ein Stift, der auf ihrem Rand aufsetzt (nicht auf einem Knopf: Rand oben und unten, Abstände,
   // Trennlinien), meldet dem Tor sein Aufsetzen und Abheben wie auf einem Knopf. War es ein Tipp (er kam auf dem ganzen Weg nie
   // `TAP_SLOP_PX` weit, wie beim Lasso), gilt er für den nächsten Knopf, höchstens 16 Punkte von dort, wo er aufsetzte (`knopfFuer`).
-  const leiste = useRef<HTMLDivElement>(null);
   /** Der Stift, der auf dem Rand der Leiste aufsetzte, wo (Bildschirmpunkte) und wie weit er sich seitdem davon entfernt hat. */
   const randTipp = useRef<{ id: number; x: number; y: number; weit: number } | null>(null);
   const randAuf = (e: PointerEvent) => {

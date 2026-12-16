@@ -1,10 +1,11 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { openSeeded } from './helpers/app';
-import { centerOf, pen } from './helpers/pointer';
+import { centerOf, pen, touch, viewOf } from './helpers/pointer';
 
 // Die Knöpfe der Werkzeugleiste mit dem Stift: Er löst beim Abheben aus, auch knapp neben dem Knopf (auf dem Rand der Leiste oder an
 // einer Trennlinie). Den Klick, den Safari nach dem Stift noch schickt, ahmt der Test mit `detail` 1 nach: Er löst nichts ein zweites
-// Mal aus. Maus und Tastatur gehen wie bisher.
+// Mal aus. Maus und Tastatur gehen wie bisher. Gleich unter der Leiste liegt auf der Fläche ein Schutzstreifen (12 Punkte): Ein
+// Stifttipp dort gilt dem Knopf darüber und hinterlässt auf der Seite nichts, ein Strich von dort beginnt an seinem Aufsetzpunkt.
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben. */
 const test = base.extend<{ browserErrors: void }>({
@@ -138,4 +139,207 @@ test('mouse and keyboard still work', async ({ page }) => {
   await tool(page, 'Kugelschreiber').focus();
   await page.keyboard.press('Enter');
   await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+});
+
+// ---------- Schutzstreifen unter der Leiste ----------
+
+/** Die Schreibfläche: Die Stift-Helfer schicken ihre Ereignisse direkt an sie, Orte in Bildschirmpunkten. */
+const SURFACE = '.flaeche';
+
+const strokes = (page: Page) => page.evaluate(() => window.__notizbuch.currentPage().strokes);
+const einfuegen = (page: Page) => page.getByRole('toolbar', { name: 'Einfügen' });
+
+/** Ein Stifttipp auf die Fläche: Aufsetzen und Abheben an derselben Stelle (Bildschirmpunkte). */
+async function tapSurface(page: Page, x: number, y: number): Promise<void> {
+  await pen(page).downOn(SURFACE, x, y);
+  await pen(page).upOn(SURFACE, x, y);
+}
+
+/**
+ * Ein Ereignis des Stifts an die Fläche, das die Stift-Helfer nicht schicken, mit seiner Kennung aus helpers/pointer.ts: Das System
+ * bricht ihn ab (`pointercancel`), oder er schwebt (`pointermove` ohne Taste und ohne Druck). Ort in Bildschirmpunkten.
+ */
+const penEvent = (page: Page, type: 'pointercancel' | 'pointermove', x: number, y: number) =>
+  page.evaluate(
+    ({ sel, type: t, x: cx, y: cy }) => {
+      const ev = { pointerId: 11, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons: 0, pressure: 0, bubbles: true, composed: true };
+      document.querySelector(sel)!.dispatchEvent(new PointerEvent(t, ev));
+    },
+    { sel: SURFACE, type, x, y },
+  );
+
+/**
+ * Schiebt die Seite mit dem Finger 60 Einheiten nach oben: Unter der Leiste liegt dann statt des Spalts vor dem Vortag der Kopf der
+ * Tagesseite, Papier über den Karten (die erst bei 144 beginnen). Prüft das mit `toClient` und gibt die Unterkante der Leiste zurück.
+ */
+async function paperBelowBar(page: Page): Promise<number> {
+  await touch(page).stroke([
+    [600, 400],
+    [600, 340],
+  ]);
+  const leiste = await boxOf(page, LEISTE);
+  const bottom = leiste.y + leiste.height;
+  const [oben, unten] = await page.evaluate(
+    (b) => {
+      const o = window.__notizbuch.toClient(0, 0);
+      const s = window.__notizbuch.toClient(0, 1).y - o.y;
+      return [(b - o.y) / s, (b + 12 - o.y) / s];
+    },
+    bottom,
+  );
+  expect(oben).toBeGreaterThan(0);
+  expect(unten).toBeLessThan(144);
+  return bottom;
+}
+
+test('a pen tap just below the eraser chooses it and draws nothing', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const eraser = await centerOf(page, toolAt('Radierer'));
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+  await tapSurface(page, eraser.x, bottom + 6);
+  await expect(tool(page, 'Radierer')).toHaveAttribute('aria-pressed', 'true');
+  expect(await strokes(page)).toEqual([]);
+  // Gegenprobe: 20 Punkte unter der Leiste ist kein Schutzstreifen mehr. Mit dem Kugelschreiber malt derselbe Tipp dort einen Punkt.
+  await tool(page, 'Kugelschreiber').click();
+  await tapSurface(page, eraser.x, bottom + 20);
+  expect(await strokes(page)).toHaveLength(1);
+});
+
+test('with the eraser a tap below the pen button erases nothing', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const kugel = await centerOf(page, toolAt('Kugelschreiber'));
+  // Ein Strich, der im Schutzstreifen unter dem Kugelschreiber beginnt und nach unten läuft.
+  const start = { x: kugel.x, y: bottom + 6 };
+  await pen(page).downOn(SURFACE, start.x, start.y);
+  for (const dy of [10, 20, 30]) await pen(page).moveOn(SURFACE, start.x, start.y + dy);
+  await pen(page).upOn(SURFACE, start.x, start.y + 30);
+  const vorher = await strokes(page);
+  expect(vorher).toHaveLength(1);
+  await tool(page, 'Radierer').click();
+  await expect(tool(page, 'Radierer')).toHaveAttribute('aria-pressed', 'true');
+  // Genau auf den Anfang des Strichs im Streifen: Der Tipp gilt dem Kugelschreiber darüber, radiert wird nichts.
+  await tapSurface(page, start.x, start.y);
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+  expect(await strokes(page)).toEqual(vorher);
+});
+
+test('a stroke that starts in the strip is drawn from its start', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const kugel = await centerOf(page, toolAt('Kugelschreiber'));
+  // Drei schnelle Schritte zu 4 Punkten nach unten: Erst der dritte kommt weiter als ein Tipp (10 Punkte).
+  const start = { x: kugel.x, y: bottom + 6 };
+  await pen(page).downOn(SURFACE, start.x, start.y);
+  for (const dy of [4, 8, 12]) await pen(page).moveOn(SURFACE, start.x, start.y + dy);
+  await pen(page).upOn(SURFACE, start.x, start.y + 12);
+  const [strich, ...mehr] = await strokes(page);
+  expect(mehr).toEqual([]);
+  const [anfang, ende] = await page.evaluate(
+    (pts) => pts.map((p) => window.__notizbuch.toClient(p.x, p.y)),
+    [strich.pts[0], strich.pts[strich.pts.length - 1]],
+  );
+  expect(Math.hypot(anfang.x - start.x, anfang.y - start.y)).toBeLessThanOrEqual(1);
+  expect(Math.hypot(ende.x - start.x, ende.y - start.y - 12)).toBeLessThanOrEqual(1);
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('with the lasso a tap in the strip goes to the bar, not to Einfügen', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  // Etwas kopieren: einen Strich im Kopf der Seite (unter dem Streifen) einkreisen und auf „Kopieren“ tippen.
+  await pen(page).stroke([
+    [800, 90],
+    [860, 110],
+  ]);
+  await tool(page, 'Lasso').click();
+  await pen(page).stroke([
+    [780, 80],
+    [880, 80],
+    [880, 120],
+    [780, 120],
+    [780, 80],
+  ]);
+  await page.getByRole('toolbar', { name: 'Auswahl' }).getByRole('button', { name: 'Kopieren', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Kopiert' })).toBeVisible();
+  // Ein Tipp neben der Auswahl beendet sie nur. Der nächste Tipp auf die Seite öffnete das Menü „Einfügen“.
+  await pen(page).tap(300, 100);
+  expect(await page.evaluate(() => window.__notizbuch.auswahl())).toBeNull();
+  const kugel = await centerOf(page, toolAt('Kugelschreiber'));
+  await tapSurface(page, kugel.x, bottom + 6);
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+  await expect(einfuegen(page)).toHaveCount(0);
+});
+
+test('a tap in the strip with no button above stays a tap on the page', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  // Rechts neben den Werkzeugen ist die Leiste leer: Darunter liegt kein Knopf in 16 Punkten.
+  const werkzeuge = await boxOf(page, '.werkzeuge');
+  const leiste = await boxOf(page, LEISTE);
+  await countClicks(page);
+  await tapSurface(page, (werkzeuge.x + werkzeuge.width + leiste.x + leiste.width) / 2, bottom + 6);
+  expect(await strokes(page)).toHaveLength(1);
+  expect(await clicks(page)).toBe(0);
+});
+
+test('while the pen rests in the strip a finger is the hand, and a cancelled contact leaves nothing', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const eraser = await centerOf(page, toolAt('Radierer'));
+  const vorher = await viewOf(page);
+  await pen(page).downOn(SURFACE, eraser.x, bottom + 6);
+  // Das Tor gegen Handballen weiß schon beim Aufsetzen vom Stift: Ein Finger, der jetzt zieht, ist die Hand und schiebt nichts.
+  await touch(page).stroke([
+    [600, 400],
+    [600, 340],
+  ]);
+  expect(await viewOf(page)).toEqual(vorher);
+  // Das System bricht den Stift ab: kein Punkt, kein Knopf.
+  await countClicks(page);
+  await penEvent(page, 'pointercancel', eraser.x, bottom + 6);
+  expect(await strokes(page)).toEqual([]);
+  expect(await clicks(page)).toBe(0);
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+  // Das Tor hat auch das Ende erfahren: Nach der Pause für die Hand schiebt ein Finger die Seite wieder.
+  await page.waitForTimeout(300);
+  await touch(page).stroke([
+    [600, 400],
+    [600, 340],
+  ]);
+  expect((await viewOf(page)).y).toBeLessThan(vorher.y);
+});
+
+test('a pen in the strip that hovers again without a lift leaves nothing', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const eraser = await centerOf(page, toolAt('Radierer'));
+  await countClicks(page);
+  await pen(page).downOn(SURFACE, eraser.x, bottom + 6);
+  // Sein Abheben kommt nie an, und er schwebt schon 30 Punkte tiefer: Das war kein Strich und kein Tipp für die Leiste.
+  await penEvent(page, 'pointermove', eraser.x, bottom + 36);
+  // Der nächste Stifttipp tiefer auf der Seite malt nur seinen eigenen Punkt.
+  await tapSurface(page, eraser.x, bottom + 60);
+  const [punkt, ...mehr] = await strokes(page);
+  expect(mehr).toEqual([]);
+  expect(punkt.pts).toHaveLength(1);
+  expect(await clicks(page)).toBe(0);
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the click Safari sends after a pen tap in the strip does not act again', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const fueller = tool(page, 'Füllfeder');
+  // Mit der Maus gewählt. Der Stifttipp im Streifen unter der Füllfeder öffnet dann ihr Fenster. Safari macht aus dem Tipp vielleicht
+  // noch einen eigenen Klick auf den Knopf daneben: Der schlösse das Fenster sonst gleich wieder.
+  await fueller.click();
+  await expect(fueller).toHaveAttribute('aria-expanded', 'false');
+  const knopf = await centerOf(page, toolAt('Füllfeder'));
+  await tapSurface(page, knopf.x, bottom + 6);
+  await expect(fueller).toHaveAttribute('aria-expanded', 'true');
+  await fueller.dispatchEvent('click', { detail: 1 });
+  await expect(fueller).toHaveAttribute('aria-expanded', 'true');
+  expect(await strokes(page)).toEqual([]);
 });
