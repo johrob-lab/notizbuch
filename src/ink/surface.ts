@@ -309,7 +309,7 @@ export class InkSurface {
 
   // Werkzeug
   private readOnly: boolean;
-  private tool: 'pen' | 'eraser' = 'pen';
+  private tool: 'pen' | 'eraser' | 'lasso' = 'pen';
   private pen: PenKind = 'kugel';
   private color: InkColor = 'schwarz';
   private widthMm = WIDTH_MM.mittel;
@@ -508,8 +508,8 @@ export class InkSurface {
     this.changed();
   }
 
-  /** Stift oder Radierer. Ein anderes Werkzeug blendet die Spitze beim Schweben aus. */
-  setTool(t: 'pen' | 'eraser'): void {
+  /** Stift, Radierer oder Lasso. Ein anderes Werkzeug blendet die Spitze beim Schweben aus. */
+  setTool(t: 'pen' | 'eraser' | 'lasso'): void {
     if (t !== this.tool) this.hideTip();
     this.tool = t;
   }
@@ -1213,6 +1213,8 @@ export class InkSurface {
   }
 
   private beginDraw(e: PointerEvent): void {
+    // Das Lasso schreibt und radiert nichts und misst nichts (die Schlinge kommt mit der Auswahl).
+    if (this.tool === 'lasso') return;
     const pos = this.local(e);
     // Ob der Stift auf freier Seite aufsetzt, fragt die Fläche wie bei jedem weiteren Punkt (siehe `Drawing`, `entersCard`).
     const free = !verdeckt(e.clientX, e.clientY);

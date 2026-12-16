@@ -131,14 +131,16 @@ test('the toolbar stays one row with Frag Claude and Prüfen', async ({ page }) 
   await openSeeded(page, DAY, WITH_KEY);
   await expect(checkButton(page)).toHaveCount(1);
   // Die iPads im Hochformat und quer, dazu die Grenzen, an denen die Leiste zusammenrückt (799 und 800, 899 und 900 Punkte).
-  for (const width of [744, 768, 799, 800, 810, 820, 834, 899, 900, 1180]) {
+  for (const width of [744, 768, 799, 800, 810, 820, 834, 899, 900, 1023, 1024, 1180]) {
     await page.setViewportSize({ width, height: 1133 });
-    for (const tool of ['Radierer', 'Kugelschreiber']) {
+    for (const tool of ['Radierer', 'Kugelschreiber', 'Lasso']) {
       const chosen = page.locator('.werkzeuge').getByRole('button', { name: tool, exact: true });
       await chosen.click();
       await expect(chosen).toHaveAttribute('aria-pressed', 'true');
       const at = `${width} Punkte, ${tool}`;
-      expect((await box(page, '.leiste')).height, at).toBe(61);
+      // Die einzige Ausnahme: Auf dem iPad mini (744) passen mit einem Stift und beiden KI-Knöpfen 17 Knöpfe zu 44 Punkten nicht in eine Zeile.
+      const twoLines = width === 744 && tool === 'Kugelschreiber';
+      expect((await box(page, '.leiste')).height, at).toBe(twoLines ? 109 : 61);
       const ask = (await askButton(page).boundingBox())!;
       const check = (await checkButton(page).boundingBox())!;
       const undo = (await page.getByRole('button', { name: 'Rückgängig', exact: true }).boundingBox())!;
@@ -148,9 +150,15 @@ test('the toolbar stays one row with Frag Claude and Prüfen', async ({ page }) 
         expect(shown.x + shown.width, at).toBeLessThanOrEqual(width);
         expect(shown.y + shown.height, at).toBeLessThanOrEqual(1133);
         expect([shown.width, shown.height], at).toEqual([44, 44]);
-        expect(shown.y, at).toBe(undo.y);
       }
-      expect(ask.x + ask.width, at).toBeLessThanOrEqual(check.x);
+      expect(ask.y, at).toBe(undo.y);
+      if (twoLines) {
+        expect(check.y, at).toBeGreaterThan(undo.y);
+        expect(check.x, at).toBe(ask.x);
+      } else {
+        expect(check.y, at).toBe(undo.y);
+        expect(ask.x + ask.width, at).toBeLessThanOrEqual(check.x);
+      }
     }
   }
 });

@@ -29,6 +29,13 @@ test('initInkPrefs fills gaps and ignores garbage', () => {
   expect(inkPrefs.value).toEqual({ ...DEFAULT_INK, tool: 'eraser' });
 });
 
+test('a stored lasso stays the lasso, an unknown tool becomes the pen', () => {
+  initInkPrefs({ ...settings, ink: { tool: 'lasso' } as never });
+  expect(inkPrefs.value.tool).toBe('lasso');
+  initInkPrefs({ ...settings, ink: { tool: 'schere' } as never });
+  expect(inkPrefs.value.tool).toBe('pen');
+});
+
 test('setInkPrefs saves once after 500 ms', async () => {
   initInkPrefs(settings, store);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });

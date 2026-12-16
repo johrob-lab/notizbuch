@@ -72,6 +72,13 @@ test('Prüfen is in the ring only with Frag Claude and the hooks for it, and its
   expect(umschalten).toHaveBeenCalledTimes(1);
 });
 
+test('the quick switch goes from the lasso to the pen', () => {
+  const { o } = setup();
+  inkPrefs.value = { ...DEFAULT_INK, tool: 'lasso' };
+  inkTools(o).quick.onToggle();
+  expect(inkPrefs.value.tool).toBe('pen');
+});
+
 test('the quick switch toggles between pen and eraser', () => {
   const { o } = setup();
   inkTools(o).quick.onToggle();

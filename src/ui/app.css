@@ -187,46 +187,64 @@ body {
 }
 
 /*
- * Mit „Frag Claude“ und „Prüfen“ braucht die Zeile der Werkzeuge 112 Punkte mehr, mit dem Radierer (Wörter statt Zeichen) bis etwa
- * 866 Punkte Breite (am 28.11. gemessen). Bis 899 Punkte (iPad mini, die iPads mit 10,2 bis 11 Zoll im Hochformat) rücken darum
- * Rand und Abstände zusammen, bis 799 Punkte (iPad mini) mit „Prüfen“ dazu die Trennlinien und die Wortknöpfe des Radierers, damit
- * alles in einer Zeile bleibt. Die Knöpfe bleiben 44 x 44.
+ * Enge Abstände bis 1023 Punkte für jede Leiste mit Werkzeugen, mit und ohne „Frag Claude“: Mit dem Lasso hat sie einen Knopf mehr,
+ * und mit Radierer, „Frag Claude“ und „Prüfen“ braucht die Zeile mit weiten Abständen etwa 930 Punkte. Unter 800 Punkten (iPad mini)
+ * sind die Wortknöpfe des Radierers kurz, und mit „Prüfen“ rückt die Leiste noch enger (Rand 4, kein Spaltenabstand). Auf dem iPad
+ * mini (744 Punkte) passen mit einem Stift (vier Farben, drei Breiten) und beiden KI-Knöpfen 17 Knöpfe zu 44 Punkten nicht in eine
+ * Zeile: „Prüfen“ steht dort in einer zweiten Zeile rechts. Alle anderen Breiten und Werkzeuge bleiben einzeilig (Höhe 61).
+ * Die Knöpfe bleiben 44 x 44.
  */
-@media (max-width: 899px) {
-  .leiste:has(> .frag-claude) {
-    column-gap: 8px;
+@media (max-width: 1023px) {
+  .leiste:has(.werkzeuge) {
+    column-gap: 4px;
     padding-right: max(8px, env(safe-area-inset-right));
     padding-left: max(8px, env(safe-area-inset-left));
   }
 
-  .leiste:has(> .frag-claude) .werkzeuge {
-    gap: 2px;
-  }
-
-  .leiste:has(> .frag-claude) .grp {
+  .leiste:has(.werkzeuge) .werkzeuge {
     gap: 0;
   }
 
-  .leiste:has(> .frag-claude) .sep {
-    margin: 0 2px;
+  .leiste:has(.werkzeuge) .grp {
+    gap: 0;
+  }
+
+  .leiste:has(.werkzeuge) .sep {
+    margin: 0;
+  }
+
+  .leiste:has(.werkzeuge) .tb.text {
+    padding: 0 6px;
   }
 }
 
 @media (max-width: 799px) {
   .leiste:has(> .pruefen) {
-    column-gap: 4px;
+    column-gap: 0;
+    padding-right: max(4px, env(safe-area-inset-right));
+    padding-left: max(4px, env(safe-area-inset-left));
+  }
+}
+
+/* Bricht „Prüfen“ in die zweite Zeile um, steht es rechts unter „Frag Claude“. Mit „Frag Claude“ in der Zeile nimmt dessen Rand den freien Platz. */
+@media (min-width: 744px) and (max-width: 799px) {
+  .leiste:has(> .frag-claude) {
+    justify-content: flex-end;
+  }
+}
+
+/* Die Wortknöpfe des Radierers: ganz ausgeschrieben, unter 800 Punkten kurz („Strich“, „Stück“). */
+.tb.text .kurz {
+  display: none;
+}
+
+@media (max-width: 799px) {
+  .tb.text .lang {
+    display: none;
   }
 
-  .leiste:has(> .pruefen) .werkzeuge {
-    gap: 0;
-  }
-
-  .leiste:has(> .pruefen) .sep {
-    margin: 0;
-  }
-
-  .leiste:has(> .pruefen) .tb.text {
-    padding: 0 6px;
+  .tb.text .kurz {
+    display: inline;
   }
 }
 

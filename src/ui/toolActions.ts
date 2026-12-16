@@ -59,7 +59,9 @@ export function toolActions(o: Options): { inner: ActionButton[]; outer: ActionB
   const outer: ActionButton[] = [];
 
   if (o.canWrite) {
-    if (ink.tool === 'eraser') {
+    if (ink.tool === 'lasso') {
+      // Mit dem Lasso gibt es keine Farben, Breiten oder Größen: Das Rad hat innen keine Knöpfe.
+    } else if (ink.tool === 'eraser') {
       for (const z of ERASER_SIZES) {
         inner.push({ key: `eraserSize:${z.id}`, action: { kind: 'eraserSize', size: z.id }, group: 'radiergroesse', label: z.name, pressed: ink.eraserSize === z.id });
       }
@@ -80,6 +82,7 @@ export function toolActions(o: Options): { inner: ActionButton[]; outer: ActionB
     }
     outer.push(
       { key: 'tool:eraser', action: { kind: 'tool', tool: 'eraser' }, group: 'werkzeug', label: 'Radierer', pressed: ink.tool === 'eraser' },
+      { key: 'tool:lasso', action: { kind: 'tool', tool: 'lasso' }, group: 'werkzeug', label: 'Lasso', pressed: ink.tool === 'lasso' },
       { key: 'undo', action: { kind: 'undo' }, group: 'verlauf', label: 'Rückgängig', disabled: !o.canUndo, keepsOpen: true },
       { key: 'redo', action: { kind: 'redo' }, group: 'verlauf', label: 'Wiederholen', disabled: !o.canRedo, keepsOpen: true },
     );
