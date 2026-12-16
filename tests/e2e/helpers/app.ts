@@ -25,6 +25,10 @@ declare global {
       neighborBackground(side: 'above' | 'below'): string | null;
       /** Die Messung der Schreibverzögerung (Bewegungen, Arbeit, Bilder), ohne eingeschaltete Messung alles 0. */
       meterSummary(): { events: number; workAvg: number; workMax: number; frameAvg: number; ptsMax: number };
+      /** Die Auswahl des Lassos: die Ids ihrer Striche in der Reihenfolge der Seite und ihr Rahmen (Seiteneinheiten), ohne Auswahl `null`. */
+      auswahl(): { ids: string[]; box: [number, number, number, number] } | null;
+      /** Wie oft die Fläche die Seite mit ihren Strichen auf die Grundebene gezeichnet hat (ohne das Bild beim Zoomen voller Seiten). */
+      grundBilder(): number;
     };
   }
 }

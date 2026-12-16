@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { KEIN_UMBAU } from '../../src/ink/lasso';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { FAILURE_TEXT, type Usage } from '../../src/ki/claude';
@@ -11,6 +12,7 @@ import { ABLEHNUNG_TEXT, LESEN, Mitleser, stiftRuht, type SeitenQuelle } from '.
 import { openLeseSpeicher, type GeleseneZeile, type LeseSpeicher } from '../../src/lesen/speicher';
 import { WOERTERBUCH_PFAD } from '../../src/lesen/woerterbuch';
 import type { LeseFeld } from '../../src/lesen/zeilen';
+import type { Rect } from '../../src/pages/layouts';
 
 // Der Mitleser mit falscher Engine (Dateien in einer Map), falschem Lesen und falschem Bild. Alles erfunden. Die Datenbank liegt im
 // Speicher (fake-indexeddb), pro Test eine frische. Falsch sind nur setTimeout und Date: fake-indexeddb arbeitet mit setImmediate
@@ -1071,4 +1073,449 @@ test('der Speicher öffnet neu, wenn Safari die Verbindung beendet', async () =>
   verbindung!.close();
   await eigener.zaehle('2026-11', 1.5);
   expect(await eigener.zaehler('2026-11')).toEqual({ zeilen: 1, cents: 1.5 });
+});
+
+// Das Lasso baut Striche um (neue Ids, verschoben, größer oder umgefärbt): Die Lesungen ziehen mit, ohne dass Claude noch einmal liest.
+
+/** Ein Rahmen um `dy` Einheiten tiefer. */
+const tiefer = ([x, y, w, h]: Rect, dy: number): Rect => [x, y + dy, w, h];
+
+test('umziehen adds the moved line with new ids and boxes and keeps the old one', async () => {
+  const { m, aufrufe } = await mitleser({
+    antwort: () => ({
+      ok: true,
+      lesung: {
+        zeile: 'Mustr Weg',
+        woerter: [
+          { nr: 1, text: 'Mustr', sicher: false },
+          { nr: 2, text: 'Weg', sicher: true },
+        ],
+        zusammen: [],
+      },
+      usage: USAGE,
+    }),
+  });
+  const s = seite(m);
+  s.schreibe(strich('a', 0, 10));
+  s.schreibe(strich('b', 0, 60));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  const alt = m.zeilen(PFAD).value[0];
+  expect(alt).toMatchObject({ schluessel: 'a b', striche: ['a', 'b'], woerter: ['a', 'b'], marken: [{ striche: ['a'], text: 'Mustr', art: 'unsicher' }] });
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 1);
+
+  // Das Lasso hat beide Striche 50 Einheiten tiefer gezogen, sie heißen jetzt x und y.
+  m.umziehen(PFAD, { ids: new Map([['a', 'x'], ['b', 'y']]), umbau: { ...KEIN_UMBAU, dy: 50 } });
+  const neu: GeleseneZeile = {
+    ...alt,
+    schluessel: 'x y',
+    striche: ['x', 'y'],
+    box: tiefer(alt.box, 50),
+    woerter: ['x', 'y'],
+    marken: [{ ...alt.marken[0], striche: ['x'], box: tiefer(alt.marken[0].box, 50) }],
+  };
+  await bis(() => m.zeilen(PFAD).value.length === 2);
+  expect(m.zeilen(PFAD).value).toEqual([alt, neu]);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 2);
+  expect((await speicher.seite(PFAD)).zeilen).toEqual([alt, neu]);
+  expect(aufrufe).toHaveLength(1);
+});
+
+test('umziehen leaves a line alone when not all its strokes moved', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.schreibe(strich('a', 0, 10));
+  s.schreibe(strich('b', 0, 60));
+  s.schreibe(strich('c', 2));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zeilen(PFAD).value.length === 2);
+  const vorher = m.zeilen(PFAD).value;
+  expect(vorher.map((z) => z.schluessel)).toEqual(['a b', 'c']);
+
+  // Von der ersten Zeile geht nur a mit, die zweite ganz.
+  m.umziehen(PFAD, { ids: new Map([['a', 'x'], ['c', 'z']]), umbau: { ...KEIN_UMBAU, dx: 30 } });
+  await bis(() => m.zeilen(PFAD).value.length === 3);
+  expect(m.zeilen(PFAD).value.slice(0, 2)).toEqual(vorher);
+  expect(m.zeilen(PFAD).value.map((z) => z.schluessel)).toEqual(['a b', 'c', 'z']);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 3);
+  expect((await speicher.seite(PFAD)).zeilen.map((z) => z.schluessel)).toEqual(['a b', 'c', 'z']);
+  expect(aufrufe).toHaveLength(2);
+});
+
+test('umziehen also moves ignored words', async () => {
+  await speicher.setzeSeite(PFAD, { zeilen: [], ignoriert: ['a b', 'c d'] });
+  const { m, aufrufe } = await mitleser();
+  const ignoriert = m.ignoriert(PFAD);
+  await bis(() => ignoriert.value.size === 2);
+
+  // Ein Wort zieht mit, wenn alle seine Striche mitgehen, auch ohne gelesene Zeile: Aus „a b“ wird „x y“. Von „c d“ geht nur c mit.
+  m.umziehen(PFAD, { ids: new Map([['a', 'x'], ['b', 'y'], ['c', 'z']]), umbau: { ...KEIN_UMBAU, dy: 50 } });
+  await bis(() => ignoriert.value.size === 3);
+  expect([...ignoriert.value]).toEqual(['a b', 'c d', 'x y']);
+  await bis(async () => (await speicher.seite(PFAD)).ignoriert.length === 3);
+  expect(await speicher.seite(PFAD)).toEqual({ zeilen: [], ignoriert: ['a b', 'c d', 'x y'] });
+  expect(aufrufe).toHaveLength(0);
+});
+
+test('a line waiting to be read is read at its new place', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(1000);
+
+  // Das Lasso zieht a zwei Zeilen tiefer, im selben Feld mit derselben Zeit: Die Seite zeigt nur noch x.
+  s.striche.splice(0, 1, strich('x', 2, 10, a.t));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: { ...KEIN_UMBAU, dy: 84 } });
+  await bis(() => wartendIst(['a', 'x']));
+  // Die Zeile geht, wann sie ohnehin gegangen wäre, 4 s nach dem Strich.
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs - 1000 - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['x']);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zeilen(PFAD).value[0]).toMatchObject({ schluessel: 'x', striche: ['x'] });
+  await bis(() => wartendIst([]));
+});
+
+test('a line already due is read at its new place', async () => {
+  const { m, aufrufe } = await mitleser();
+  const p = stift();
+  const s = seite(m, [FELD], p.ruht);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  p.ab();
+  // Der Stift schreibt gleich woanders weiter: Die Zeile mit a wird fällig, gebaut wird sie erst, wenn er ruht.
+  p.auf();
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await ruhig();
+  expect(s.gelesen).toBe(0);
+
+  s.striche.splice(0, 1, strich('x', 2, 10, a.t));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: { ...KEIN_UMBAU, dy: 84 } });
+  await bis(() => wartendIst(['a', 'x']));
+  p.ab();
+  await vi.advanceTimersByTimeAsync(LESEN.stiftRuhtMs + LESEN.stiftWarteMs);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['x']);
+});
+
+test('a line waiting in the queue is read at its new place', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 1 ? { ok: false, grund: 'offline', usage: null } : ok(a.n)) });
+  const s = seite(m);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
+  await ruhig();
+
+  s.striche.splice(0, 1, strich('x', 2, 10, a.t));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: { ...KEIN_UMBAU, dy: 84 } });
+  // Sie wartet jetzt als Zeile am neuen Ort, gefragt wird erst, wenn das Netz zurück ist.
+  await bis(() => wartendIst(['x']));
+  expect(aufrufe).toHaveLength(1);
+  m.online();
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs * 2);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['a', 'x']);
+  expect(m.zeilen(PFAD).value.map((z) => z.schluessel)).toEqual(['x']);
+  expect(await wartendIst([])).toBe(true);
+});
+
+test('a waiting line dragged into another field is read there', async () => {
+  const ziele: LeseFeld = { id: 'ziele', rect: [700, 100, 400, 420], label: 'Ziele', linien: { start: 100, abstand: 42 } };
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m, [FELD, ziele]);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(1000);
+
+  // Im anderen Feld bekommt der Strich die Zeit der Aktion (Zeitregel des Lassos), sie liegt nach dem letzten Stiftstrich.
+  s.striche.splice(0, 1, strich('x', 0, 710, Date.now()));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: { ...KEIN_UMBAU, dx: 700 } });
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['x']);
+  expect(kontext(aufrufe[0])).toContain('Feld: Ziele');
+});
+
+test('writing on at the new place waits for that line as usual', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(1000);
+  s.striche.splice(0, 1, strich('x', 2, 10, a.t));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: { ...KEIN_UMBAU, dy: 84 } });
+  await vi.advanceTimersByTimeAsync(1000);
+
+  // In der Zeile am neuen Ort wird weitergeschrieben: Sie geht 4 s nach dem letzten Strich, nicht nach der Regel für eine andere Zeile.
+  s.schreibe(strich('b', 2, 40));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['x b']);
+});
+
+test('umziehen waits for the page entry to load and asks Claude nothing', async () => {
+  await speicher.setzeSeite(PFAD, { zeilen: [ALT], ignoriert: [] });
+  // Der Eintrag der Seite lädt erst, wenn der Test es freigibt.
+  let freigeben!: () => void;
+  const haengt = new Promise<void>((resolve) => (freigeben = resolve));
+  const laden = speicher.seite.bind(speicher);
+  vi.spyOn(speicher, 'seite').mockImplementationOnce(async (path) => {
+    await haengt;
+    return laden(path);
+  });
+  const { m, aufrufe } = await mitleser();
+  const zeilen = m.zeilen(PFAD); // die offene Seite will ihre Lesungen, der Eintrag lädt noch
+  m.umziehen(PFAD, { ids: new Map([['alt', 'neu']]), umbau: { ...KEIN_UMBAU, dx: 100 } });
+  await ruhig();
+  expect(zeilen.value).toEqual([]);
+
+  freigeben();
+  await bis(() => zeilen.value.length === 2);
+  const neu: GeleseneZeile = { ...ALT, schluessel: 'neu', striche: ['neu'], box: [109.5, 193.5, 21, 21], woerter: ['neu'] };
+  expect(zeilen.value).toEqual([ALT, neu]);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 2);
+  expect(await speicher.seite(PFAD)).toEqual({ zeilen: [ALT, neu], ignoriert: [] });
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  expect(await wartendIst([])).toBe(true);
+});
+
+test('a stopped Mitleser moves nothing', async () => {
+  await speicher.setzeSeite(PFAD, { zeilen: [ALT], ignoriert: ['alt'] });
+  const { m } = await mitleser();
+  seite(m).schreibe(strich('a', 0));
+  await bis(() => wartendIst(['a']));
+  // Gestoppt, während umziehen noch auf den Eintrag der Seite wartet, und danach noch einmal umgezogen.
+  m.umziehen(PFAD, { ids: new Map([['alt', 'neu']]), umbau: KEIN_UMBAU });
+  m.stop();
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: KEIN_UMBAU });
+  await ruhig();
+  expect(await speicher.seite(PFAD)).toEqual({ zeilen: [ALT], ignoriert: ['alt'] });
+  expect(await wartendIst(['a'])).toBe(true);
+});
+
+// Umgefärbt wird nur, was die Farbe noch nicht hat. Die Striche der Auswahl, die gleich bleiben, zeigen im Umzug auf sich selbst.
+
+test('a read line whose strokes partly point to themselves moves along, a line that only points to itself is not copied', async () => {
+  await speicher.setzeSeite(PFAD, { zeilen: [], ignoriert: ['a b'] });
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.schreibe(strich('a', 0, 10));
+  s.schreibe(strich('b', 0, 60));
+  s.schreibe(strich('c', 2));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zeilen(PFAD).value.length === 2);
+
+  // a wurde blau und heißt jetzt x, b und c waren schon blau.
+  m.umziehen(PFAD, { ids: new Map([['a', 'x'], ['b', 'b'], ['c', 'c']]), umbau: KEIN_UMBAU });
+  await bis(() => m.zeilen(PFAD).value.length > 2);
+  await ruhig();
+  expect(m.zeilen(PFAD).value.map((z) => z.schluessel)).toEqual(['a b', 'c', 'b x']);
+  expect(m.zeilen(PFAD).value[2].striche).toEqual(['x', 'b']);
+  expect([...m.ignoriert(PFAD).value]).toEqual(['a b', 'b x']);
+  await bis(async () => (await speicher.seite(PFAD)).zeilen.length === 3);
+  expect(aufrufe).toHaveLength(2);
+});
+
+test('a line waiting in the queue whose strokes only point to themselves stays as it is', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 1 ? { ok: false, grund: 'offline', usage: null } : ok(a.n)) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
+  await ruhig();
+  const gelesen = s.gelesen;
+
+  // a hatte die Farbe schon: Die Zeile wird nicht neu gebaut.
+  m.umziehen(PFAD, { ids: new Map([['a', 'a']]), umbau: KEIN_UMBAU });
+  await ruhig();
+  expect(s.gelesen).toBe(gelesen);
+  m.online();
+  await bis(() => aufrufe.length === 2);
+  expect(aufrufe.map(linie)).toEqual(['a', 'a']);
+});
+
+// Alte Schrift geht nie an Claude, auch nicht, wenn das Lasso sie in ein anderes Feld oder auf eine andere Seite bringt: Dort hat sie die
+// Zeit der Aktion, und die Seite sperrt diese Zeit.
+
+/** Ein Feld rechts neben den Notizen. */
+const ZIELE: LeseFeld = { id: 'ziele', rect: [700, 100, 400, 420], label: 'Ziele', linien: { start: 100, abstand: 42 } };
+const QUELLE = '07 Anhänge/Notizbuch/2026/2026-11-27 Tag.svg';
+/** Eine Zeit in einem Zeitraum von früher, in dem „Prüfen“ an war (siehe `frueherAn`). */
+const FRUEHER = START.getTime() - 30_000;
+const frueherAn = () => speicher.setzeZeitraeume([{ von: FRUEHER - 1000, bis: FRUEHER + 1000 }]);
+/** Ein Strich von vor dem Einschalten, außerhalb jedes Zeitraums. */
+const alterStrich = () => strich('alt', 0, 10, START.getTime() - 60_000);
+
+/**
+ * Das Lasso zieht `alt` ins Feld Ziele (Zeile 0): Der Strich heißt jetzt `id` und hat die Zeit der Aktion, gemeldet mit seiner Herkunft
+ * wie von der Fläche.
+ */
+function insFeldZiele(m: Mitleser, s: ReturnType<typeof seite>, alt: Stroke, id: string): Stroke {
+  const neu = strich(id, 0, 710, Date.now());
+  s.striche.splice(s.striche.indexOf(alt), 1, neu);
+  m.umziehen(PFAD, { ids: new Map([[alt.id, id]]), umbau: { ...KEIN_UMBAU, dx: 700 }, herkunft: new Map([[id, { id: alt.id, t: alt.t, pfad: PFAD }]]) });
+  return neu;
+}
+
+/** Schreibt in Zeile 0 des Felds Ziele neben den gezogenen Strich und wartet, bis alles Wartende verarbeitet ist. */
+async function danebenGeschrieben(s: ReturnType<typeof seite>, id = 'b'): Promise<void> {
+  await vi.advanceTimersByTimeAsync(1000);
+  s.schreibe(strich(id, 0, 760));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs + 1000);
+  await bis(() => wartendIst([]));
+  await ruhig();
+}
+
+test('(a) old writing dragged into another field gets a locked time: writing next to it asks nothing', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m, [FELD, ZIELE]);
+  const alt = alterStrich();
+  s.striche.push(alt);
+  const x = insFeldZiele(m, s, alt, 'x');
+  await danebenGeschrieben(s);
+  expect(aufrufe).toHaveLength(0);
+  expect((await speicher.seite(PFAD)).gesperrt).toEqual([x.t]);
+});
+
+test('(b) a released stroke dragged into another field is read there as before', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m, [FELD, ZIELE]);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1);
+  insFeldZiele(m, s, a, 'x');
+  await danebenGeschrieben(s);
+  expect(aufrufe.map(linie)).toEqual(['a', 'x b']);
+  expect((await speicher.seite(PFAD)).gesperrt).toBeUndefined();
+});
+
+test('(c) pasted strokes lock their time when the old one was not released or is locked on the source page', async () => {
+  await frueherAn();
+  await speicher.setzeSeite(QUELLE, { zeilen: [], ignoriert: [], gesperrt: [FRUEHER] });
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  // Kopien von der Seite QUELLE in den Zeilen 0, 2 und 4, mit neuen Ids und der Zeit des Einfügens. Lesungen gehen nicht mit (`ids` leer).
+  const jetzt = Date.now();
+  s.striche.push(strich('x', 0, 10, jetzt), strich('y', 2, 10, jetzt + 1), strich('z', 4, 10, jetzt + 2));
+  m.umziehen(PFAD, {
+    ids: new Map(),
+    umbau: KEIN_UMBAU,
+    herkunft: new Map([
+      ['x', { id: 'alt', t: START.getTime() - 60_000, pfad: QUELLE }], // nie freigegeben
+      ['y', { id: 'gesperrt', t: FRUEHER, pfad: QUELLE }], // freigegeben, aber dort gesperrt
+      ['z', { id: 'frei', t: FRUEHER + 500, pfad: QUELLE }], // freigegeben
+    ]),
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  s.schreibe(strich('b', 0, 60));
+  s.schreibe(strich('c', 2, 60));
+  s.schreibe(strich('d', 4, 60));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs + 1000);
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['z d']);
+  expect((await speicher.seite(PFAD)).gesperrt).toEqual([jetzt, jetzt + 1]);
+});
+
+test('(d) the locked time is stored and holds for the next Mitleser', async () => {
+  const erste = await mitleser();
+  const s = seite(erste.m, [FELD, ZIELE]);
+  const alt = alterStrich();
+  s.striche.push(alt);
+  const x = insFeldZiele(erste.m, s, alt, 'x');
+  await bis(async () => (await speicher.seite(PFAD)).gesperrt !== undefined);
+  erste.m.stop();
+
+  const zweite = await mitleser();
+  const neu = seite(zweite.m, [FELD, ZIELE]);
+  neu.striche.push(x);
+  await danebenGeschrieben(neu);
+  expect(zweite.aufrufe).toHaveLength(0);
+});
+
+test('a locked stroke recoloured (new id, same time) and then written next to stays locked', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m, [FELD, ZIELE]);
+  const alt = alterStrich();
+  s.striche.push(alt);
+  const x = insFeldZiele(m, s, alt, 'x');
+  // Umgefärbt: neue Id, dieselbe Zeit, ohne Herkunft (die Zeit änderte sich nicht).
+  s.striche.splice(s.striche.indexOf(x), 1, { ...x, id: 'x-blau', color: 'blau' });
+  m.umziehen(PFAD, { ids: new Map([['x', 'x-blau']]), umbau: KEIN_UMBAU });
+  await danebenGeschrieben(s);
+  expect(aufrufe).toHaveLength(0);
+});
+
+test('a piece of a locked stroke from partial erasing stays locked', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m, [FELD, ZIELE]);
+  const alt = alterStrich();
+  s.striche.push(alt);
+  const x = insFeldZiele(m, s, alt, 'x');
+  // Teil-Radieren: Ein Stück mit neuer Id und der Zeit des Originals ersetzt es. Gemeldet wird es nicht.
+  s.striche.splice(s.striche.indexOf(x), 1, { ...x, id: 'x-stueck', pts: x.pts.slice(0, 2) });
+  await danebenGeschrieben(s);
+  expect(aufrufe).toHaveLength(0);
+});
+
+test('a line with a pasted stroke waits until the source page tells whether the old time is locked', async () => {
+  await frueherAn();
+  await speicher.setzeSeite(QUELLE, { zeilen: [], ignoriert: [], gesperrt: [FRUEHER] });
+  // Der Eintrag der Quellseite lädt erst, wenn der Test es freigibt.
+  let freigeben!: () => void;
+  const haengt = new Promise<void>((resolve) => (freigeben = resolve));
+  const laden = speicher.seite.bind(speicher);
+  vi.spyOn(speicher, 'seite').mockImplementation(async (path) => {
+    if (path === QUELLE) await haengt;
+    return laden(path);
+  });
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  s.striche.push(strich('x', 0, 10, Date.now()));
+  m.umziehen(PFAD, { ids: new Map(), umbau: KEIN_UMBAU, herkunft: new Map([['x', { id: 'q', t: FRUEHER, pfad: QUELLE }]]) });
+  await vi.advanceTimersByTimeAsync(1000);
+  s.schreibe(strich('b', 0, 60));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs + 1000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  freigeben();
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+});
+
+test('a lock that could not be stored holds anyway and comes into the entry once it loads', async () => {
+  let kaputt = true;
+  const laden = speicher.seite.bind(speicher);
+  vi.spyOn(speicher, 'seite').mockImplementation(async (path) => {
+    if (kaputt) throw new Error('kaputt');
+    return laden(path);
+  });
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m, [FELD, ZIELE]);
+  const alt = alterStrich();
+  s.striche.push(alt);
+  const x = insFeldZiele(m, s, alt, 'x');
+  await ruhig();
+  kaputt = false;
+  await danebenGeschrieben(s);
+  expect(aufrufe).toHaveLength(0);
+  await bis(async () => (await laden(PFAD)).gesperrt !== undefined);
+  expect((await laden(PFAD)).gesperrt).toEqual([x.t]);
 });

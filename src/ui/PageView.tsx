@@ -1,16 +1,18 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { Box } from '../ink/bounds';
 import { SIDES, viewFor, type Side } from '../ink/chain';
-import { GestureFilter } from '../ink/gestures';
+import { GestureFilter, type Pt2, type View } from '../ink/gestures';
+import { LASSO_HINWEIS } from '../ink/lasso';
 import { meterLabel, type MeterSummary } from '../ink/meter';
-import { effect } from '@preact/signals';
+import { effect, useSignal, type Signal } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
 import { historieNach, type Historie } from './historie';
 import { inkPrefs } from './inkPrefs';
 import { inkTools } from './inkTools';
 import { InkSurface, type NeighborPage } from '../ink/surface';
 import { serializePage } from '../ink/svg';
-import type { FieldBox, Page, Stroke } from '../ink/types';
+import type { FieldBox, InkColor, Page, Stroke } from '../ink/types';
 import { noteDayOf, pageHeader, pageLabel } from '../ki/pageInfo';
 import { todayVienna, type Day } from '../lib/dates';
 import type { VollbildWerkzeuge } from '../lib/settings';
@@ -21,6 +23,8 @@ import type { AskHooks } from './ask';
 import { watchCards } from './cardGestures';
 import { placeLayer } from './cardStyle';
 import { offerHandoff, takeHandoff, updateHandoff, type Handoff } from './handoff';
+import { ablage, ladeAblage, merkeAblage } from './lassoAblage';
+import { EinfuegenMenue, LassoMenue } from './LassoMenue';
 import { useMitlesen, type PruefenHooks } from './Lesemarken';
 import type { Neighbors, NeighborSpec } from './neighbors';
 import { PageSession, previewStrokes, type Phase } from './pageSession';
@@ -164,6 +168,9 @@ const ACROSS: Record<Side, Side> = { above: 'below', below: 'above' };
 /** Die Kopfdaten einer Seite ohne Kopf. */
 const NO_META: Record<string, string> = {};
 
+/** So lange steht ein Hinweis des Lassos über der Fläche (zum Beispiel, warum die Auswahl zurücksprang). */
+const LASSO_HINWEIS_MS = 2500;
+
 const UNREADABLE = 'Diese Seite lässt sich nicht lesen und wird nicht verändert.';
 const TOO_NEW = 'Diese Seite stammt aus einer neueren Version der App. Bitte neu laden.';
 const BLOCKED = 'Die App öffnet diese Seite nicht, denn Wörter wie Passwort sind im Dateinamen nicht erlaubt.';
@@ -172,7 +179,9 @@ const NOT_LOADED = 'Diese Seite konnte nicht geladen werden. Neuer Versuch, soba
 /**
  * Testzugang: nur lesen, enthält keine Geheimnisse. Er steht da, sobald die Seite gelesen ist. `screenBackground` ist der
  * Hintergrund, den die Fläche gerade zeigt, mit allem, was nur auf dem Bildschirm steht. `neighbors` sagt, wie viele Striche
- * die Vorschau der Nachbarn zeigt (`null` ohne Nachbarn), `neighborBackground` den Hintergrund ihrer Vorschau.
+ * die Vorschau der Nachbarn zeigt (`null` ohne Nachbarn), `neighborBackground` den Hintergrund ihrer Vorschau. `auswahl` ist die
+ * Auswahl des Lassos (Ids und Rahmen), ohne Auswahl `null`. `grundBilder` sagt, wie oft die Fläche die Seite mit ihren Strichen auf die
+ * Grundebene gezeichnet hat.
  */
 type TestAccess = {
   currentPage(): Page;
@@ -182,8 +191,64 @@ type TestAccess = {
   neighbors(): { above: number | null; below: number | null };
   neighborBackground(side: Side): string | null;
   meterSummary(): MeterSummary;
+  auswahl(): { ids: string[]; box: Box } | null;
+  grundBilder(): number;
 };
 const testAccessHolder = (): { __notizbuch?: TestAccess } => window as unknown as { __notizbuch?: TestAccess };
+
+/** Was die Fläche über die Auswahl des Lassos meldet (`onAuswahl`). */
+type Auswahl = { box: Box; zug: boolean };
+
+/**
+ * Das Menü der Auswahl (`LassoMenue`) mit Auswahl und Ansicht aus ihren Signalen. Es liest sie selbst: So zeichnet beim Blättern und
+ * Zoomen nur das Menü neu, nicht die ganze Seite, und ohne Auswahl hört es gar nicht auf die Ansicht. Die Größe der Bühne misst es
+ * dabei an ihrem Element.
+ */
+function MenueDerAuswahl(p: {
+  auswahl: Signal<Auswahl | null>;
+  ansicht: Signal<View | null>;
+  buehne: RefObject<HTMLDivElement | null>;
+  filter: GestureFilter;
+  onAusschneiden(): void;
+  onKopieren(): void;
+  onLoeschen(): void;
+  onFarbe(c: InkColor): void;
+}) {
+  const auswahl = p.auswahl.value;
+  if (!auswahl) return null;
+  const stage = p.buehne.current;
+  return (
+    <LassoMenue
+      auswahl={auswahl}
+      ansicht={p.ansicht.value}
+      buehne={{ w: stage?.clientWidth ?? 0, h: stage?.clientHeight ?? 0 }}
+      filter={p.filter}
+      onAusschneiden={p.onAusschneiden}
+      onKopieren={p.onKopieren}
+      onLoeschen={p.onLoeschen}
+      onFarbe={p.onFarbe}
+    />
+  );
+}
+
+/**
+ * Das Menü „Einfügen“ (`EinfuegenMenue`) an der Stelle, die die Fläche meldet (`onEinfuegenOrt`), nur wenn etwas kopiert ist (`ablage`).
+ * Wie `MenueDerAuswahl` liest es Ort, Ansicht und das Kopierte selbst.
+ */
+function MenueZumEinfuegen(p: { ort: Signal<Pt2 | null>; ansicht: Signal<View | null>; buehne: RefObject<HTMLDivElement | null>; filter: GestureFilter; onEinfuegen(): void }) {
+  const ort = p.ort.value;
+  if (!ort || !ablage.value) return null;
+  const stage = p.buehne.current;
+  return (
+    <EinfuegenMenue
+      ort={ort}
+      ansicht={p.ansicht.value}
+      buehne={{ w: stage?.clientWidth ?? 0, h: stage?.clientHeight ?? 0 }}
+      filter={p.filter}
+      onEinfuegen={p.onEinfuegen}
+    />
+  );
+}
 
 export function PageView(p: Props) {
   const { engine, layout, path, sigma, prediction, kopf, overlay, marks = '' } = p;
@@ -240,10 +305,26 @@ export function PageView(p: Props) {
   const [meterText, setMeterText] = useState('');
   const [kopfMeta, setKopfMeta] = useState<Record<string, string>>(() => kopf?.complete({ kind: layout.kind, key: layout.key, meta: {}, strokes: [] }).meta ?? {});
   const meta = kopf ? kopfMeta : NO_META;
-  // Mitlesen: Die Fläche meldet über `griffe` ihre Seite, jeden neuen Strich, jeden Tipp und jede Ansicht. `griffe` bleibt dasselbe
-  // Objekt, darum steht es nicht im Effekt der Fläche.
+  // Mitlesen: Die Fläche meldet über `griffe` ihre Seite, jeden neuen Strich, jeden Tipp, jede Ansicht und jeden Umbau des Lassos.
+  // `griffe` bleibt dasselbe Objekt, darum steht es nicht im Effekt der Fläche.
   const lesen = useMitlesen({ pruefen: p.pruefen, path, layout, meta, bereit: phase === 'bereit' && !readOnly });
   const { griffe } = lesen;
+  // Die Auswahl des Lassos und die Ansicht, wie die Fläche sie meldet. Das Menü der Auswahl folgt beiden (`MenueDerAuswahl`), das Menü
+  // „Einfügen“ der Ansicht und der Stelle, an der der Stift getippt hat (`MenueZumEinfuegen`).
+  const auswahl = useSignal<Auswahl | null>(null);
+  const ansicht = useSignal<View | null>(null);
+  const einfuegenOrt = useSignal<Pt2 | null>(null);
+  // Das Kopierte gilt für alle Seiten. Gelesen wird es einmal je Engine, wo geschrieben werden kann.
+  useEffect(() => {
+    if (!readOnly) void ladeAblage(engine);
+  }, [engine, readOnly]);
+  // Der Hinweis des Lassos, den die Fläche zuletzt gemeldet hat. Jeder ist ein neues Objekt: Auch derselbe Text beginnt seine Zeit neu.
+  const [lassoHinweis, setLassoHinweis] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!lassoHinweis) return;
+    const timer = setTimeout(() => setLassoHinweis(null), LASSO_HINWEIS_MS);
+    return () => clearTimeout(timer);
+  }, [lassoHinweis]);
 
   // Die Fläche entsteht, bevor der Browser die neue Seite zum ersten Mal zeigt (darum `useLayoutEffect`): Ein Effekt danach käme
   // erst nach diesem Bild, und nach jedem Wechsel stünde ein Bild lang die leere Bühne da. Beim Weiterscrollen, wo die Seite an
@@ -299,10 +380,22 @@ export function PageView(p: Props) {
         if (hit) window.location.hash = routeHash({ view: 'tag', key: hit.day });
       },
       // Die Karten und die Marken über der Fläche liegen im Maßstab der Seite und wandern mit ihr. Der Stift schreibt nicht unter
-      // die Karten, durch die Marken hindurch schon.
+      // die Karten, durch die Marken hindurch schon. Das Menü der Auswahl wandert auch mit.
       onView: (now) => {
         placeLayer(cards.current, now);
         griffe.ansicht(now);
+        ansicht.value = now;
+      },
+      pfad: path,
+      onAuswahl: (a) => {
+        auswahl.value = a;
+      },
+      // Hat das Lasso Striche umgebaut (Farbe, Verschieben, Größe), ziehen die Lesungen des Mitlesens mit. Beim Einfügen nur die Sperre
+      // alter Schrift (siehe `Umzug`).
+      onUmzug: (u) => griffe.umzug(u),
+      onHinweis: (text) => setLassoHinweis({ text }),
+      onEinfuegenOrt: (at) => {
+        einfuegenOrt.value = at;
       },
       noInk: layout.cards.map((card) => card.rect),
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
@@ -380,6 +473,8 @@ export function PageView(p: Props) {
       neighbors: () => view.neighborStrokes,
       neighborBackground: (side) => view.neighborBackground(side),
       meterSummary: () => view.meter.summary(),
+      auswahl: () => view.auswahlJetzt(),
+      grundBilder: () => view.grundBilder(),
     };
     const session = new PageSession({
       engine,
@@ -423,6 +518,7 @@ export function PageView(p: Props) {
       if (offered) updateHandoff(offered, leaving(offered.from.side));
       session.close();
       view.destroy();
+      auswahl.value = null; // die Auswahl gehörte zur Fläche, die jetzt geht
     };
   }, [engine, layout, path, days, calendar, shown, readOnly, locked, sigma, prediction, palm]);
 
@@ -595,6 +691,23 @@ export function PageView(p: Props) {
   });
   const { actions, quick } = ink;
 
+  // Ausschneiden und Kopieren legen die Auswahl als das Kopierte ab (`merkeAblage`): sofort für alle Seiten, gespeichert für den nächsten
+  // Start. Ausschneiden nimmt sie dann von der Seite, Kopieren lässt sie stehen und sagt es.
+  const ablegen = (ausschneiden: boolean) => {
+    const view = surface.current;
+    const kopie = view?.auswahlAblage();
+    if (!view || !kopie) return;
+    void merkeAblage(engine, kopie);
+    if (ausschneiden) view.auswahlLoeschen();
+    else setLassoHinweis({ text: LASSO_HINWEIS.kopiert });
+  };
+  // „Einfügen“ setzt das Kopierte an die Stelle, an der der Stift getippt hat.
+  const einfuegen = () => {
+    const kopie = ablage.value;
+    const at = einfuegenOrt.value;
+    if (kopie && at) surface.current?.einfuegen(kopie, at);
+  };
+
   // Eine Änderung am Kopf ändert die Kopfdaten der Fläche an Ort und Stelle (dieselbe Seite, dieselben Striche) und geht
   // dann wie ein Strich durch die Sitzung: mit allen Strichen, die die Fläche jetzt hat, und den neuen Kopfdaten.
   const tools: KopfTools | undefined = kopf && {
@@ -679,6 +792,20 @@ export function PageView(p: Props) {
           </div>
         )}
         {lesen.liste}
+        {/* Die Menüs des Lassos liegen nach den Karten und damit über ihnen: Über dem Rahmen oder der Tippstelle steht oft eine Karte. */}
+        {canWrite && (
+          <MenueDerAuswahl
+            auswahl={auswahl}
+            ansicht={ansicht}
+            buehne={stage}
+            filter={palm}
+            onAusschneiden={() => ablegen(true)}
+            onKopieren={() => ablegen(false)}
+            onLoeschen={() => surface.current?.auswahlLoeschen()}
+            onFarbe={(c) => surface.current?.auswahlFarbe(c)}
+          />
+        )}
+        {canWrite && <MenueZumEinfuegen ort={einfuegenOrt} ansicht={ansicht} buehne={stage} filter={palm} onEinfuegen={einfuegen} />}
         {/* Die Tageszahlen sind auf der Seite gezeichnet. Als Links sind sie auch mit der Tastatur und für Sprachausgabe da. */}
         {days.length > 0 && (
           <nav class="tage" aria-label="Tage dieser Seite">
@@ -715,6 +842,11 @@ export function PageView(p: Props) {
         {phase === 'nichtGeladen' && (
           <p class="hinweis" role="status">
             {NOT_LOADED}
+          </p>
+        )}
+        {lassoHinweis && (
+          <p class="hinweis" role="status">
+            {lassoHinweis.text}
           </p>
         )}
         {p.messung && meterText && (

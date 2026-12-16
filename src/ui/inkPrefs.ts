@@ -40,7 +40,7 @@ function fuellerOf(raw: unknown): FuellerSettings {
 function sanitize(raw: Partial<InkPrefs> | undefined): InkPrefs {
   const r = raw ?? {};
   return {
-    tool: oneOf(r.tool, ['pen', 'eraser'] as const, DEFAULT_INK.tool),
+    tool: oneOf(r.tool, ['pen', 'eraser', 'lasso'] as const, DEFAULT_INK.tool),
     pen: oneOf(r.pen, PEN_CHOICES, DEFAULT_INK.pen),
     color: oneOf(r.color, PALETTE, DEFAULT_INK.color),
     width: oneOf(r.width, Object.keys(WIDTH_MM) as InkPrefs['width'][], DEFAULT_INK.width),

@@ -245,6 +245,13 @@ test('another repository clears the files, the queue and the notes of the old on
   expect(await store.getAll('meta')).toEqual([]);
 });
 
+test('switching the repository forgets what the lasso copied', async () => {
+  const old = await deviceWithData();
+  await store.put('meta', '{"v":1}', 'lassoAblage');
+  await saveAccess(store, input, 'iPad', old.repo);
+  expect(await store.get('meta', 'lassoAblage')).toBeUndefined();
+});
+
 test('another repository is refused while changes wait, and nothing changes', async () => {
   const old = await deviceWithData({ waiting: ['05 Daily Notes/2026-10-30.md', '05 Daily Notes/2026-10-31.md'] });
   const refused = await saveAccess(store, input, 'iPad', old.repo).catch((error: unknown) => error);

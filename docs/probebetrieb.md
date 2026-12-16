@@ -845,6 +845,33 @@ Die Wortkarte beim Mitlesen und die Meldung „Noch keine Kopie deiner Notizen �
 
 - [ ] Klappt
 
+### 3.30 Lasso
+
+Neu ist das Lasso: Damit kreist du Geschriebenes ein und kannst es verschieben, größer oder kleiner machen, umfärben, löschen, ausschneiden oder kopieren und auf einer anderen Seite einfügen. Mach die Probe nicht zwischen 18:45 und 19:15 Uhr, sonst tippt die Abendroutine einen Zwischenstand ab. Schreib nur die Texte von unten. Sie sind erfunden und harmlos, am Ende löschst du sie wieder.
+
+1. Vorbereiten am iPad: Öffne die Tagesseite von heute. Tippe oben in der Werkzeugleiste auf **Kugelschreiber** und schreib ins Feld **Notizen** zwei Zeilen untereinander: „Probe eins“ und „Probe zwei“.
+2. Auswählen: Tippe oben in der Werkzeugleiste auf **Lasso** (gleich rechts neben dem Radierer). Zieh mit dem Stift eine Schlinge um beide Zeilen. Erwartet: Um die Zeilen steht ein gestrichelter Rahmen mit einem Punkt unten rechts, darüber ein Menü mit **Ausschneiden**, **Kopieren**, **Löschen** und vier Farben.
+3. Verschieben: Setz den Stift in den Rahmen und zieh die Zeilen ein Stück nach unten, noch im Feld **Notizen**. Mach dasselbe mit einem Finger. Erwartet: Die Zeilen folgen, das Menü ist beim Ziehen weg und kommt danach wieder. Außerhalb des Rahmens blättert der Finger wie immer.
+4. Karte: Zieh die Zeilen mit dem Stift nach oben auf die Karte **Morgenbriefing** und lass los. Erwartet: Sie springen zurück, und kurz steht „Unter einer Karte ist kein Platz für Schrift.“ da.
+5. Größe und Farbe: Zieh am Punkt unten rechts nach außen und wieder ein Stück zurück. Erwartet: Die Schrift wird größer und kleiner, oben links bleibt sie stehen. Tippe im Menü auf **Blau**. Erwartet: Die Zeilen sind blau. Tippe oben auf **Rückgängig**. Erwartet: Sie sind wieder schwarz.
+6. Ausschneiden und Einfügen: Kreise die Zeilen wieder ein und tippe auf **Ausschneiden**. Erwartet: Sie sind weg. Blättere auf morgen. Tippe mit dem Stift auf eine freie Stelle im Feld **Notizen** und dann auf **Einfügen**. Erwartet: Die zwei Zeilen stehen mit der Mitte dort, wo du getippt hast, mit Rahmen und Menü.
+7. Aufräumen: Tippe im Menü auf **Löschen** und blättere zurück auf heute. Erwartet: Auf beiden Seiten stehen die Probezeilen nicht mehr. Tippe oben in der Werkzeugleiste wieder auf **Kugelschreiber**.
+8. Am nächsten Tag nach 19:15 Uhr in Obsidian (vorher **Git: Pull**): Erwartet: „Probe eins“ und „Probe zwei“ stehen in keiner Tagesnotiz.
+9. Passt etwas nicht, mach ein Bildschirmfoto (obere Taste und eine Lautstärketaste gleichzeitig kurz drücken) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit und, wenn es eine gab, die genaue Meldung auf.
+
+Als Fehler gilt:
+
+- In Schritt 2 fehlt der Rahmen oder das Menü, oder eine Zeile ist nicht dabei.
+- In Schritt 3 bleiben die Zeilen stehen, springen, oder der Finger blättert, statt zu ziehen.
+- In Schritt 4 bleibt Schrift unter der Karte oder der Hinweis fehlt.
+- In Schritt 5 wandert die Ecke oben links, die Farbe ändert sich nicht, oder Rückgängig bringt das Schwarz nicht zurück.
+- In Schritt 6 fehlt das Menü **Einfügen**, oder die Zeilen landen woanders.
+- In Schritt 8 steht eine Probezeile in einer Tagesnotiz.
+
+Dass Markierungen vom Mitlesen beim Verschieben mitwandern, ist nur in den Tests geprüft.
+
+- [ ] Klappt
+
 ## 4. Die 1 bis 2 Wochen und die Entscheidung
 
 Im Alltag brauchst du nichts Besonderes zu tun. Schreib im Notizbuch, wie du es später willst, und lass GoodNotes nebenher laufen. Wenn etwas nicht klappt, schreib dir jedes Mal auf:

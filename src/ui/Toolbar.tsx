@@ -45,6 +45,8 @@ export const ICONS = {
   // Bleistift: sechskantiger Schaft (die Kante in der Mitte), gespitzter Kegel mit Mine
   bleistift: 'M8 3h8v12l-4 6-4-6z M8 7h8 M12 7v8 M10.1 18h3.8',
   eraser: 'M14.6 4.6a2 2 0 0 1 2.8 0l2 2a2 2 0 0 1 0 2.8L11 17.8H7l-2.4-2.4a2 2 0 0 1 0-2.8z M9.5 9.7l5 5 M11 17.8h8.5',
+  // Lasso: gestrichelte Schlinge mit kurzem Schwanz
+  lasso: 'M20 10A8 5.5 0 0 1 18.1 13.5 M16 14.8A8 5.5 0 0 1 10.6 15.4 M8 14.8A8 5.5 0 0 1 4.5 11.9 M4 10A8 5.5 0 0 1 5.9 6.5 M8 5.2A8 5.5 0 0 1 13.4 4.6 M16 5.2A8 5.5 0 0 1 19.5 8.1 M7.4 15.3c-.9 1.5-1.2 3.1-.6 4.7',
   undo: 'M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   redo: 'M15 14l5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
   // vier Ecken, die nach außen zeigen: die Seite im ganzen Bild
@@ -105,9 +107,12 @@ export function Toolbar(p: Props) {
         <button class="tb" type="button" aria-pressed={p.tool === 'eraser'} aria-label="Radierer" title="Radierer" onClick={() => p.onTool('eraser')}>
           <Icon name="eraser" />
         </button>
+        <button class="tb" type="button" aria-pressed={p.tool === 'lasso'} aria-label="Lasso" title="Lasso" onClick={() => p.onTool('lasso')}>
+          <Icon name="lasso" />
+        </button>
       </Group>
       <div class="sep" aria-hidden="true" />
-      {p.tool === 'eraser' ? (
+      {p.tool === 'lasso' ? null : p.tool === 'eraser' ? (
         <>
           <Group label="Radiergröße">
             {ERASER_SIZES.map((z) => (
@@ -119,8 +124,9 @@ export function Toolbar(p: Props) {
           <div class="sep" aria-hidden="true" />
           <Group label="Radierart">
             {ERASER_MODES.map((m) => (
-              <button key={m.id} class="tb text" type="button" aria-pressed={p.eraserMode === m.id} onClick={() => p.onEraserMode(m.id)}>
-                {m.name}
+              <button key={m.id} class="tb text" type="button" aria-pressed={p.eraserMode === m.id} aria-label={m.name} title={m.name} onClick={() => p.onEraserMode(m.id)}>
+                <span class="lang">{m.name}</span>
+                <span class="kurz">{m.kurz}</span>
               </button>
             ))}
           </Group>
@@ -160,7 +166,8 @@ export function Toolbar(p: Props) {
       </Group>
         </>
       )}
-      <div class="sep" aria-hidden="true" />
+      {/* Mit dem Lasso folgt der Verlauf gleich auf die Trennlinie nach den Werkzeugen. */}
+      {p.tool !== 'lasso' && <div class="sep" aria-hidden="true" />}
       <Group label="Verlauf">
         <button class="tb" type="button" aria-label="Rückgängig" title="Rückgängig" disabled={!p.canUndo} onClick={p.onUndo}>
           <Icon name="undo" />

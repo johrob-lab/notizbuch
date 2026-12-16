@@ -217,7 +217,7 @@ export function QuickSwitch({ tool, pen, partial, pos, filter, onToggle, onMove,
         if (e.detail === 0) (onOpen ?? onToggle)();
       }}
     >
-      <Icon name={face ? face.icon : tool === 'eraser' ? 'eraser' : PEN_ICON[pen]} />
+      <Icon name={face ? face.icon : tool === 'eraser' ? 'eraser' : tool === 'lasso' ? 'lasso' : PEN_ICON[pen]} />
     </button>
   );
 }

@@ -2,9 +2,29 @@ import { boundsOf, emptyBox, growBox, lineWidth, type Box } from './bounds';
 import { chainSpan, enteredSide, neighborOffset, settledSide, sideAt, SIDES, type Present, type Side } from './chain';
 import { verdeckt } from './deckt';
 import { cutStroke, ERASER_PX, ERASER_STEP_PX, hitIndexes, pointsAlong, takeOut, takeOutIds } from './erase';
-import { clampView, GestureFilter, gestureView, isFingerTap, isTwoFingerTap, SIDE_MARGIN_PX, zoomAround, type FingerEvent, type Pt2, type View, type ZoomLimits } from './gestures';
+import { clampView, GestureFilter, gestureView, isFingerTap, isTwoFingerTap, SIDE_MARGIN_PX, TAP_SLOP_PX, zoomAround, type FingerEvent, type Pt2, type TouchMark, type View, type ZoomLimits } from './gestures';
 import { GRAIN, GRAIN_MIN_PX, grainMask } from './grain';
 import { History, restore, type Removed } from './history';
+import {
+  ablageVon,
+  auswahlBox,
+  auswahlIn,
+  bestaetigungenUmziehen,
+  einfuegeUmbau,
+  freiVonKarten,
+  herkunftVon,
+  KEIN_UMBAU,
+  klemmeFaktor,
+  klemmeVersatz,
+  kopienAus,
+  LASSO_HINWEIS,
+  umbauBox,
+  umbauen,
+  type AblageInhalt,
+  type Felder,
+  type Umbau,
+  type Umzug,
+} from './lasso';
 import { fixedSegments, tailStart } from './live';
 import { InkMeter } from './meter';
 import { outlineOf, traceCurve } from './outline';
@@ -100,6 +120,27 @@ export type SurfaceOptions = {
    * Nachbarin stand. Sie wird wie jede Ansicht in ihre Grenzen geklemmt.
    */
   initialView?: View;
+  /** Pfad der Seitendatei im Vault. Mit ihm merkt sich das Kopierte des Lassos, von welcher Seite es stammt. */
+  pfad?: string;
+  /**
+   * Die Auswahl des Lassos ist neu oder hat sich geändert (neue Ids, gezogen): ihr Rahmen um die Striche in Seiteneinheiten
+   * (`auswahlBox`), und ob gerade ein Zug läuft. `null`, wenn sie endet.
+   */
+  onAuswahl?: (a: { box: Box; zug: boolean } | null) => void;
+  /**
+   * Striche der Auswahl sind neue Striche mit neuen Ids geworden (`u.ids`, alt zu neu, für jeden Strich der Auswahl: Einer, der gleich
+   * blieb, weil er die Farbe schon hatte, zeigt auf sich selbst) und liegen jetzt nach `u.umbau` (umgefärbt: ohne Umbau). Beim Einfügen
+   * ist `u.ids` leer. `u.herkunft` nennt den Quellstrich jedes neuen Strichs mit neuer Zeit (siehe `Umzug`). Kommt vor `onChange`.
+   */
+  onUmzug?: (u: Umzug) => void;
+  /** Ein kurzer Hinweis über der Fläche, zum Beispiel, warum die Auswahl an den Anfang eines Zugs zurücksprang (`LASSO_HINWEIS`). */
+  onHinweis?: (text: string) => void;
+  /**
+   * Der Stift hat mit dem Lasso getippt, und beim Aufsetzen waren weder eine Auswahl noch das Menü „Einfügen“ da: An dieser Stelle der
+   * Seite (Seiteneinheiten) steht das Menü „Einfügen“, wenn etwas kopiert ist. `null` schließt es: bei jedem Aufsetzen des Stifts, einem
+   * anderen Werkzeug, einer neuen Seite (`setPage`), beim Sperren (`setReadOnly`), nach dem Einfügen und wenn die Fläche geht.
+   */
+  onEinfuegenOrt?: (at: Pt2 | null) => void;
 };
 
 /** Eine Nachbarseite für die Vorschau: ihre Striche und ihr Hintergrund als fertiges SVG (wie bei `setPage`). */
@@ -144,6 +185,19 @@ type Erasing = {
 };
 /** Eine Geste der Finger oder der Maus. `middleFrom`: welcher Nachbar bei ihrem Beginn die Mitte bedeckte (`settledSide`). */
 type Gesture = { revert: View; ref: View; from: Pt2[]; moved: boolean; snapView: View | null; middleFrom: Side | null };
+/**
+ * Die Schlinge, die der Stift mit dem Lasso zieht: ihre Punkte in Seiteneinheiten, wo er aufsetzte und wie weit er sich seitdem
+ * höchstens davon entfernt hat (beides Bildschirmpunkte, so erkennt die Fläche einen Tipp). `einfuegen` sagt, ob sie als Tipp das Menü
+ * „Einfügen“ öffnet: Beim Aufsetzen war weder eine Auswahl noch das Menü da, sonst beendet ein Tipp nur die eine oder schließt das andere.
+ */
+type Schlinge = { id: number; punkte: Pt2[]; start: Pt2; weit: number; einfuegen: boolean };
+/**
+ * Ein Zug an der Auswahl mit dem Stift oder einem Finger: `schieben` aus dem Rahmen, `groesse` am Griff. `start` ist der Aufsetzpunkt
+ * und `umbau` der Umbau der Auswahl seitdem (Seiteneinheiten), `jetzt` der Ort des Zeigers (Bildschirmpunkte). `mark` ist der Stand des
+ * Tors beim Aufsetzen eines Fingers, beim Stift `null`. `bewegt` wird er erst `TAP_SLOP_PX` vom Aufsetzpunkt, davor ist er ein Tipp
+ * ohne Wirkung. `bild` ist das Rechteck der Seite, das das Bild der Auswahl zeigt (`zugBild`), `null`, wenn nichts von ihr zu sehen war.
+ */
+type Zug = { art: 'schieben' | 'groesse'; id: number; mark: TouchMark | null; start: Pt2; jetzt: Pt2; umbau: Umbau; bewegt: boolean; bild: Box | null };
 
 /** Ab so vielen Punkten auf der Seite zoomt eine Geste nur das Bild und zeichnet erst am Ende neu. */
 const HEAVY_POINTS = 8000;
@@ -159,6 +213,24 @@ export const WHEEL_SETTLE_MS = 250;
 const TIP_MIN_PX = 8;
 /** So lange (ms) bleibt die Spitze nach der letzten Schwebe-Meldung stehen. */
 const TIP_HOLD_MS = 300;
+
+// Das Lasso auf dem Bildschirm, alle Maße in Bildschirmpunkten, gleich wie weit hineingezoomt ist.
+/** So weit liegt der Rahmen der Auswahl außerhalb ihrer Striche (`auswahlBox`). Das Menü der Auswahl richtet sich nach ihm. */
+export const RAHMEN_PX = 8;
+/** Bis so weit neben dem Rahmen trifft der Stift ihn noch. */
+const RAHMEN_TREFFER_PX = 8;
+/**
+ * Der Griff für die Größe an der unteren rechten Ecke des Rahmens: Radius, und wie weit um seine Mitte er getroffen wird. Steht das
+ * Menü der Auswahl unter dem Rahmen, lässt es diese Zone frei.
+ */
+const GRIFF_RADIUS_PX = 7;
+export const GRIFF_TREFFER_PX = 22;
+/** Schlinge, Rahmen und Griff in der Farbe `--gruen` der App, Schlinge und Rahmen gestrichelt: Linie, Strich und Lücke. */
+const LASSO_FARBE = '#44634c';
+const LASSO_LINIE_PX = 1.5;
+const LASSO_STRICHE_PX = [6, 4];
+/** Ein neuer Punkt der Schlinge liegt mindestens so weit vom vorigen: Mehr Punkte machen die Auswahl nur langsamer. */
+const SCHLINGE_SCHRITT_PX = 2;
 
 /**
  * Richtung, in die der Stift beim letzten Strichpunkt mit Neigung zeigte (Bogenmaß). So steht die Spitze beim Schweben, denn
@@ -306,10 +378,12 @@ export class InkSurface {
   private backgroundSvg = '';
   /** Die Nachbarseiten über und unter der Seite, nur zum Ansehen (siehe `setNeighbors`). */
   private neighbors: Record<Side, Neighbor | null> = { above: null, below: null };
+  /** Die Felder der Seite aus `setPage`: Nach ihnen behält ein Strich, den das Lasso umbaut, seine Zeit (`umbauen`). */
+  private felder: Felder = [];
 
   // Werkzeug
   private readOnly: boolean;
-  private tool: 'pen' | 'eraser' = 'pen';
+  private tool: 'pen' | 'eraser' | 'lasso' = 'pen';
   private pen: PenKind = 'kugel';
   private color: InkColor = 'schwarz';
   private widthMm = WIDTH_MM.mittel;
@@ -336,6 +410,27 @@ export class InkSurface {
 
   // Verlauf
   private readonly history = new History();
+
+  // Lasso
+  /**
+   * Die Ebene über der Vorhersage für Schlinge, Rahmen und Griff. Sie entsteht erst, wenn das Lasso gewählt wird (`setTool`):
+   * Eine Seite, auf der es nie gewählt ist, hält eine bildschirmgroße Zeichenfläche weniger. Dann bleibt sie bis `destroy`.
+   */
+  private lassoEbene: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
+  /** Ob auf der Ebene des Lassos etwas steht. Sonst braucht `zeichneLasso` sie nicht zu leeren. */
+  private lassoBelegt = false;
+  /** Die Schlinge, die der Stift gerade zieht. */
+  private schlinge: Schlinge | null = null;
+  /** Die Auswahl: die Ids ihrer Striche in der Reihenfolge der Seite und der Rahmen um sie (`auswahlBox`, Seiteneinheiten). */
+  private auswahl: { ids: string[]; box: Box } | null = null;
+  /** Der Zug an der Auswahl, der gerade läuft (Verschieben oder Größe). Ihre Striche ändern sich erst beim Loslassen. */
+  private zug: Zug | null = null;
+  /** Das Bild der Auswahl während eines Zugs, beim Aufsetzen einmal gezeichnet. Hat nur während eines Zugs eine Größe. */
+  private readonly zugBild = Object.assign(document.createElement('canvas'), { width: 0, height: 0 });
+  /** Ob die Fläche zuletzt einen Ort für das Menü „Einfügen“ gemeldet hat und nicht `null` (`onEinfuegenOrt`). */
+  private einfuegenOffen = false;
+  /** Wie oft `render` die Seite mit ihren Strichen gezeichnet hat (siehe `grundBilder`). */
+  private grundBilderZahl = 0;
 
   // Eingabe
   private readonly filter: GestureFilter;
@@ -414,17 +509,22 @@ export class InkSurface {
   /**
    * Zeigt eine Seite. Der Verlauf für Rückgängig beginnt neu, die Ansicht bleibt wie sie ist (die Fläche passt sich beim
    * ersten Mal selbst an die Seitenbreite an). `background` ist fertiges SVG für Papier, Linien und Feldnamen
-   * (dasselbe wie für `serializePage`). Die Felder zeichnet die Fläche nicht selbst, sie stecken im Hintergrund. Die bestätigten
-   * Wörter der Seite trägt die Fläche mit, `getPage` gibt sie zurück.
+   * (dasselbe wie für `serializePage`). Die Felder zeichnet die Fläche nicht selbst, sie stecken im Hintergrund, sie merkt sie sich
+   * nur fürs Lasso. Die bestätigten Wörter der Seite trägt die Fläche mit, `getPage` gibt sie zurück. Eine Auswahl des Lassos endet:
+   * Ihre Striche sind vielleicht nicht mehr dieselben. Ebenso schließt das Menü „Einfügen“.
    */
-  setPage(p: Page, _fields: FieldBox[], background: string): void {
+  setPage(p: Page, fields: FieldBox[], background: string): void {
     // Was gerade entsteht, bleibt: Ein Strich kommt am Ende zur neuen Seite dazu. Radiert der Stift gerade, bleiben die
-    // Striche weg, die er schon erfasst hat, und er radiert weiter (auch aus der neuen Seite).
+    // Striche weg, die er schon erfasst hat, und er radiert weiter (auch aus der neuen Seite). Eine Schlinge wählt beim Abheben
+    // aus der neuen Seite aus.
     const er = this.erasing;
     const erased = er ? new Set(er.removed.map((r) => r.stroke.id)) : null;
+    this.auswahlEnde();
+    this.einfuegenSchliessen();
     this.head = { kind: p.kind, key: p.key, meta: { ...p.meta } };
     this.strokes = p.strokes.slice();
     this.bestaetigt = p.bestaetigt?.slice() ?? [];
+    this.felder = fields;
     this.history.clear();
     if (er && erased) er.removed = takeOutIds(this.strokes, erased);
     if (er?.mode === 'stueck') {
@@ -508,10 +608,21 @@ export class InkSurface {
     this.changed();
   }
 
-  /** Stift oder Radierer. Ein anderes Werkzeug blendet die Spitze beim Schweben aus. */
-  setTool(t: 'pen' | 'eraser'): void {
+  /**
+   * Stift, Radierer oder Lasso. Ein anderes Werkzeug blendet die Spitze beim Schweben aus. Mit dem Lasso entsteht beim ersten Mal
+   * seine Ebene. Jedes andere Werkzeug verwirft eine Schlinge, die der Stift gerade zieht, beendet die Auswahl und schließt das Menü
+   * „Einfügen“.
+   */
+  setTool(t: 'pen' | 'eraser' | 'lasso'): void {
     if (t !== this.tool) this.hideTip();
     this.tool = t;
+    if (t === 'lasso') {
+      this.lassoEbeneAnlegen();
+      return;
+    }
+    this.schlingeVerwerfen();
+    this.auswahlEnde();
+    this.einfuegenSchliessen();
   }
 
   /** Der Stift für die nächsten Striche. Ein Strich, der gerade entsteht, bleibt bei seinem. Ein anderer Stift blendet die Spitze aus. */
@@ -546,31 +657,127 @@ export class InkSurface {
 
   /**
    * Sperrt die Fläche oder gibt sie frei. Beim Sperren endet, was gerade entsteht, ohne zur Seite zu gehören: Ein Strich
-   * verschwindet, radierte Striche stehen wieder da. Die Seite wird nicht mehr gespeichert, also soll auch nichts auf
-   * dem Bildschirm stehen, was nie gespeichert wird. Die Spitze beim Schweben geht sofort: Hier schreibt der Stift nicht mehr.
+   * verschwindet, radierte Striche stehen wieder da, eine Schlinge verschwindet. Die Seite wird nicht mehr gespeichert, also soll
+   * auch nichts auf dem Bildschirm stehen, was nie gespeichert wird. Die Spitze beim Schweben geht sofort: Hier schreibt der
+   * Stift nicht mehr. Eine Auswahl des Lassos endet, und das Menü „Einfügen“ schließt: Es käme sonst mit der Freigabe von selbst wieder.
    */
   setReadOnly(on: boolean): void {
     this.readOnly = on;
     if (!on) return;
     this.cancelInput();
     this.hideTip();
+    this.auswahlEnde();
+    this.einfuegenSchliessen();
   }
 
+  /** Macht den letzten Schritt rückgängig. Eine Auswahl des Lassos endet: Ihre Striche sind vielleicht nicht mehr da. */
   undo(): void {
-    if (!this.readOnly && this.history.undo(this.strokes)) this.edited();
+    if (this.readOnly) return;
+    this.auswahlEnde();
+    if (this.history.undo(this.strokes)) this.edited();
   }
 
+  /** Macht den zuletzt zurückgenommenen Schritt noch einmal. Eine Auswahl des Lassos endet wie bei `undo`. */
   redo(): void {
-    if (!this.readOnly && this.history.redo(this.strokes)) this.edited();
+    if (this.readOnly) return;
+    this.auswahlEnde();
+    if (this.history.redo(this.strokes)) this.edited();
   }
 
   /**
    * Der Stift hebt ab, ohne dass er es getan hat, weil die Seite verlassen wird: Ein Strich oder Radieren im Gang
-   * wird fertig und gemeldet wie sonst beim Abheben.
+   * wird fertig und gemeldet wie sonst beim Abheben. Eine Schlinge wählt nichts mehr aus, und eine Auswahl endet.
    */
   finishInput(): void {
     if (this.drawing) this.finishDraw(true);
     if (this.erasing) this.finishErase();
+    this.schlingeVerwerfen();
+    this.auswahlEnde();
+  }
+
+  /** Die Auswahl des Lassos: die Ids ihrer Striche in der Reihenfolge der Seite und ihr Rahmen (Seiteneinheiten), sonst `null`. */
+  auswahlJetzt(): { ids: string[]; box: Box } | null {
+    const a = this.auswahl;
+    return a ? { ids: [...a.ids], box: [...a.box] } : null;
+  }
+
+  /**
+   * Das Kopierte aus der Auswahl (`ablageVon`): ihre Striche, der Pfad der Seite, das Feld je Strich und die bestätigten Wörter, deren
+   * Striche alle dabei sind. Ohne Auswahl `null`. Ändert nichts.
+   */
+  auswahlAblage(): AblageInhalt | null {
+    const a = this.auswahl;
+    if (!a) return null;
+    const dabei = new Set(a.ids);
+    return ablageVon(this.strokes.filter((s) => dabei.has(s.id)), { pfad: this.opts.pfad ?? '', felder: this.felder, bestaetigt: this.bestaetigt });
+  }
+
+  /**
+   * Fügt das Kopierte ein: als neue Striche ans Ende der Seite (`kopienAus`, neue Ids, die Zeit bleibt nur auf derselben Seite im selben
+   * Feld), mit der Mitte ihres Rahmens bei `at` (Seiteneinheiten) und auf die Seite gerückt (`einfuegeUmbau`), in einem Schritt für
+   * Rückgängig. Die bestätigten Wörter des Kopierten kommen mit den neuen Ids dazu, Markierungen des Mitlesens nicht: Gemeldet wird mit
+   * leeren `ids` (`onUmzug`), nur mit der Herkunft der Kopien, deren Zeit neu ist (Pfad und Striche der Ablage). Die Kopie wird die
+   * Auswahl, und das Menü „Einfügen“ schließt. Läge ein Strich unter einer Karte, ändert sich nichts: Hinweis und `false`.
+   */
+  einfuegen(a: AblageInhalt, at: Pt2): boolean {
+    if (this.readOnly || this.destroyed || !a.striche.length) return false;
+    const umbau = einfuegeUmbau(auswahlBox(a.striche), at);
+    const { striche, ids } = kopienAus(a, { umbau, pfad: this.opts.pfad ?? '', felder: this.felder, jetzt: Date.now() });
+    if (!freiVonKarten(striche, this.opts.noInk ?? [])) {
+      this.opts.onHinweis?.(LASSO_HINWEIS.keinPlatz);
+      return false;
+    }
+    this.auswahlEnde();
+    const before = this.strokes.slice();
+    this.strokes.push(...striche);
+    const umzug: Umzug = { ids: new Map(), umbau, herkunft: herkunftVon(a.striche, striche, a.pfad) };
+    this.lassoSchritt(before, bestaetigungenUmziehen(a.bestaetigt, ids), striche.map((s) => s.id), umzug);
+    this.einfuegenSchliessen();
+    return true;
+  }
+
+  /** Nimmt die Striche der Auswahl von der Seite, in einem Schritt für Rückgängig. Die Auswahl endet. */
+  auswahlLoeschen(): void {
+    const a = this.auswahl;
+    if (!a || this.readOnly || this.destroyed) return;
+    const before = this.strokes.slice();
+    takeOutIds(this.strokes, new Set(a.ids));
+    this.history.push({ type: 'swap', before, after: this.strokes.slice() });
+    this.auswahlEnde();
+    this.render();
+    this.changed();
+  }
+
+  /**
+   * Färbt die Auswahl um, in einem Schritt für Rückgängig. Nur Striche, deren Farbe sich ändert (nicht der Bleistift, nicht einer,
+   * der die Farbe schon hat), werden neue Striche mit neuer `id`, jeder an der Stelle seines alten. Ihre Zeit bleibt, sie bleiben ja
+   * in ihrem Feld. Ihre bestätigten Wörter kommen mit den neuen Ids dazu, auch eines, dessen übrige Striche die Farbe schon hatten (siehe
+   * `auswahlErsetzen`). Die alten bleiben für Rückgängig stehen (in die Datei kommen nur die, deren Striche alle da sind). Die Auswahl
+   * bleibt, mit den neuen Ids. Ändert sich nichts, gibt es keinen Schritt.
+   */
+  auswahlFarbe(c: InkColor): void {
+    const a = this.auswahl;
+    if (!a || this.readOnly || this.destroyed) return;
+    const dabei = new Set(a.ids);
+    const alt = this.strokes.filter((s) => dabei.has(s.id) && s.tool !== 'bleistift' && s.color !== c);
+    if (!alt.length) return;
+    // Zuerst endet ein Zug, der noch nicht bewegt hat (ein Finger liegt im Rahmen, ein zweiter tippt die Farbe): Sein Bild der
+    // Auswahl trüge sonst die alte Farbe.
+    this.zugZurueck();
+    this.auswahlErsetzen(a, alt, umbauen(alt, { umbau: KEIN_UMBAU, farbe: c, felder: this.felder, jetzt: Date.now() }), KEIN_UMBAU);
+  }
+
+  /**
+   * Die Auswahl des Lassos endet, gemeldet mit `onAuswahl(null)`. Ein Zug im Gang bewegt nichts mehr, ihre Striche bleiben, wo er begann.
+   * Ohne Auswahl geschieht nichts.
+   */
+  auswahlEnde(): void {
+    if (!this.auswahl) return;
+    const ohneAuswahl = this.zugLoesen();
+    this.auswahl = null;
+    if (ohneAuswahl) this.render();
+    else this.zeichneLasso();
+    this.opts.onAuswahl?.(null);
   }
 
   /** Die ganze Seitenbreite auf den Bildschirm. */
@@ -580,14 +787,17 @@ export class InkSurface {
     this.render();
   }
 
-  /** Liegt gerade ein Finger auf der Fläche? Dann gehört jeder weitere zur selben Geste. */
+  /** Liegt gerade ein Finger auf der Fläche, auch einer, der die Auswahl zieht? Dann gehört jeder weitere zur selben Geste. */
   get fingersDown(): boolean {
-    return this.touches.size > 0;
+    return this.touches.size > 0 || !!this.zug?.mark;
   }
 
-  /** Ein Strich im Gang: Der Stift schreibt oder radiert gerade, er liegt auf und hat noch nicht abgehoben. Das Mitlesen wartet so lange. */
+  /**
+   * Ein Strich im Gang: Der Stift schreibt oder radiert gerade, er liegt auf und hat noch nicht abgehoben, oder das Lasso zieht eine
+   * Schlinge oder die Auswahl (Stift oder Finger). Das Mitlesen wartet so lange und baut keine Bilder.
+   */
   get strichImGang(): boolean {
-    return this.drawing !== null || this.erasing !== null;
+    return this.drawing !== null || this.erasing !== null || this.schlinge !== null || this.zug !== null;
   }
 
   /**
@@ -603,6 +813,7 @@ export class InkSurface {
     if (this.touches.has(e.pointerId)) return true;
     if (!this.filter.acceptTouch(e, e.timeStamp)) return false;
     this.refreshRect();
+    this.zweiterFinger();
     if (!this.touches.size) this.forgetTaps();
     this.capture(e);
     const start = this.local(from);
@@ -626,6 +837,7 @@ export class InkSurface {
 
   destroy(): void {
     this.destroyed = true;
+    this.einfuegenSchliessen(); // das Menü „Einfügen“ gehört zur Fläche
     for (const stop of this.cleanups) stop();
     this.observer.disconnect();
     cancelAnimationFrame(this.raf);
@@ -637,7 +849,7 @@ export class InkSurface {
     this.flashEl?.remove();
     this.hideTip();
     this.neighbors = { above: null, below: null }; // ihre Bilder gehen mit (die zuletzt gebrauchten hält `loadedBackgrounds`)
-    for (const c of [this.base, this.live, this.pred, this.snap]) {
+    for (const c of [...this.ebenen(), this.snap, this.zugBild]) {
       c.remove();
       // Safari gibt den Speicher einer Zeichenfläche erst frei, wenn sie nichts mehr zu halten hat, und deckelt alle zusammen.
       c.width = 0;
@@ -658,6 +870,23 @@ export class InkSurface {
     return c;
   }
 
+  /** Die Zeichenebenen auf dem Bildschirm, die des Lassos nur, wenn es sie schon gibt. */
+  private ebenen(): HTMLCanvasElement[] {
+    const layers = [this.base, this.live, this.pred];
+    if (this.lassoEbene) layers.push(this.lassoEbene.canvas);
+    return layers;
+  }
+
+  /** Legt die Ebene des Lassos an, wenn es sie noch nicht gibt: gleich über der Vorhersage und so groß wie die anderen Ebenen. */
+  private lassoEbeneAnlegen(): void {
+    if (this.lassoEbene || this.destroyed) return;
+    const canvas = this.layer('lasso', false);
+    canvas.width = this.base.width;
+    canvas.height = this.base.height;
+    this.pred.after(canvas);
+    this.lassoEbene = { canvas, ctx: context(canvas) };
+  }
+
   private listen(target: EventTarget, type: string, fn: (e: never) => void, options?: AddEventListenerOptions): void {
     target.addEventListener(type, fn as EventListener, options);
     this.cleanups.push(() => target.removeEventListener(type, fn as EventListener, options));
@@ -673,7 +902,7 @@ export class InkSurface {
     this.dpr = clamp(window.devicePixelRatio || 1, 1, 3);
     this.vw = r.width;
     this.vh = r.height;
-    for (const c of [this.base, this.live, this.pred]) {
+    for (const c of this.ebenen()) {
       c.width = Math.round(this.vw * this.dpr);
       c.height = Math.round(this.vh * this.dpr);
     }
@@ -721,6 +950,7 @@ export class InkSurface {
   /** Verwirft, was gerade entsteht (siehe `setReadOnly`). */
   private cancelInput(): void {
     if (this.drawing) this.finishDraw(false);
+    this.schlingeVerwerfen();
     const er = this.erasing;
     if (!er) return;
     this.erasing = null;
@@ -936,7 +1166,11 @@ export class InkSurface {
     });
   }
 
-  /** Die Grundebene ganz neu: Papier und alle Striche, die im Bild liegen, und ebenso die Nachbarn, soweit sie zu sehen sind. */
+  /**
+   * Die Grundebene ganz neu: Papier und alle Striche, die im Bild liegen, und ebenso die Nachbarn, soweit sie zu sehen sind. Während
+   * eines Zugs fehlen die Striche der Auswahl, ihr Bild zieht auf der Ebene des Lassos mit. Danach stehen Schlinge, Rahmen und Griff des
+   * Lassos neu nach der Ansicht.
+   */
   private render(): void {
     if (this.destroyed || !this.hasView) return;
     this.reportView();
@@ -950,6 +1184,7 @@ export class InkSurface {
       bctx.setTransform(k, 0, 0, k, (view.x - sv.x * k) * dpr, (view.y - sv.y * k) * dpr);
       bctx.drawImage(this.snap, 0, 0);
     } else {
+      this.grundBilderZahl++;
       this.setView(bctx);
       const x0 = -view.x / view.s;
       const y0 = -view.y / view.s;
@@ -957,12 +1192,13 @@ export class InkSurface {
       // Erst die Nachbarn, dann die Seite darüber: Ein Strich der Seite, der über ihren Rand hinausreicht, bleibt zu sehen.
       for (const side of SIDES) this.drawNeighbor(bctx, side, seen);
       this.drawPaper(bctx, this.background);
-      this.drawStrokes(bctx, this.strokes, seen);
+      this.drawStrokes(bctx, this.grundStriche(), seen);
     }
     if (this.drawing) {
       this.clearPred();
       this.redrawLive();
     }
+    this.zeichneLasso();
   }
 
   // ---------- Strich, der gerade entsteht ----------
@@ -1387,6 +1623,11 @@ export class InkSurface {
     return { events: this.liveEvents, ptsMax: this.livePtsMax };
   }
 
+  /** Für Tests: wie oft die Grundebene die Seite mit ihren Strichen gezeichnet hat (nicht das Bild, das eine volle Seite beim Zoomen zeigt). */
+  grundBilder(): number {
+    return this.grundBilderZahl;
+  }
+
   // ---------- Radierer (ganze Striche) ----------
 
   /** Radiert an einem Ort (Bildschirmpunkte) im Umkreis des Radierers: ganze Striche oder nur das Stück unter dem Kreis. */
@@ -1451,6 +1692,339 @@ export class InkSurface {
       this.history.push({ type: 'erase', removed: er.removed });
     }
     this.changed();
+  }
+
+  // ---------- Lasso ----------
+
+  /**
+   * Der Stift setzt mit dem Lasso auf. Am Griff der Auswahl oder in ihrem Rahmen beginnt ein Zug (Größe, Verschieben). Sonst endet die
+   * Auswahl, und der Stift zieht eine neue Schlinge. Bleibt sie ein Tipp, öffnet er das Menü „Einfügen“, wenn beim Aufsetzen weder eine
+   * Auswahl noch das Menü da war (`einfuegenWarOffen`, `onDown` hat es schon geschlossen).
+   */
+  private lassoAufsetzen(e: PointerEvent, einfuegenWarOffen: boolean): void {
+    const at = this.local(e);
+    const treffer = this.trifftAuswahl(at);
+    if (treffer) {
+      this.zugBeginnen(e, treffer, null);
+      return;
+    }
+    const einfuegen = !this.auswahl && !einfuegenWarOffen;
+    this.auswahlEnde();
+    this.schlinge = { id: e.pointerId, punkte: [this.toPage(at.x, at.y)], start: at, weit: 0, einfuegen };
+    this.zeichneLasso();
+  }
+
+  /** Die Schlinge kommt an einen Ort der Fläche (Bildschirmpunkte): ein neuer Punkt, wenn er weit genug vom vorigen liegt. */
+  private schlingeWeiter(sl: Schlinge, at: Pt2): void {
+    sl.weit = Math.max(sl.weit, Math.hypot(at.x - sl.start.x, at.y - sl.start.y));
+    const p = this.toPage(at.x, at.y);
+    const last = sl.punkte[sl.punkte.length - 1];
+    if (Math.hypot(p.x - last.x, p.y - last.y) * this.view.s >= SCHLINGE_SCHRITT_PX) sl.punkte.push(p);
+  }
+
+  /**
+   * Der Stift hebt ab (`at`, Bildschirmpunkte). Blieb er unter `TAP_SLOP_PX`, war es ein Tipp: Wo er aufsetzte, öffnet das Menü
+   * „Einfügen“, wenn die Schlinge das sagt (`einfuegen`), sonst geschieht nichts. Sonst schließt sich die Schlinge, und ausgewählt ist,
+   * was größtenteils in ihr liegt (`auswahlIn`). Liegt nichts darin, gibt es keine Auswahl.
+   */
+  private schlingeFertig(at: Pt2): void {
+    const sl = this.schlinge;
+    if (!sl) return;
+    this.schlingeWeiter(sl, at);
+    this.schlinge = null;
+    const tipp = sl.weit < TAP_SLOP_PX;
+    const ids = tipp ? [] : auswahlIn(this.strokes, sl.punkte);
+    if (ids.length) this.auswahlSetzen(ids);
+    this.zeichneLasso();
+    if (tipp && sl.einfuegen) this.einfuegenOeffnen(sl.punkte[0]);
+  }
+
+  /** Eine Schlinge im Gang verschwindet, ohne etwas auszuwählen (anderes Werkzeug, gesperrt, Seite verlassen, abgebrochen). */
+  private schlingeVerwerfen(): void {
+    if (!this.schlinge) return;
+    this.schlinge = null;
+    this.zeichneLasso();
+  }
+
+  /** Die Auswahl sind diese Striche (Ids in der Reihenfolge der Seite, mindestens einer). Gemeldet mit ihrem Rahmen. */
+  private auswahlSetzen(ids: string[]): void {
+    const dabei = new Set(ids);
+    const box = auswahlBox(this.strokes.filter((s) => dabei.has(s.id)));
+    this.auswahl = { ids, box };
+    this.zeichneLasso();
+    this.opts.onAuswahl?.({ box: [...box], zug: false });
+  }
+
+  /** Der Rahmen der Auswahl auf dem Bildschirm (Punkte in der Fläche): `RAHMEN_PX` außerhalb ihrer Striche. */
+  private rahmen(box: Box): Box {
+    return this.screenBox(box, RAHMEN_PX / this.view.s);
+  }
+
+  /**
+   * Was ein Ort der Fläche (Bildschirmpunkte) von der Auswahl trifft: ihren Griff (bis `GRIFF_TREFFER_PX` um seine Mitte) oder ihren
+   * Rahmen (darin oder bis `RAHMEN_TREFFER_PX` daneben). Der Griff gewinnt. `null` ohne Treffer oder ohne Auswahl.
+   */
+  private trifftAuswahl(at: Pt2): 'griff' | 'rahmen' | null {
+    const a = this.auswahl;
+    if (!a) return null;
+    const [x0, y0, x1, y1] = this.rahmen(a.box);
+    if (Math.hypot(at.x - x1, at.y - y1) <= GRIFF_TREFFER_PX) return 'griff';
+    const m = RAHMEN_TREFFER_PX;
+    return at.x >= x0 - m && at.x <= x1 + m && at.y >= y0 - m && at.y <= y1 + m ? 'rahmen' : null;
+  }
+
+  /**
+   * Ein Finger setzt auf, den das Tor annimmt. Liegt sonst nichts auf und trifft er Griff oder Rahmen der Auswahl, zieht er sie und
+   * bewegt die Seite nicht: wahr. Seine Ereignisse zählen trotzdem für den Zwei-Finger-Tipp, falls noch ein Finger dazukommt.
+   */
+  private fingerAufsetzen(e: PointerEvent): boolean {
+    this.zweiterFinger();
+    if (this.touches.size || this.zug) return false;
+    const treffer = this.trifftAuswahl(this.local(e));
+    if (!treffer) return false;
+    this.forgetTaps();
+    this.logFinger(e, 'down');
+    this.zugBeginnen(e, treffer, this.filter.mark(e.timeStamp));
+    return true;
+  }
+
+  /**
+   * Zieht ein Finger die Auswahl, ist jeder weitere Finger der zweite: Die Auswahl springt an den Anfang des Zugs zurück, und der erste
+   * Finger gehört von hier an zu denen, die die Seite verschieben und zoomen.
+   */
+  private zweiterFinger(): void {
+    const z = this.zug;
+    if (!z?.mark) return;
+    this.zugZurueck();
+    this.touches.set(z.id, z.jetzt);
+  }
+
+  /**
+   * Ein Zug beginnt: am Griff die Größe, im Rahmen das Verschieben, mit `mark` beim Finger (beim Stift `null`). Das Bild der Auswahl
+   * entsteht gleich hier, einmal. Bewegt wird erst ab `TAP_SLOP_PX` (`zugWeiter`).
+   */
+  private zugBeginnen(e: PointerEvent, treffer: 'griff' | 'rahmen', mark: TouchMark | null): void {
+    const a = this.auswahl;
+    if (!a) return;
+    const jetzt = this.local(e);
+    const art = treffer === 'griff' ? 'groesse' : 'schieben';
+    this.zug = { art, id: e.pointerId, mark, start: this.toPage(jetzt.x, jetzt.y), jetzt, umbau: KEIN_UMBAU, bewegt: false, bild: this.zugBildMalen(a) };
+  }
+
+  /**
+   * Der Zeiger des Zugs ist bei `at` (Bildschirmpunkte). Erst `TAP_SLOP_PX` vom Aufsetzpunkt bewegt er die Auswahl, dann mit dem ganzen
+   * Weg seit dem Aufsetzen: Beim ersten Mal zeichnet die Grundebene die Seite ohne sie, danach zieht nur ihr Bild auf der Ebene des
+   * Lassos mit. Setzte der Stift auf, seit ein Finger zieht (auch auf einem Knopf über der Fläche), war der Finger die Hand: Die Auswahl
+   * springt zurück.
+   */
+  private zugWeiter(z: Zug, at: Pt2): void {
+    const a = this.auswahl;
+    if (!a) return;
+    if (z.mark && this.filter.penSince(z.mark)) {
+      this.zugZurueck();
+      return;
+    }
+    z.jetzt = at;
+    const p = this.toPage(at.x, at.y);
+    if (!z.bewegt && Math.hypot(p.x - z.start.x, p.y - z.start.y) * this.view.s < TAP_SLOP_PX) return;
+    z.umbau = this.zugUmbau(z, a.box, p);
+    if (z.bewegt) this.zeichneLasso();
+    else {
+      z.bewegt = true;
+      this.render();
+    }
+    this.opts.onAuswahl?.({ box: umbauBox(a.box, z.umbau), zug: true });
+  }
+
+  /**
+   * Der Umbau der Auswahl mit dem Rahmen `box`, wenn der Zeiger des Zugs bei `p` ist (Seiteneinheiten). Verschieben: um den Weg seit
+   * dem Aufsetzen, so weit die Seite reicht. Größe: Abstand der oberen linken Ecke der Auswahl zum Zeiger jetzt, geteilt durch den zum
+   * Aufsetzpunkt; die Ecke bleibt stehen.
+   */
+  private zugUmbau(z: Zug, box: Box, p: Pt2): Umbau {
+    if (z.art === 'schieben') {
+      const { dx, dy } = klemmeVersatz(box, p.x - z.start.x, p.y - z.start.y);
+      return { ...KEIN_UMBAU, dx, dy };
+    }
+    const [ox, oy] = box;
+    const vorher = Math.hypot(z.start.x - ox, z.start.y - oy);
+    const k = vorher > 0 ? Math.hypot(p.x - ox, p.y - oy) / vorher : 1;
+    return { dx: 0, dy: 0, k: klemmeFaktor(box, k), ox, oy };
+  }
+
+  /**
+   * Der Zeiger des Zugs hebt bei `at` ab. Kam er nie `TAP_SLOP_PX` weit oder ändert der Umbau nichts, war es ein Tipp ohne Wirkung. Sonst
+   * werden die Striche der Auswahl neue Striche (`umbauen`: die Zeit bleibt, solange ein Strich in seinem Feld bleibt), jeder an der
+   * Stelle seines alten, in einem Schritt für Rückgängig. Läge einer unter einer Karte, springt die Auswahl an den Anfang zurück, mit
+   * Hinweis.
+   */
+  private zugLoslassen(z: Zug, at: Pt2): void {
+    this.zugWeiter(z, at);
+    const a = this.auswahl;
+    if (this.zug !== z || !a) return; // schon zurückgesprungen
+    const u = z.umbau;
+    if (u.dx === 0 && u.dy === 0 && u.k === 1) {
+      this.zugZurueck();
+      return;
+    }
+    const dabei = new Set(a.ids);
+    const alt = this.strokes.filter((s) => dabei.has(s.id));
+    const neu = umbauen(alt, { umbau: u, felder: this.felder, jetzt: Date.now() });
+    if (!freiVonKarten(neu.striche, this.opts.noInk ?? [])) {
+      this.zugZurueck();
+      this.opts.onHinweis?.(LASSO_HINWEIS.karte);
+      return;
+    }
+    this.zugLoesen();
+    this.auswahlErsetzen(a, alt, neu, u);
+  }
+
+  /** Ein Zug endet ohne Wirkung, ohne Schritt und ohne Hinweis: Die Auswahl steht wieder, wo er begann. */
+  private zugZurueck(): void {
+    const a = this.auswahl;
+    if (!this.zugLoesen()) return;
+    this.render();
+    if (a) this.opts.onAuswahl?.({ box: [...a.box], zug: false });
+  }
+
+  /** Der Zug ist vorbei, sein Bild gibt den Speicher frei. Wahr, wenn er bewegt war: Dann zeigt die Grundebene die Seite ohne die Auswahl. */
+  private zugLoesen(): boolean {
+    const z = this.zug;
+    if (!z) return false;
+    this.zug = null;
+    this.zugBild.width = 0;
+    this.zugBild.height = 0;
+    return z.bewegt;
+  }
+
+  /**
+   * Zeichnet die Striche der Auswahl einmal in `zugBild`, wie sie jetzt auf dem Bildschirm stehen, nur den Teil, der zu sehen ist. Gibt
+   * das Rechteck der Seite zurück, das das Bild zeigt, `null`, wenn nichts von der Auswahl zu sehen ist.
+   */
+  private zugBildMalen(a: { ids: string[]; box: Box }): Box | null {
+    const { dpr, view } = this;
+    // Zwei Punkte Rand: Kein Strich ist dünner als ein Bildpunkt, und die Kanten werden geglättet.
+    const [x0, y0, x1, y1] = this.screenBox(a.box, 2 / view.s);
+    const links = Math.max(0, Math.floor(x0 * dpr));
+    const oben = Math.max(0, Math.floor(y0 * dpr));
+    const rechts = Math.min(this.base.width, Math.ceil(x1 * dpr));
+    const unten = Math.min(this.base.height, Math.ceil(y1 * dpr));
+    if (rechts <= links || unten <= oben) return null;
+    const bild = this.zugBild;
+    bild.width = rechts - links;
+    bild.height = unten - oben;
+    const ctx = context(bild);
+    ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * view.x - links, dpr * view.y - oben);
+    const dabei = new Set(a.ids);
+    for (const s of this.strokes) if (dabei.has(s.id)) this.drawStroke(ctx, s);
+    const lo = this.toPage(links / dpr, oben / dpr);
+    const hi = this.toPage(rechts / dpr, unten / dpr);
+    return [lo.x, lo.y, hi.x, hi.y];
+  }
+
+  /** Das Bild der Auswahl (`zugBild`) nach dem Umbau des Zugs auf der Ebene `ctx`. */
+  private zeichneZugBild(ctx: CanvasRenderingContext2D, z: Zug): void {
+    const r = z.bild;
+    if (!r) return;
+    const { k, ox, oy, dx, dy } = z.umbau;
+    this.setView(ctx);
+    ctx.transform(k, 0, 0, k, ox - ox * k + dx, oy - oy * k + dy);
+    ctx.drawImage(this.zugBild, r[0], r[1], r[2] - r[0], r[3] - r[1]);
+  }
+
+  /** Die Striche für die Grundebene: während eines Zugs ohne die der Auswahl, ihr Bild zieht dann auf der Ebene des Lassos mit. */
+  private grundStriche(): readonly Stroke[] {
+    const { zug: z, auswahl: a } = this;
+    if (!z?.bewegt || !a) return this.strokes;
+    const dabei = new Set(a.ids);
+    return this.strokes.filter((s) => !dabei.has(s.id));
+  }
+
+  /**
+   * Setzt die umgebauten Striche (`striche`, je zu einem Strich aus `alt`) an die Stellen ihrer alten, in einem Schritt für Rückgängig.
+   * Ihre bestätigten Wörter kommen mit den neuen Ids dazu. Die Auswahl `a` bleibt, mit den neuen Ids. Gemeldet mit `onUmzug` (nach
+   * `umbau`) vor `onChange`. Bestätigungen und Meldung gelten für die ganze Auswahl: Ein Strich, der gleich blieb (umgefärbt, er hatte
+   * die Farbe aber schon), zeigt auf sich selbst. So geht ein Wort oder eine Zeile ganz mit, auch wenn nur ein Teil neu ist.
+   */
+  private auswahlErsetzen(a: { ids: string[] }, alt: readonly Stroke[], { striche, ids }: { striche: Stroke[]; ids: Map<string, string> }, umbau: Umbau): void {
+    const neu = new Map(alt.map((s, i) => [s.id, striche[i]]));
+    const before = this.strokes.slice();
+    this.strokes.forEach((s, i) => {
+      const n = neu.get(s.id);
+      if (n) this.strokes[i] = n;
+    });
+    const alle = new Map(a.ids.map((id) => [id, ids.get(id) ?? id]));
+    // Nur Wörter mit einem neuen Strich bekommen eine Bestätigung dazu: Die übrigen stehen schon so in der Liste.
+    const dazu = bestaetigungenUmziehen(this.bestaetigt.filter((b) => b.striche.some((id) => ids.has(id))), alle);
+    // Woher die Striche mit neuer Zeit kommen (in ein anderes Feld gezogen): Alte Schrift bleibt so beim Mitlesen gesperrt.
+    this.lassoSchritt(before, dazu, [...alle.values()], { ids: alle, umbau, herkunft: herkunftVon(alt, striche, this.opts.pfad ?? '') });
+  }
+
+  /**
+   * Schließt eine Aktion des Lassos ab, die die Striche der Seite geändert hat (`before` ist ihre Liste davor): ein Schritt `swap` für
+   * Rückgängig. Die bestätigten Wörter `dazu` kommen zu denen der Seite, die alten bleiben für Rückgängig stehen (in die Datei kommen nur
+   * die, deren Striche alle da sind). Die Auswahl sind die Striche `ids`. Mit `umzug` gemeldet (`onUmzug`) vor `onChange`.
+   */
+  private lassoSchritt(before: Stroke[], dazu: readonly Bestaetigung[], ids: string[], umzug: Umzug): void {
+    this.history.push({ type: 'swap', before, after: this.strokes.slice() });
+    this.bestaetigt.push(...dazu);
+    this.auswahlSetzen(ids);
+    this.render();
+    this.opts.onUmzug?.(umzug);
+    this.changed();
+  }
+
+  /** Das Menü „Einfügen“ öffnet an diesem Ort der Seite (Seiteneinheiten). */
+  private einfuegenOeffnen(at: Pt2): void {
+    this.einfuegenOffen = true;
+    this.opts.onEinfuegenOrt?.({ x: at.x, y: at.y });
+  }
+
+  /** Das Menü „Einfügen“ schließt, wenn es offen ist. Wahr, wenn es offen war. */
+  private einfuegenSchliessen(): boolean {
+    if (!this.einfuegenOffen) return false;
+    this.einfuegenOffen = false;
+    this.opts.onEinfuegenOrt?.(null);
+    return true;
+  }
+
+  /**
+   * Die Ebene des Lassos neu nach der Ansicht: die Schlinge, die der Stift gerade zieht, und der Rahmen der Auswahl mit dem Griff
+   * an seiner unteren rechten Ecke, während eines Zugs dazu das Bild der Auswahl, beide nach seinem Umbau. Ohne Ebene (das Lasso war
+   * hier nie gewählt) gibt es nichts zu zeichnen, und eine leere Ebene bleibt, wie sie ist.
+   */
+  private zeichneLasso(): void {
+    const ebene = this.lassoEbene;
+    const { schlinge: sl, auswahl: a } = this;
+    if (!ebene || this.destroyed || (!this.lassoBelegt && !sl && !a)) return;
+    const { canvas, ctx } = ebene;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    this.lassoBelegt = sl !== null || a !== null;
+    if (!this.lassoBelegt) return;
+    const z = this.zug?.bewegt ? this.zug : null;
+    if (z) this.zeichneZugBild(ctx, z);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.lineWidth = LASSO_LINIE_PX;
+    ctx.strokeStyle = LASSO_FARBE;
+    ctx.setLineDash(LASSO_STRICHE_PX);
+    if (sl) {
+      const { s, x, y } = this.view;
+      ctx.beginPath();
+      for (const p of sl.punkte) ctx.lineTo(p.x * s + x, p.y * s + y);
+      ctx.stroke();
+    }
+    if (a) {
+      const [x0, y0, x1, y1] = this.rahmen(z ? umbauBox(a.box, z.umbau) : a.box);
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(x1, y1, GRIFF_RADIUS_PX, 0, Math.PI * 2);
+      ctx.fillStyle = LASSO_FARBE;
+      ctx.fill();
+      ctx.strokeStyle = '#fff';
+      ctx.stroke();
+    }
   }
 
   // ---------- Ansicht und Gesten ----------
@@ -1642,6 +2216,11 @@ export class InkSurface {
       this.forgetTaps();
       if (this.drawing) this.finishDraw(true);
       if (this.erasing) this.finishErase();
+      this.schlingeVerwerfen(); // ihr Abheben kam nie an
+      // Zog ein Finger die Auswahl, war er die Hand, und ein Zug des Stifts, dessen Abheben nie ankam, gilt nicht: Sie springt zurück.
+      this.zugZurueck();
+      // Jedes Aufsetzen des Stifts schließt das Menü „Einfügen“. Mit dem Lasso ist ein Tipp, der es schließt, nur das.
+      const einfuegenWarOffen = this.einfuegenSchliessen();
       // Auf einer Nachbarseite oder im Spalt davor schreibt und radiert der Stift nicht, gleich welches Werkzeug gilt: Sein
       // Aufsetzen macht sie zur offenen Seite. Erst der nächste Kontakt schreibt, dann auf ihr.
       const side = this.neighborAt(this.local(e));
@@ -1651,10 +2230,13 @@ export class InkSurface {
       }
       if (this.readOnly) return;
       this.capture(e);
-      this.beginDraw(e);
+      // Das Lasso schreibt und radiert nichts und misst nichts: Der Stift zieht eine Schlinge.
+      if (this.tool === 'lasso') this.lassoAufsetzen(e, einfuegenWarOffen);
+      else this.beginDraw(e);
       return;
     }
     if (e.pointerType === 'touch' && !this.filter.acceptTouch(e, e.timeStamp)) return;
+    if (e.pointerType === 'touch' && this.fingerAufsetzen(e)) return;
     // Finger und Maus schreiben nie, sie verschieben und zoomen die Seite.
     if (e.pointerType !== 'touch') this.capture(e);
     if (!this.touches.size) this.forgetTaps();
@@ -1664,7 +2246,7 @@ export class InkSurface {
   };
 
   private onMove = (e: PointerEvent): void => {
-    const { drawing: d, erasing: er } = this;
+    const { drawing: d, erasing: er, schlinge: sl, zug: z } = this;
     if (d && e.pointerId === d.id) {
       e.preventDefault();
       const t0 = performance.now();
@@ -1701,6 +2283,16 @@ export class InkSurface {
         er.last = p;
       }
       this.eraserCursor(er.last);
+    } else if (sl && e.pointerId === sl.id) {
+      // Die Schlinge ist keine Tinte: Sie läuft auch über die Karten hinweg (der Stift ist eingefangen).
+      e.preventDefault();
+      for (const ev of samples(e)) this.schlingeWeiter(sl, this.local(ev));
+      this.zeichneLasso();
+    } else if (z && e.pointerId === z.id) {
+      // Der Zug rechnet mit dem ganzen Weg seit dem Aufsetzen: Es zählt nur, wo der Zeiger jetzt ist.
+      e.preventDefault();
+      if (z.mark) this.logFinger(e, 'move');
+      this.zugWeiter(z, this.local(e));
     } else if (this.touches.has(e.pointerId)) {
       e.preventDefault();
       this.touches.set(e.pointerId, this.local(e));
@@ -1767,10 +2359,21 @@ export class InkSurface {
   }
 
   private onUp = (e: PointerEvent): void => {
-    const { drawing: d, erasing: er } = this;
+    const { drawing: d, erasing: er, schlinge: sl, zug: z } = this;
     // Mit der Zeit des Abhebens: Ruhte der Stift davor, ohne noch Punkte zu schicken, endet die Füllfeder trotzdem langsam.
     if (d && e.pointerId === d.id) this.finishDraw(true, e.timeStamp);
     else if (er && e.pointerId === er.id) this.finishErase();
+    // Bricht das System die Schlinge ab, wählt sie nichts aus: Der Stift hat sie nicht zu Ende gezogen.
+    else if (sl && e.pointerId === sl.id) {
+      if (e.type === 'pointercancel') this.schlingeVerwerfen();
+      else this.schlingeFertig(this.local(e));
+    }
+    // Ebenso ein Zug: abgebrochen bewegt er nichts. Ein Finger, der die Auswahl zog, tippt danach nicht.
+    else if (z && e.pointerId === z.id) {
+      if (e.type === 'pointercancel') this.zugZurueck();
+      else this.zugLoslassen(z, this.local(e));
+      if (z.mark) this.forgetTaps();
+    }
     if (e.pointerType === 'pen') {
       this.filter.penUp(e.timeStamp);
       this.penKnown = null;

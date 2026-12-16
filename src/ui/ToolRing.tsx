@@ -30,7 +30,7 @@ const EXIT = 'M9 4v4a1 1 0 0 1-1 1H4 M15 4v4a1 1 0 0 0 1 1h4 M20 15h-4a1 1 0 0 0
 export function ActionFace({ action }: { action: ToolAction }) {
   switch (action.kind) {
     case 'tool':
-      return <Icon name={action.tool === 'eraser' ? 'eraser' : 'pen'} />;
+      return <Icon name={action.tool === 'eraser' ? 'eraser' : action.tool === 'lasso' ? 'lasso' : 'pen'} />;
     case 'pen':
       return <Icon name={PEN_ICON[action.pen]} />;
     case 'color':

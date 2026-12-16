@@ -10,7 +10,7 @@ export type EraserMode = 'strich' | 'stueck';
 
 /** Die Wahl in der Werkzeugleiste. Sie gilt für alle Seiten und bleibt über einen Neustart erhalten. */
 export type InkPrefs = {
-  tool: 'pen' | 'eraser';
+  tool: 'pen' | 'eraser' | 'lasso';
   /** Der Stift, mit dem geschrieben wird. */
   pen: PenKind;
   color: InkColor;

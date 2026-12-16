@@ -1,6 +1,7 @@
 import type { Ref } from 'preact';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { View } from '../ink/gestures';
+import type { Umzug } from '../ink/lasso';
 import type { InkSurface } from '../ink/surface';
 import { MM, PAGE_H, PAGE_W, type Bestaetigung, type Page, type PageKind, type Stroke } from '../ink/types';
 import { pageLabel } from '../ki/pageInfo';
@@ -288,12 +289,19 @@ export type LeseGriffe = {
   tippe(at: Punkt): boolean;
   /** Die Ansicht hat sich geändert: Die Ebene folgt, eine offene Karte schließt. */
   ansicht(view: View): void;
+  /**
+   * Das Lasso hat Striche umgebaut oder eingefügt (`onUmzug`): Die Lesungen ziehen über den Mitleser des Geräts mit
+   * (`Mitleser.umziehen`), auch bei „Prüfen“ aus, alte Schrift bleibt dabei gesperrt, und eine offene Karte schließt.
+   */
+  umzug(u: Umzug): void;
 };
 
 /** Der Stand, den die Griffe lesen (siehe `useMitlesen`). */
 type Stand = {
   path: string;
   leser: Mitleser | undefined;
+  /** Der Mitleser des Geräts, wo die Seite mitliest, auch bei „Prüfen“ aus: Mit ihm ziehen die Lesungen mit, wenn das Lasso Striche umbaut. */
+  mitleser: Mitleser | undefined;
   marken: Gezeigt[];
   kontext: SeitenKontext;
   view: View | null;
@@ -324,7 +332,7 @@ type Seite = {
  * und die Seite zeigt die Marken seiner Lesungen, die zu sehen sind (`sichtbar`). Ändern sich die gelesenen Zeilen oder zeigt die
  * Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`). Dasselbe tut jeder Stiftstrich, der
  * in derselben Zeile im oder neben einem bestätigten Wort liegt, auch bei „Prüfen“ aus (`geaenderteWoerter`), und jeder Stiftstrich
- * schließt eine offene Karte.
+ * schließt eine offene Karte. Baut das Lasso Striche um, ziehen die Lesungen mit, auch bei „Prüfen“ aus (`umzug`).
  */
 export function useMitlesen(o: Seite) {
   const kontext = seitenKontext(o.layout.kind, o.layout.key, o.meta);
@@ -368,6 +376,7 @@ export function useMitlesen(o: Seite) {
   const stand = useRef<Stand>({
     path: o.path,
     leser: undefined,
+    mitleser: undefined,
     marken,
     kontext: kontext ?? { seite: 'tag', datum: '' },
     view: null,
@@ -379,6 +388,7 @@ export function useMitlesen(o: Seite) {
   });
   stand.current.path = o.path;
   stand.current.leser = zeigt ? mitleser : undefined;
+  stand.current.mitleser = mitleser;
   stand.current.marken = marken;
   stand.current.mitPruefen = o.pruefen !== undefined;
   stand.current.felder = felder;
@@ -419,6 +429,11 @@ export function useMitlesen(o: Seite) {
       ansicht: (view) => {
         stand.current.view = view;
         placeLayer(stand.current.ebene, view);
+        setOffen(null);
+      },
+      umzug: (u) => {
+        const st = stand.current;
+        st.mitleser?.umziehen(st.path, u);
         setOffen(null);
       },
     }),

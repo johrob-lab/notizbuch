@@ -47,7 +47,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const PAGE_KINDS: readonly string[] = ['tag', 'woche', 'monat', 'besprechung', 'sperren'];
 const INK_COLORS: readonly string[] = Object.keys(INK);
 /** Gruppe für Striche, die in keinem Feld liegen. */
-const FREI = 'frei';
+export const FREI = 'frei';
 /** Kopfangaben der Datei. Als Meta-Schlüssel gäben sie doppelte Attribute und machten die Datei unlesbar. */
 const HEADER_KEYS = new Set(['notizbuch', 'seite', 'schluessel']);
 const META_KEY = /^[a-z][a-z0-9]*$/;
