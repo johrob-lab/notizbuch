@@ -329,15 +329,29 @@ export class Mitleser {
   }
 
   /**
-   * Das Lasso hat Striche der Seite umgebaut: `u.ids` sagt, welche alte `id` welche neue wurde, `u.umbau`, wohin sie kamen. Vorgemerkte
-   * Striche (mit Zeitgeber und fällige) bekommen gleich die neuen Ids dazu, auch im Wartestand: So wird eine wartende Zeile am neuen Ort
-   * gelesen, wie sie es am alten worden wäre. Dann kommt im geladenen Eintrag der Seite jede gelesene Zeile, deren Striche alle
-   * umgezogen sind, als Kopie dazu (`#ziehUm`). Die alten bleiben für Rückgängig, bis das nächste Lesen der Seite sie wegräumt. Gilt
-   * auch bei „Prüfen“ aus und löst nie eine Anfrage aus.
+   * Das Lasso hat Striche der Seite umgebaut: `u.ids` sagt, welche alte `id` welche neue wurde, `u.umbau`, wohin sie kamen. Was von der
+   * Seite noch aufs Lesen wartet, zieht gleich mit, auch im Wartestand. So wird eine wartende Zeile am neuen Ort gelesen, wie sie es am
+   * alten worden wäre:
+   * - Bei „Prüfen“ an reicht der laufende Zeitraum bis jetzt plus 1 ms je Strich. Ein Strich, der in ein anderes Feld kam, hat die Zeit
+   *   der Aktion und gälte sonst als nicht freigegeben.
+   * - Striche mit Zeitgeber warten mit der neuen `id` unter dem Schlüssel ihrer Zeile am neuen Ort (`#planeUm`), fällige bekommen die
+   *   neuen Ids dazu.
+   * - Eine Zeile in der Warteschlange mit einem umgezogenen Strich wird mit den neuen Ids wieder fällig und am neuen Ort gebaut. Eine
+   *   Anfrage, die schon unterwegs ist, geht mit den alten Strichen.
+   * Die alten Ids bleiben dabei für Rückgängig. Dann kommt im geladenen Eintrag der Seite jede gelesene Zeile, deren Striche alle
+   * umgezogen sind, als Kopie dazu (`#ziehUm`). Die alten bleiben, bis das nächste Lesen der Seite sie wegräumt. Gilt auch bei
+   * „Prüfen“ aus. Gefragt wird nur nach Zeilen, die ohnehin aufs Lesen warteten.
    */
   umziehen(path: string, u: Umzug): void {
     if (this.#gestoppt) return;
-    let dazu = false;
+    if (this.#laufend) {
+      const bis = this.#jetzt() + u.ids.size;
+      if (bis > this.#laufend.bis) {
+        this.#laufend.bis = bis;
+        this.#merkeZeitraeume();
+      }
+    }
+    let dazu = this.#planeUm(path, u);
     const ergaenze = (ids: Set<string>) => {
       for (const id of [...ids]) {
         const neu = u.ids.get(id);
@@ -346,10 +360,22 @@ export class Mitleser {
         dazu = true;
       }
     };
-    for (const p of this.#plaene.get(path)?.values() ?? []) ergaenze(p.ids);
     for (const f of this.#faellig) if (f.path === path) ergaenze(f.ids);
+    const wieder = new Set<string>();
+    const bleibt: Auftrag[] = [];
+    for (const a of this.#schlange) {
+      if (a.path === path && a.zeile.striche.some((id) => u.ids.has(id))) for (const id of a.zeile.striche) wieder.add(id);
+      else bleibt.push(a);
+    }
+    if (wieder.size) {
+      this.#schlange = bleibt;
+      ergaenze(wieder);
+      this.#faellig.push({ path, ids: wieder });
+    }
     if (dazu) this.#merkeWartend(path);
+    // Erst die Lesungen, dann das Fällige: So kopiert `#ziehUm` eine gelesene Zeile, bevor das nächste Lesen der Seite die alte wegräumt.
     void this.#ziehUm(path, u);
+    if (wieder.size) void this.#wandle();
   }
 
   /** Nimmt den Text der Marke sofort ins Wörterbuch auf und schreibt ihn in die Datei. Wirft, wenn das Schreiben scheitert. */
@@ -430,6 +456,37 @@ export class Mitleser {
       this.#faellig.push({ path, ids: plan.ids });
       void this.#wandle();
     }, faellig - this.#jetzt());
+  }
+
+  /**
+   * Die Zeitgeber der Seite nach einem Umzug (siehe `umziehen`): Jeder umgezogene Strich wartet mit seiner neuen `id` unter dem
+   * Zeitplan-Schlüssel, den er am neuen Ort hat, bis zum Zeitpunkt seines Plans. Wartet dort schon ein Plan, gilt der spätere der beiden
+   * Zeitpunkte. Die alte `id` bleibt im alten Plan, für Rückgängig. So löst Weiterschreiben am neuen Ort für den alten Plan nicht die
+   * Regel für eine andere Zeile aus. Hat der Strich am neuen Ort keinen Schlüssel (außerhalb der Felder, eine Zeichnung) oder fehlt er
+   * auf der Seite, bleibt die neue `id` im alten Plan. `true`, wenn eine neue `id` dazukam.
+   */
+  #planeUm(path: string, u: Umzug): boolean {
+    const plaene = this.#plaene.get(path);
+    if (!plaene) return false;
+    const quelle = this.#quellen.get(path);
+    let nachId: Map<string, Stroke> | null = null;
+    const neuerStrich = (id: string) => (nachId ??= new Map((quelle?.page().strokes ?? []).map((s) => [s.id, s]))).get(id);
+    let dazu = false;
+    for (const [k, p] of [...plaene]) {
+      for (const id of [...p.ids]) {
+        const neu = u.ids.get(id);
+        if (neu === undefined) continue;
+        const s = neuerStrich(neu);
+        const ziel = (quelle && s ? zeitplanSchluessel(s, quelle.felder) : null) ?? k;
+        let q = plaene.get(ziel);
+        if (!q) plaene.set(ziel, (q = { ids: new Set(), faellig: 0 }));
+        if (q.ids.has(neu)) continue;
+        q.ids.add(neu);
+        if (p.faellig > q.faellig) this.#stelle(path, ziel, q, p.faellig);
+        dazu = true;
+      }
+    }
+    return dazu;
   }
 
   /**

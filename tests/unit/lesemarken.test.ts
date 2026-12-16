@@ -3,6 +3,7 @@ import { h, render } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { KEIN_UMBAU } from '../../src/ink/lasso';
 import type { InkSurface } from '../../src/ink/surface';
 import type { Bestaetigung, Page, Stroke } from '../../src/ink/types';
 import type { Mitleser, SeitenQuelle } from '../../src/lesen/mitleser';
@@ -464,4 +465,46 @@ test('nach dem Blättern meldet sich die neue Seite nur mit ihrer eigenen Fläch
   act(() => render(h(Probe, { path: 'tag-2', id: 'b1' }), host));
   expect(an).toEqual(['tag-1:a1', 'tag-2:b1']);
   expect(ab).toEqual(['tag-1:a1']);
+});
+
+test('umzug schließt eine offene Karte und zieht die Lesungen über den Mitleser des Geräts mit, auch bei „Prüfen“ aus', () => {
+  const umziehen = vi.fn();
+  const fake = {
+    zeilen: () => ({ value: [ZEILE] }),
+    ignoriert: () => ({ value: new Set<string>() }),
+    woerterbuch: { value: [] as string[] },
+    anmelden: () => () => undefined,
+    strich: () => undefined,
+    umziehen,
+  } as unknown as Mitleser;
+  let griffe!: Griffe;
+  function Probe({ an }: { an: boolean }) {
+    const pruefen = { mitleser: fake, an, pause: null, umschalten: () => undefined };
+    const l = useMitlesen({ pruefen, path: 'p', layout: LAYOUT, meta: {}, bereit: true });
+    griffe = l.griffe;
+    return h('div', null, l.karte);
+  }
+  act(() => render(h(Probe, { an: true }), host));
+  const flaeche = { getPage: () => SEITE, setBestaetigt: () => undefined, strichImGang: false } as unknown as InkSurface;
+  act(() => {
+    griffe.flaeche(flaeche, 'p');
+    griffe.gezeigt(SEITE);
+  });
+  act(() => {
+    griffe.tippe({ x: 130, y: 205 });
+  });
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+
+  // Das Lasso zieht das Wort 50 Einheiten tiefer: Die Karte geht zu, die Lesungen ziehen mit.
+  const tiefer = { ids: new Map([['m1', 'n1']]), umbau: { ...KEIN_UMBAU, dy: 50 } };
+  act(() => griffe.umzug(tiefer));
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(umziehen).toHaveBeenCalledWith('p', tiefer);
+
+  // Bei „Prüfen“ aus zeigt die Seite keine Marken, ihre gespeicherten Lesungen ziehen trotzdem mit.
+  act(() => render(h(Probe, { an: false }), host));
+  const blau = { ids: new Map([['n1', 'n2']]), umbau: KEIN_UMBAU };
+  act(() => griffe.umzug(blau));
+  expect(umziehen).toHaveBeenCalledTimes(2);
+  expect(umziehen).toHaveBeenLastCalledWith('p', blau);
 });

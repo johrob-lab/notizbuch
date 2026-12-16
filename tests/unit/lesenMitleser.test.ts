@@ -1204,6 +1204,68 @@ test('a line already due is read at its new place', async () => {
   expect(aufrufe.map(linie)).toEqual(['x']);
 });
 
+test('a line waiting in the queue is read at its new place', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 1 ? { ok: false, grund: 'offline', usage: null } : ok(a.n)) });
+  const s = seite(m);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
+  await ruhig();
+
+  s.striche.splice(0, 1, strich('x', 2, 10, a.t));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: { ...KEIN_UMBAU, dy: 84 } });
+  // Sie wartet jetzt als Zeile am neuen Ort, gefragt wird erst, wenn das Netz zurück ist.
+  await bis(() => wartendIst(['x']));
+  expect(aufrufe).toHaveLength(1);
+  m.online();
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs * 2);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['a', 'x']);
+  expect(m.zeilen(PFAD).value.map((z) => z.schluessel)).toEqual(['x']);
+  expect(await wartendIst([])).toBe(true);
+});
+
+test('a waiting line dragged into another field is read there', async () => {
+  const ziele: LeseFeld = { id: 'ziele', rect: [700, 100, 400, 420], label: 'Ziele', linien: { start: 100, abstand: 42 } };
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m, [FELD, ziele]);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(1000);
+
+  // Im anderen Feld bekommt der Strich die Zeit der Aktion (Zeitregel des Lassos), sie liegt nach dem letzten Stiftstrich.
+  s.striche.splice(0, 1, strich('x', 0, 710, Date.now()));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: { ...KEIN_UMBAU, dx: 700 } });
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['x']);
+  expect(kontext(aufrufe[0])).toContain('Feld: Ziele');
+});
+
+test('writing on at the new place waits for that line as usual', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(1000);
+  s.striche.splice(0, 1, strich('x', 2, 10, a.t));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x']]), umbau: { ...KEIN_UMBAU, dy: 84 } });
+  await vi.advanceTimersByTimeAsync(1000);
+
+  // In der Zeile am neuen Ort wird weitergeschrieben: Sie geht 4 s nach dem letzten Strich, nicht nach der Regel für eine andere Zeile.
+  s.schreibe(strich('b', 2, 40));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs - 1);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  await bis(() => aufrufe.length === 1);
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['x b']);
+});
+
 test('umziehen waits for the page entry to load and asks Claude nothing', async () => {
   await speicher.setzeSeite(PFAD, { zeilen: [ALT], ignoriert: [] });
   // Der Eintrag der Seite lädt erst, wenn der Test es freigibt.
