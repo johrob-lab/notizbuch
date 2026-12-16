@@ -239,6 +239,14 @@ test('stillTap: a finger that was down when the pen came down, or that holds, ne
   expect(g.stillTap(g.mark(2000), 2100)).toBe(true); // ein neuer Finger danach darf tippen
 });
 
+test('penSince tells whether the pen came down after the mark', () => {
+  const g = new GestureFilter();
+  const m = g.mark(1000);
+  expect(g.penSince(m)).toBe(false);
+  g.penDown(1100);
+  expect(g.penSince(m)).toBe(true);
+});
+
 test('clampView lets the page move into the neighbours, but keeps 60 px of the chain on the screen', () => {
   const size = { w: 1000, h: 1600 };
   const page = { w: 1192, h: 1590 };

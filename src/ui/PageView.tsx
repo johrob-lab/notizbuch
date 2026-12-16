@@ -166,6 +166,9 @@ const ACROSS: Record<Side, Side> = { above: 'below', below: 'above' };
 /** Die Kopfdaten einer Seite ohne Kopf. */
 const NO_META: Record<string, string> = {};
 
+/** So lange steht ein Hinweis des Lassos über der Fläche (zum Beispiel, warum die Auswahl zurücksprang). */
+const LASSO_HINWEIS_MS = 2500;
+
 const UNREADABLE = 'Diese Seite lässt sich nicht lesen und wird nicht verändert.';
 const TOO_NEW = 'Diese Seite stammt aus einer neueren Version der App. Bitte neu laden.';
 const BLOCKED = 'Die App öffnet diese Seite nicht, denn Wörter wie Passwort sind im Dateinamen nicht erlaubt.';
@@ -175,7 +178,8 @@ const NOT_LOADED = 'Diese Seite konnte nicht geladen werden. Neuer Versuch, soba
  * Testzugang: nur lesen, enthält keine Geheimnisse. Er steht da, sobald die Seite gelesen ist. `screenBackground` ist der
  * Hintergrund, den die Fläche gerade zeigt, mit allem, was nur auf dem Bildschirm steht. `neighbors` sagt, wie viele Striche
  * die Vorschau der Nachbarn zeigt (`null` ohne Nachbarn), `neighborBackground` den Hintergrund ihrer Vorschau. `auswahl` ist die
- * Auswahl des Lassos (Ids und Rahmen), ohne Auswahl `null`.
+ * Auswahl des Lassos (Ids und Rahmen), ohne Auswahl `null`. `grundBilder` sagt, wie oft die Fläche die Seite mit ihren Strichen auf die
+ * Grundebene gezeichnet hat.
  */
 type TestAccess = {
   currentPage(): Page;
@@ -186,6 +190,7 @@ type TestAccess = {
   neighborBackground(side: Side): string | null;
   meterSummary(): MeterSummary;
   auswahl(): { ids: string[]; box: Box } | null;
+  grundBilder(): number;
 };
 const testAccessHolder = (): { __notizbuch?: TestAccess } => window as unknown as { __notizbuch?: TestAccess };
 
@@ -282,6 +287,13 @@ export function PageView(p: Props) {
   // Die Auswahl des Lassos und die Ansicht, wie die Fläche sie meldet. Das Menü der Auswahl folgt beiden (`MenueDerAuswahl`).
   const auswahl = useSignal<Auswahl | null>(null);
   const ansicht = useSignal<View | null>(null);
+  // Der Hinweis des Lassos, den die Fläche zuletzt gemeldet hat. Jeder ist ein neues Objekt: Auch derselbe Text beginnt seine Zeit neu.
+  const [lassoHinweis, setLassoHinweis] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!lassoHinweis) return;
+    const timer = setTimeout(() => setLassoHinweis(null), LASSO_HINWEIS_MS);
+    return () => clearTimeout(timer);
+  }, [lassoHinweis]);
 
   // Die Fläche entsteht, bevor der Browser die neue Seite zum ersten Mal zeigt (darum `useLayoutEffect`): Ein Effekt danach käme
   // erst nach diesem Bild, und nach jedem Wechsel stünde ein Bild lang die leere Bühne da. Beim Weiterscrollen, wo die Seite an
@@ -347,6 +359,7 @@ export function PageView(p: Props) {
       onAuswahl: (a) => {
         auswahl.value = a;
       },
+      onHinweis: (text) => setLassoHinweis({ text }),
       noInk: layout.cards.map((card) => card.rect),
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
       // im Verlauf, die App baut dann die Seite neu auf wie bei jeder anderen Adresse. Damit dabei nichts springt, legt diese
@@ -424,6 +437,7 @@ export function PageView(p: Props) {
       neighborBackground: (side) => view.neighborBackground(side),
       meterSummary: () => view.meter.summary(),
       auswahl: () => view.auswahlJetzt(),
+      grundBilder: () => view.grundBilder(),
     };
     const session = new PageSession({
       engine,
@@ -771,6 +785,11 @@ export function PageView(p: Props) {
         {phase === 'nichtGeladen' && (
           <p class="hinweis" role="status">
             {NOT_LOADED}
+          </p>
+        )}
+        {lassoHinweis && (
+          <p class="hinweis" role="status">
+            {lassoHinweis.text}
           </p>
         )}
         {p.messung && meterText && (

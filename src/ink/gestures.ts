@@ -58,9 +58,14 @@ export class GestureFilter {
   stillTap(mark: TouchMark, now: number): boolean {
     return this.#penDowns === mark.pens && now - mark.t <= FINGER_TAP_MS;
   }
+
+  /** Wahr, wenn der Stift seit `mark` aufgesetzt hat, auch wenn er schon wieder abgehoben ist: Ein Finger, der da lag, war die Hand. */
+  penSince(mark: TouchMark): boolean {
+    return this.#penDowns !== mark.pens;
+  }
 }
 
-/** Der Stand beim Aufsetzen eines Fingers, für `GestureFilter.stillTap`. */
+/** Der Stand beim Aufsetzen eines Fingers, für `GestureFilter.stillTap` und `GestureFilter.penSince`. */
 export type TouchMark = { pens: number; t: number };
 
 /** Ein Ereignis eines Fingers. `t` in Millisekunden, Orte in Bildschirmpunkten. */

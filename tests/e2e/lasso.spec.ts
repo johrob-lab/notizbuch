@@ -1,8 +1,10 @@
 import { expect, test as base, type Page } from '@playwright/test';
+import { feldVon } from '../../src/ink/lasso';
 import { serializePage } from '../../src/ink/svg';
 import type { Bestaetigung, Stroke } from '../../src/ink/types';
+import { tagLayout } from '../../src/pages/layouts';
 import { bringToForeground, lastHead, openSeeded, queued } from './helpers/app';
-import { pen, type PathPoint } from './helpers/pointer';
+import { inkNear, palm, pen, touch, twoFingerTap, viewOf, type PathPoint } from './helpers/pointer';
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben (zum Beispiel eine Ausnahme beim Zeichnen). */
 const test = base.extend<{ browserErrors: void }>({
@@ -56,6 +58,13 @@ const lasso = (page: Page) => button(page, 'Lasso').click();
 const menue = (page: Page) => page.getByRole('toolbar', { name: 'Auswahl' });
 const auswahl = (page: Page) => page.evaluate(() => window.__notizbuch.auswahl());
 const waitForDay = (page: Page, key: string) => page.waitForFunction((k) => window.__notizbuch?.currentPage?.().key === k, key);
+/** Die Mitte des Griffs in Bildschirmkoordinaten: die untere rechte Ecke des Rahmens, 8 Punkte außerhalb der Auswahl. */
+const griff = async (page: Page) => {
+  const box = (await auswahl(page))!.box;
+  const ecke = await page.evaluate(([x, y]) => window.__notizbuch.toClient(x, y), [box[2], box[3]]);
+  return { x: ecke.x + 8, y: ecke.y + 8 };
+};
+const hinweis = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 // Noch ohne Verwendung: Aufgabe 6 baut darauf auf.
 void NEXT_TAG;
@@ -227,4 +236,219 @@ test('leaving a page with the lasso chosen releases all four canvases', async ({
   await waitForDay(page, '2026-10-30');
   // Safari hält den Speicher einer Zeichenfläche, bis sie auf Größe 0 gesetzt wird: Die Ebene des Lassos geht wie die anderen.
   expect(await state()).toEqual(Array.from({ length: 4 }, () => ({ attached: false, empty: true })));
+});
+
+test('the pen drags the selection: new ids, the same time while it stays in its field', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await pen(page).stroke([[130, 750], [130, 950]]);
+  const [a, b, c] = await currentStrokes(page);
+  expect([a.id === 'a', b.id === 'b', c.id]).toEqual([false, false, 'c']);
+  expect([a.t, b.t]).toEqual([1000, 1000]);
+  expect(a.pts[0].y).toBeCloseTo(920, 1);
+  expect(b.pts[0].y).toBeCloseTo(970, 1);
+  await button(page, 'Rückgängig').click();
+  expect(await strokeIds(page)).toEqual(['a', 'b', 'c']);
+});
+
+test('dragged into another field the strokes get the time of the drag', async ({ page }) => {
+  const vorher = Date.now();
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await pen(page).stroke([[130, 750], [790, 1000]]);
+  const [a, b] = await currentStrokes(page);
+  const felder = tagLayout('2026-10-29').fields;
+  expect([feldVon(felder, a.pts), feldVon(felder, b.pts)]).toEqual(['aufgaben', 'aufgaben']);
+  expect(a.t).toBeGreaterThanOrEqual(vorher);
+  expect(b.t - a.t).toBe(1); // die Zeit des Zugs plus 0 und plus 1 ms, in der Reihenfolge der alten Zeiten
+});
+
+test('a finger in the frame drags the selection, outside the frame it moves the page', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await page.waitForTimeout(300); // so lange gilt ein Finger nach dem Stift noch als Hand
+  await touch(page).stroke([[130, 750], [130, 950]]);
+  const gezogen = await currentStrokes(page);
+  expect(gezogen[0].pts[0].y).toBeCloseTo(920, 1);
+  const vorher = await viewOf(page);
+  await touch(page).stroke([[600, 1300], [600, 1100]]);
+  expect((await viewOf(page)).y).toBeCloseTo(vorher.y - 200 * vorher.scale, 0);
+  expect(await currentStrokes(page)).toEqual(gezogen);
+  expect(await auswahl(page)).not.toBeNull();
+  await expect(menue(page)).toBeVisible();
+});
+
+test('a palm in the frame moves nothing, and a pen landing during a finger drag puts the selection back', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await page.waitForTimeout(300);
+  await palm(page).stroke([[130, 750], [130, 950]]);
+  expect(await strokeIds(page)).toEqual(['a', 'b', 'c']);
+  const finger = touch(page);
+  await finger.down(130, 750);
+  await finger.move(130, 850);
+  await pen(page).tap(600, 1400);
+  await finger.up(130, 850);
+  expect((await currentStrokes(page)).map((s) => [s.id, s.pts[0].y])).toEqual([['a', 720], ['b', 770], ['c', 720]]);
+});
+
+test('a pen on a button above the page while a finger drags makes the finger the hand', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await page.waitForTimeout(300);
+  const finger = touch(page);
+  await finger.down(130, 750);
+  await pen(page).tapOn('[role="toolbar"][aria-label="Auswahl"] [aria-label="Blau"]'); // der Stift auf dem Menü, nicht auf der Fläche
+  await finger.move(130, 950);
+  await finger.up(130, 950);
+  expect((await currentStrokes(page)).map((s) => [s.color, s.pts[0].y])).toEqual([['blau', 720], ['blau', 770], ['schwarz', 720]]);
+});
+
+test('a second finger puts the selection back, then the fingers zoom the page', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await page.waitForTimeout(300);
+  const eins = touch(page, 0);
+  const zwei = touch(page, 1);
+  await eins.down(130, 730);
+  await eins.move(130, 830);
+  expect(await inkNear(page, [130, 730])).toBe(0); // beim Ziehen steht a nur als Bild auf der Ebene des Lassos
+  const vorher = await viewOf(page);
+  await zwei.down(600, 1300);
+  expect(await inkNear(page, [130, 730])).toBeGreaterThan(0); // zurück an den Anfang
+  await zwei.move(600, 1500);
+  await zwei.up(600, 1500);
+  await eins.up(130, 830);
+  expect((await viewOf(page)).scale).toBeGreaterThan(vorher.scale);
+  expect((await currentStrokes(page)).map((s) => [s.id, s.pts[0].y])).toEqual([['a', 720], ['b', 770], ['c', 720]]);
+  expect(await auswahl(page)).not.toBeNull();
+});
+
+test('a two-finger tap with one finger in the frame still undoes', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
+  expect((await currentStrokes(page)).map((s) => s.color)).toEqual(['blau', 'blau', 'schwarz']);
+  await page.waitForTimeout(300);
+  await twoFingerTap(page, [130, 750], [600, 1300]);
+  expect(await strokeIds(page)).toEqual(['a', 'b', 'c']);
+});
+
+test('dropped onto a card the selection springs back with the hint', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await pen(page).stroke([[130, 750], [130, 500]]); // a und b kämen unter das Morgenbriefing
+  const orte = (strokes: Stroke[]) => strokes.map((s) => [s.id, s.pts.map((p) => [p.x, p.y])]);
+  expect(orte(await currentStrokes(page))).toEqual(orte([A, B, C]));
+  const text = 'Unter einer Karte ist kein Platz für Schrift.';
+  await expect(hinweis(page, text)).toBeVisible();
+  await page.waitForTimeout(3000);
+  expect(await hinweis(page, text).count()).toBe(0);
+  await expect(button(page, 'Rückgängig')).toBeDisabled();
+});
+
+test('the selection stops at the edge of the page and the page stays open', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await pen(page).stroke([[130, 750], [130, 1580], [130, 1650]]);
+  expect((await auswahl(page))!.box[3]).toBeLessThanOrEqual(1590);
+  expect(await page.evaluate(() => window.location.hash)).toBe(DAY);
+});
+
+test('the handle scales from the top left corner with the widths, between a quarter and four times', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  const box = (await auswahl(page))!.box;
+  const s = (await viewOf(page)).scale;
+  // In Seiteneinheiten: die obere linke Ecke der Auswahl und die Mitte des Griffs, 8 Punkte außerhalb ihrer unteren rechten Ecke.
+  const o = { x: box[0], y: box[1] };
+  const c = { x: box[2] + 8 / s, y: box[3] + 8 / s };
+  await pen(page).stroke([[c.x, c.y], [o.x + 2 * (c.x - o.x), o.y + 2 * (c.y - o.y)]]);
+  const [a] = await currentStrokes(page);
+  expect(a.w).toBeCloseTo(2.4);
+  expect(a.widthMm).toBeCloseTo(0.4);
+  expect(a.pts[0].x).toBeCloseTo(o.x + 2 * (A.pts[0].x - o.x));
+  expect(a.pts[0].y).toBeCloseTo(o.y + 2 * (A.pts[0].y - o.y));
+  // Danach zum Zehnfachen ziehen: höchstens das Vierfache der Größe vor diesem Zug.
+  const vorher = (await auswahl(page))!.box;
+  const g = { x: vorher[2] + 8 / s, y: vorher[3] + 8 / s };
+  await pen(page).stroke([[g.x, g.y], [o.x + 10 * (g.x - o.x), o.y + 10 * (g.y - o.y)]]);
+  const nachher = (await auswahl(page))!.box;
+  for (const [v0, v1, n0, n1] of [[vorher[0], vorher[2], nachher[0], nachher[2]], [vorher[1], vorher[3], nachher[1], nachher[3]]]) {
+    expect(n1 - n0).toBeLessThanOrEqual(4 * (v1 - v0) + 1e-6);
+    expect(n1 - n0).toBeCloseTo(4 * (v1 - v0), 1); // und es wurde wirklich das Vierfache
+  }
+});
+
+test('the menu hides during a drag and comes back at the new place', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect(menue(page)).toBeVisible();
+  const stift = pen(page);
+  await stift.down(130, 750);
+  await stift.move(130, 950);
+  await expect(menue(page)).toHaveCount(0);
+  await stift.up(130, 950);
+  await expect(menue(page)).toBeVisible();
+  const box = (await auswahl(page))!.box;
+  const oben = await page.evaluate(([x, y]) => window.__notizbuch.toClient(x, y), [box[0], box[1]]);
+  const m = (await menue(page).boundingBox())!;
+  expect(m.y + m.height).toBeCloseTo(oben.y - 8 - 8, 0); // Rahmen 8 über der neuen Auswahl, Menü 8 darüber
+});
+
+test('dragging a page full of strokes redraws the base layer at most once while moving and once after', async ({ page }) => {
+  const viele = Array.from({ length: 300 }, (_, i) => strich(`v${i}`, 70 + (i % 15) * 38, 700 + Math.floor(i / 15) * 40, { pts: [{ x: 70 + (i % 15) * 38, y: 700 + Math.floor(i / 15) * 40, w: 1.2 }, { x: 95 + (i % 15) * 38, y: 715 + Math.floor(i / 15) * 40, w: 1.2 }] }));
+  await openSeeded(page, DAY, { files: { [TAG]: seite(viele) } });
+  await lasso(page);
+  await pen(page).stroke([[62, 690], [665, 690], [665, 1530], [62, 1530], [62, 690]]);
+  await expect.poll(async () => (await auswahl(page))?.ids.length).toBe(300);
+  const stift = pen(page);
+  const n0 = await page.evaluate(() => window.__notizbuch.grundBilder());
+  await stift.down(300, 1000);
+  for (let i = 1; i <= 20; i++) await stift.move(300, 1000 + i);
+  const n1 = await page.evaluate(() => window.__notizbuch.grundBilder());
+  await stift.up(300, 1020);
+  await page.waitForTimeout(100);
+  const n2 = await page.evaluate(() => window.__notizbuch.grundBilder());
+  expect(n1 - n0).toBeLessThanOrEqual(1);
+  expect(n2 - n1).toBeLessThanOrEqual(1);
+  expect((await currentStrokes(page)).every((s) => !s.id.startsWith('v'))).toBe(true);
+});
+
+test('undo after a move brings back the old ids and confirmed words, redo the new ones', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C], [{ wort: 'Probe', zeile: 'Probe', striche: ['a'] }]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await pen(page).stroke([[130, 750], [130, 950]]); // bleibt im Feld Notizen
+  const [a, b] = await currentStrokes(page);
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(`"striche":["${a.id}"]`);
+  await button(page, 'Rückgängig').click();
+  expect(await strokeIds(page)).toEqual(['a', 'b', 'c']);
+  await expect.poll(async () => (await queued(page))[TAG]).toContain('"striche":["a"]');
+  await button(page, 'Wiederholen').click();
+  expect(await strokeIds(page)).toEqual([a.id, b.id, 'c']);
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(`"striche":["${a.id}"]`);
+});
+
+test('below the frame the menu leaves the handle free', async ({ page }) => {
+  // Ganz oben auf der Seite, über den Karten (Feld „frei“): Über dem Rahmen ist kein Platz für das Menü.
+  await openSeeded(page, DAY, { files: { [TAG]: seite([strich('o', 500, 20)]) } });
+  await lasso(page);
+  await pen(page).stroke([[480, 8], [580, 8], [580, 52], [480, 52], [480, 8]]);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['o']);
+  const g = await griff(page);
+  const m = (await menue(page).boundingBox())!;
+  expect(m.y).toBeGreaterThanOrEqual(g.y + 22); // die Trefferzone des Griffs (22 Punkte um seine Mitte) bleibt frei
+  expect(m.y).toBeCloseTo(g.y + 22 + 8, 0); // Unterkante des Rahmens, Trefferzone, 8 Abstand
 });

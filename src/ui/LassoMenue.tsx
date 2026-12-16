@@ -2,13 +2,13 @@ import type { JSX } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Box } from '../ink/bounds';
 import type { GestureFilter, View } from '../ink/gestures';
-import { RAHMEN_PX } from '../ink/surface';
+import { GRIFF_TREFFER_PX, RAHMEN_PX } from '../ink/surface';
 import { INK, type InkColor } from '../ink/types';
 import { useActivation } from './pointerBits';
 
-// Das Menü an der Auswahl des Lassos. Es schwebt auf der Bühne über dem Rahmen der Auswahl (ist oben kein Platz, darunter) und
-// wandert mit der Seite, während eines Zugs ist es weg. Seine Knöpfe lösen aus wie die von Rad und Lasche (`useActivation`): Die
-// Hand, die beim Schreiben aufliegt, löst nichts aus.
+// Das Menü an der Auswahl des Lassos. Es schwebt auf der Bühne über dem Rahmen der Auswahl (ist oben kein Platz, darunter, ohne den
+// Griff zu verdecken) und wandert mit der Seite, während eines Zugs ist es weg. Seine Knöpfe lösen aus wie die von Rad und Lasche
+// (`useActivation`): Die Hand, die beim Schreiben aufliegt, löst nichts aus.
 
 /** So weit bleibt ein Menü mindestens vom Rand der Bühne entfernt. */
 const RAND = 8;
@@ -57,13 +57,13 @@ export function LassoMenue(p: Props): JSX.Element | null {
   const press = useActivation(p.filter, (k: Knopf) => k.tu());
   const { auswahl, ansicht, buehne } = p;
   // Der Ort hängt an der Größe des Menüs: Erst gemessen steht es, wo es hingehört, noch vor dem nächsten Bild. Sein Anker ist der
-  // Rahmen der Auswahl auf der Bühne.
+  // Rahmen der Auswahl auf der Bühne, unten um die Trefferzone des Griffs verlängert: Steht das Menü darunter, bleibt der Griff frei.
   useLayoutEffect(() => {
     const menu = el.current;
     if (!menu || !auswahl || !ansicht) return;
     const { s, x, y } = ansicht;
     const [x0, y0, x1, y1] = auswahl.box;
-    const anker: Box = [x0 * s + x - RAHMEN_PX, y0 * s + y - RAHMEN_PX, x1 * s + x + RAHMEN_PX, y1 * s + y + RAHMEN_PX];
+    const anker: Box = [x0 * s + x - RAHMEN_PX, y0 * s + y - RAHMEN_PX, x1 * s + x + RAHMEN_PX, y1 * s + y + RAHMEN_PX + GRIFF_TREFFER_PX];
     const ort = menueOrt(anker, ABSTAND, { w: menu.offsetWidth, h: menu.offsetHeight }, buehne);
     menu.style.left = `${ort.x}px`;
     menu.style.top = `${ort.y}px`;
