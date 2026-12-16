@@ -81,6 +81,21 @@ test('a pen tap far from any button changes nothing', async ({ page }) => {
   await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('a pen that moves away on the margin and comes back is no tap', async ({ page }) => {
+  await openSeeded(page, DAY);
+  // Unter dem Radierer aufsetzen, 20 Punkte weit ziehen und wieder am Aufsetzpunkt abheben: Wie beim Lasso zählt der ganze Weg, das
+  // war kein Tipp. Ein Tipp an derselben Stelle wählte den Radierer.
+  const leiste = await boxOf(page, LEISTE);
+  const eraser = await centerOf(page, toolAt('Radierer'));
+  const y = leiste.y + leiste.height - 3;
+  await countClicks(page);
+  await pen(page).downOn(LEISTE, eraser.x, y);
+  await pen(page).moveOn(LEISTE, eraser.x + 20, y);
+  await pen(page).upOn(LEISTE, eraser.x, y);
+  expect(await clicks(page)).toBe(0);
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the click Safari sends after the pen does not act twice', async ({ page }) => {
   await openSeeded(page, DAY);
   const fueller = tool(page, 'Füllfeder');

@@ -676,23 +676,29 @@ export function PageView(p: Props) {
   const pruefenPress = useActivation(palm, () => pruefen?.umschalten());
 
   // Die Leiste mit den Werkzeugen. Ein Stift, der auf ihrem Rand aufsetzt (nicht auf einem Knopf: Rand oben und unten, Abstände,
-  // Trennlinien), meldet dem Tor sein Aufsetzen und Abheben wie auf einem Knopf. War es ein Tipp (ein Weg unter `TAP_SLOP_PX`), gilt
-  // er für den nächsten Knopf, höchstens 16 Punkte von dort, wo er aufsetzte (`knopfFuer`).
+  // Trennlinien), meldet dem Tor sein Aufsetzen und Abheben wie auf einem Knopf. War es ein Tipp (er kam auf dem ganzen Weg nie
+  // `TAP_SLOP_PX` weit, wie beim Lasso), gilt er für den nächsten Knopf, höchstens 16 Punkte von dort, wo er aufsetzte (`knopfFuer`).
   const leiste = useRef<HTMLDivElement>(null);
-  /** Der Stift, der auf dem Rand der Leiste aufsetzte, und wo (Bildschirmpunkte). */
-  const randTipp = useRef<{ id: number; x: number; y: number } | null>(null);
+  /** Der Stift, der auf dem Rand der Leiste aufsetzte, wo (Bildschirmpunkte) und wie weit er sich seitdem davon entfernt hat. */
+  const randTipp = useRef<{ id: number; x: number; y: number; weit: number } | null>(null);
   const randAuf = (e: PointerEvent) => {
     if (e.pointerType !== 'pen' || (e.target as Element).closest('button')) return;
     palm.penDown(e.timeStamp);
     capturePointer(e.currentTarget as Element, e.pointerId);
-    randTipp.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    randTipp.current = { id: e.pointerId, x: e.clientX, y: e.clientY, weit: 0 };
+  };
+  /** Der Stift auf dem Rand ist bei `e`: Wie weit er je vom Aufsetzpunkt weg war, zählt, nicht nur, wo er abhebt. */
+  const randWeiter = (e: PointerEvent) => {
+    const auf = randTipp.current;
+    if (auf?.id === e.pointerId) auf.weit = Math.max(auf.weit, Math.hypot(e.clientX - auf.x, e.clientY - auf.y));
   };
   const randAb = (e: PointerEvent) => {
     const auf = randTipp.current;
     if (auf?.id !== e.pointerId) return;
+    randWeiter(e);
     randTipp.current = null;
     palm.penUp(e.timeStamp);
-    if (e.type !== 'pointerup' || Math.hypot(e.clientX - auf.x, e.clientY - auf.y) >= TAP_SLOP_PX || !leiste.current) return;
+    if (e.type !== 'pointerup' || auf.weit >= TAP_SLOP_PX || !leiste.current) return;
     const knopf = knopfFuer(leiste.current, auf.x, auf.y);
     if (!knopf) return;
     knopf.click();
@@ -758,7 +764,7 @@ export function PageView(p: Props) {
     <div class="seite">
       {/* Nur ansehen heißt: keine Werkzeuge, also auch keine Leiste. Sonst bleibt sie stehen, damit die Seite nicht springt. */}
       {!readOnly && !full && (
-        <div class="leiste" ref={leiste} onPointerDown={randAuf} onPointerUp={randAb} onPointerCancel={randAb}>
+        <div class="leiste" ref={leiste} onPointerDown={randAuf} onPointerMove={randWeiter} onPointerUp={randAb} onPointerCancel={randAb}>
           {canWrite && (
             <Toolbar
               tool={tool}
