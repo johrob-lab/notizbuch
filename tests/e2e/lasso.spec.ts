@@ -209,3 +209,22 @@ test('a change from another device ends the selection, and nothing stale moves a
   await pen(page).stroke([[130, 750], [130, 950]]); // dort war der Rahmen: jetzt nur eine Schlinge ohne Fläche
   expect(await strokeIds(page)).toEqual(['a', 'b', 'c', 'd']);
 });
+
+test('leaving a page with the lasso chosen releases all four canvases', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await lasso(page);
+  type Held = { __held: HTMLCanvasElement[] };
+  await page.evaluate(() => {
+    (window as unknown as Held).__held = [...document.querySelectorAll('canvas')];
+  });
+  const state = () =>
+    page.evaluate(() => (window as unknown as Held).__held.map((c) => ({ attached: c.isConnected, empty: c.width === 0 && c.height === 0 })));
+  expect(await state()).toEqual(Array.from({ length: 4 }, () => ({ attached: true, empty: false })));
+
+  await page.evaluate((h) => {
+    window.location.hash = h;
+  }, NEXT_DAY);
+  await waitForDay(page, '2026-10-30');
+  // Safari hält den Speicher einer Zeichenfläche, bis sie auf Größe 0 gesetzt wird: Die Ebene des Lassos geht wie die anderen.
+  expect(await state()).toEqual(Array.from({ length: 4 }, () => ({ attached: false, empty: true })));
+});
