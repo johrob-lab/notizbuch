@@ -414,6 +414,14 @@ test('dragging a page full of strokes redraws the base layer at most once while 
   await pen(page).stroke([[62, 690], [665, 690], [665, 1530], [62, 1530], [62, 690]]);
   await expect.poll(async () => (await auswahl(page))?.ids.length).toBe(300);
   const stift = pen(page);
+  // Erst wenn die Grundebene 300 ms lang nicht neu gezeichnet hat: Ein spätes fremdes Zeichnen (Nachbarn, Termine) zählt so nicht mit.
+  await expect
+    .poll(async () => {
+      const vorher = await page.evaluate(() => window.__notizbuch.grundBilder());
+      await page.waitForTimeout(300);
+      return (await page.evaluate(() => window.__notizbuch.grundBilder())) === vorher;
+    })
+    .toBe(true);
   const n0 = await page.evaluate(() => window.__notizbuch.grundBilder());
   await stift.down(300, 1000);
   for (let i = 1; i <= 20; i++) await stift.move(300, 1000 + i);

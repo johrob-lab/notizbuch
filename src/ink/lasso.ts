@@ -2,7 +2,7 @@ import type { Pt2 } from './gestures';
 import { boundsOf, type Box } from './bounds';
 import { densify } from './erase';
 import { newStrokeId } from './stroke';
-import { FREI, fieldIndex } from './svg';
+import { FREI, fieldIndex, storedForm } from './svg';
 import { MM, PAGE_H, PAGE_W, WIDTH_MM, type Bestaetigung, type FieldBox, type InkColor, type Pt, type Stroke } from './types';
 import { strichSchluessel } from '../lesen/schluessel';
 import type { Rect } from '../pages/layouts';
@@ -93,42 +93,48 @@ export function feldVon(felder: Felder, pts: readonly Pt[]): string {
   return i < 0 ? FREI : felder[i].id;
 }
 
-/** Baut die Striche um. `behalten[i]` sagt, ob Strich i seine Zeit behält. Die übrigen bekommen `jetzt` plus 1 ms je Strich in der Reihenfolge ihrer alten Zeiten. */
+/**
+ * Baut die Striche um. `behalten[i]` sagt, ob Strich i seine Zeit behält. Die übrigen bekommen `jetzt` plus 1 ms je Strich in der
+ * Reihenfolge ihrer alten Zeiten. Jeder neue Strich kommt gleich in der Genauigkeit der Datei (`storedForm`, wie ein fertiger Strich des
+ * Stifts): Was nach dem Umfärben, Verschieben, Vergrößern oder Einfügen zu sehen ist, ist genau das, was nach dem Neuladen zu sehen ist.
+ * Auch das Feld für die Zeitregel gilt nach diesen Punkten, wie beim Speichern.
+ */
 function bauen(quelle: readonly Stroke[], o: Optionen, behalten: (i: number, neuePts: Pt[]) => boolean): { striche: Stroke[]; ids: Map<string, string> } {
   const u = o.umbau;
   const neu = quelle.map((s) => {
     // Breiter wird ein Strich nur beim Vergrößern. Beim Verkleinern wird er nicht dünner als die feinste Breite der Leiste, und
     // einer, der schon dünner ist, bleibt, wie er ist.
     const kb = s.w > 0 ? Math.max(u.k, Math.min(1, (WIDTH_MM.fein * MM) / s.w)) : u.k;
-    const pts = s.pts.map((p) => ({ ...umbauPunkt(p, u), w: p.w * kb }));
-    return { s, pts, kb };
+    const form = storedForm({ ...s, w: s.w * kb, pts: s.pts.map((p) => ({ ...umbauPunkt(p, u), w: p.w * kb })) });
+    return { s, form };
   });
   const zeiten = new Map<number, number>();
   neu
     .map((e, i) => ({ i, t: e.s.t }))
-    .filter(({ i }) => !behalten(i, neu[i].pts))
+    .filter(({ i }) => !behalten(i, neu[i].form.pts))
     .sort((a, b) => a.t - b.t || a.i - b.i)
     .forEach(({ i }, rang) => zeiten.set(i, o.jetzt + rang));
   const id = o.neueId ?? newStrokeId;
   const ids = new Map<string, string>();
-  const striche = neu.map(({ s, pts, kb }, i) => {
+  const striche = neu.map(({ s, form }, i) => {
     const t = zeiten.get(i) ?? s.t;
     const nid = id(t);
     ids.set(s.id, nid);
     return {
-      ...s,
+      ...form,
       id: nid,
       t,
       color: o.farbe && s.tool !== 'bleistift' ? o.farbe : s.color,
       widthMm: Math.max(s.widthMm * u.k, WIDTH_MM.fein),
-      w: s.w * kb,
-      pts,
     };
   });
   return { striche, ids };
 }
 
-/** Neue Striche für die Auswahl: neue `id`, Zeitregel (Zeit bleibt, solange der Strich im selben Feld liegt). */
+/**
+ * Neue Striche für die Auswahl: neue `id`, Zeitregel (Zeit bleibt, solange der Strich im selben Feld liegt), in der Genauigkeit der
+ * Datei (siehe `bauen`).
+ */
 export function umbauen(auswahl: readonly Stroke[], o: Optionen): { striche: Stroke[]; ids: Map<string, string> } {
   return bauen(auswahl, o, (i, pts) => feldVon(o.felder, auswahl[i].pts) === feldVon(o.felder, pts));
 }

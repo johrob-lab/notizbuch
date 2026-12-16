@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, KEIN_UMBAU, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
+import { storedForm } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 
 function strich(id: string, pts: [number, number][], o: Partial<Stroke> = {}): Stroke {
@@ -91,6 +92,18 @@ test('shrinking keeps a stroke that is already thinner than 0.1 mm as it is', ()
 test('only enlarging makes a stroke thicker', () => {
   const [s] = umbauen([duenn()], { umbau: { ...KEIN_UMBAU, k: 2 }, felder: [], jetzt: 0, neueId }).striche;
   expect(breiten(s)).toEqual([0.8, 0.6, 1]);
+});
+
+test('moved and scaled strokes come in the precision of the file', () => {
+  const aufHundertstel = (v: number) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  const kugel = strich('k', [[10, 10], [20.5, 30.25]]);
+  const [k] = umbauen([kugel], { umbau: { ...KEIN_UMBAU, dx: 0.123, dy: 0.456 }, felder: [], jetzt: 0, neueId }).striche;
+  expect(k.pts.every((p) => aufHundertstel(p.x) && aufHundertstel(p.y))).toBe(true);
+  expect(storedForm(k)).toEqual(k);
+  const feder: Stroke = { id: 'f', tool: 'fueller', color: 'blau', widthMm: 0.5, t: 1000, w: 2.5, pts: [{ x: 10.5, y: 10.25, w: 2.1 }, { x: 30.75, y: 15.5, w: 2.9 }] };
+  const [f] = umbauen([feder], { umbau: { dx: 0, dy: 0, k: 1.37, ox: 3, oy: 4 }, felder: [], jetzt: 0, neueId }).striche;
+  expect(f.pts.every((p) => aufHundertstel(p.x) && aufHundertstel(p.y))).toBe(true);
+  expect(storedForm(f)).toEqual(f);
 });
 
 test('a colour recolours every stroke but the pencil', () => {
