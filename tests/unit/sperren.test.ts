@@ -6,10 +6,13 @@ import {
   mitFachlinie,
   neuerSperrenKey,
   parseSperrenKey,
+  planungsSperrenKey,
   seitenMonate,
   seitenSchluessel,
   sperrenMonatsname,
+  sperrenSeiteVorbei,
   sperrenTitel,
+  sperrenZiel,
   stepSperrenKey,
 } from '../../src/lib/sperren';
 
@@ -62,4 +65,29 @@ test('the Sperren page calls the first month Jänner', () => {
 test('keineListe nennt Fachlinie und Jahr', () => {
   expect(keineListe('IB', 2026)).toBe('Noch keine Liste für IB 2026. Sie kommt mit der Abendroutine, sobald Sperren gelesen sind.');
   expect(keineListe('Lehne', 2027)).toBe('Noch keine Liste für Lehne 2027. Sie kommt mit der Abendroutine, sobald Sperren gelesen sind.');
+});
+
+test('planungsSperrenKey takes today plus 84 days', () => {
+  expect(planungsSperrenKey('2026-12-16')).toBe('IB-2027-03');
+  expect(planungsSperrenKey('2026-10-29')).toBe('IB-2027-01');
+  expect(planungsSperrenKey('2026-11-25', 'Lehne')).toBe('Lehne-2027-01');
+  expect(planungsSperrenKey('2026-12-31')).toBe('IB-2027-03');
+  expect(planungsSperrenKey('2027-12-08')).toBe('IB-2028-03'); // Schaltjahr: 2028-03-01
+});
+
+test('sperrenSeiteVorbei is true only after the second month', () => {
+  expect(sperrenSeiteVorbei('IB-2026-09', '2026-10-31')).toBe(false);
+  expect(sperrenSeiteVorbei('IB-2026-09', '2026-11-01')).toBe(true);
+  expect(sperrenSeiteVorbei('Lehne-2026-11', '2026-12-31')).toBe(false);
+  expect(sperrenSeiteVorbei('Lehne-2026-11', '2027-01-01')).toBe(true);
+  expect(sperrenSeiteVorbei('kaputt', '2026-12-16')).toBe(true);
+});
+
+test('sperrenZiel keeps a page that is not over and otherwise plans with its Fachlinie', () => {
+  expect(sperrenZiel(undefined, '2026-12-16')).toBe('IB-2027-03');
+  expect(sperrenZiel('Lehne-2027-05', '2026-12-16')).toBe('Lehne-2027-05');
+  expect(sperrenZiel('IB-2026-11', '2026-12-16')).toBe('IB-2026-11');
+  expect(sperrenZiel('Lehne-2026-07', '2026-12-16')).toBe('Lehne-2027-03');
+  expect(sperrenZiel('Lehne-2027-Q2', '2026-12-16')).toBe('Lehne-2027-03'); // alter Quartalsschlüssel
+  expect(sperrenZiel('kaputt', '2026-12-16')).toBe('IB-2027-03');
 });

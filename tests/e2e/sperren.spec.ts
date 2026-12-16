@@ -70,10 +70,10 @@ const fachlinie = (page: Page) => page.getByRole('group', { name: 'Fachlinie', e
 const strokeCount = (page: Page) => page.evaluate(() => window.__notizbuch.currentPage().strokes.length);
 const opened = (page: Page) => page.waitForFunction(() => 'currentPage' in (window.__notizbuch ?? {}));
 
-test('the Sperren button opens the current page of IB', async ({ page }) => {
+test('the Sperren button opens the planning page of IB (today plus 12 weeks)', async ({ page }) => {
   await openSeeded(page, DAY);
   await link(page, 'Sperren').click();
-  await expect.poll(() => hash(page)).toBe(SEITE);
+  await expect.poll(() => hash(page)).toBe('#/sperren/IB-2027-01');
   await expect(link(page, 'Sperren')).toHaveAttribute('aria-current', 'page');
 });
 
@@ -155,6 +155,15 @@ test('an old quarter key in the settings leads to the new page', async ({ page }
   await opened(page);
   await link(page, 'Sperren').click();
   await expect.poll(() => hash(page)).toBe('#/sperren/Lehne-2027-03');
+});
+
+test('a remembered page that is over leads to the planning page of its Fachlinie', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await changeStoredSettings(page, { sperren: 'Lehne-2026-07' });
+  await page.reload();
+  await opened(page);
+  await link(page, 'Sperren').click();
+  await expect.poll(() => hash(page)).toBe('#/sperren/Lehne-2027-01');
 });
 
 test('an old address with a quarter key shows the new page', async ({ page }) => {

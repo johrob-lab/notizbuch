@@ -1,4 +1,4 @@
-import { MONTHS, type Day } from './dates';
+import { addDays, MONTHS, type Day } from './dates';
 
 export type Fachlinie = 'IB' | 'Lehne';
 export const FACHLINIEN: readonly Fachlinie[] = ['IB', 'Lehne'];
@@ -35,6 +35,35 @@ export function ersterMonat(day: Day): ErsterMonat {
 /** Schlüssel der Seite, auf der `today` liegt. */
 export function aktuellerSperrenKey(today: Day, fachlinie: Fachlinie = 'IB'): string {
   return sperrenKey({ fachlinie, jahr: Number(today.slice(0, 4)), monat: ersterMonat(today) });
+}
+
+/** Vorlauf der Betra-Anmeldung in Tagen, wie im Morgenbriefing (84 Tage vor dem ersten Tag einer Sperre). */
+export const BETRA_VORLAUF_TAGE = 84;
+
+/** Die Seite mit den zwei Monaten, in denen `today` plus 84 Tage liegt. */
+export function planungsSperrenKey(today: Day, fachlinie: Fachlinie = 'IB'): string {
+  return aktuellerSperrenKey(addDays(today, BETRA_VORLAUF_TAGE), fachlinie);
+}
+
+/** Ist der zweite Monat der Seite vor `today` zu Ende? Bei einem ungültigen Schlüssel true. */
+export function sperrenSeiteVorbei(key: string, today: Day): boolean {
+  const s = parseSperrenKey(key);
+  if (!s) return true;
+  const heute = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7));
+  return heute > s.jahr * 12 + s.monat + 1;
+}
+
+/**
+ * Wohin „Sperren“ führt: die gemerkte Seite (auch ein alter Quartalsschlüssel), solange sie nicht vorbei ist, sonst die
+ * Planungsmonate ihrer Fachlinie (ohne gemerkte Seite IB).
+ */
+export function sperrenZiel(gemerkt: string | undefined, today: Day): string {
+  const key = gemerkt === undefined ? null : neuerSperrenKey(gemerkt);
+  if (key === null || sperrenSeiteVorbei(key, today)) {
+    const fachlinie = key === null ? 'IB' : (parseSperrenKey(key)?.fachlinie ?? 'IB');
+    return planungsSperrenKey(today, fachlinie);
+  }
+  return key;
 }
 
 /** Die vorige (-1) oder nächste (1) Seite, zwei Monate weiter. Am Rand des Kalenders bleibt der Schlüssel gleich. */
