@@ -245,6 +245,26 @@ test('a stroke that starts in the strip is drawn from its start', async ({ page 
   await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('a short fast stroke from the strip that gets far only with the lift is drawn, not a tap', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const kugel = await centerOf(page, toolAt('Kugelschreiber'));
+  await countClicks(page);
+  // Die letzte Bewegung fällt mit dem Abheben in ein Bild: Erst der Ort des Abhebens liegt 16 Punkte vom Aufsetzpunkt. Wie beim
+  // Lasso zählt auch er zum Weg, das war ein Strich.
+  const start = { x: kugel.x, y: bottom + 6 };
+  await pen(page).downOn(SURFACE, start.x, start.y);
+  await pen(page).moveOn(SURFACE, start.x, start.y + 4);
+  await pen(page).upOn(SURFACE, start.x, start.y + 16);
+  const [strich, ...mehr] = await strokes(page);
+  expect(strich).toBeDefined();
+  expect(mehr).toEqual([]);
+  const anfang = await page.evaluate((p) => window.__notizbuch.toClient(p.x, p.y), strich.pts[0]);
+  expect(Math.hypot(anfang.x - start.x, anfang.y - start.y)).toBeLessThanOrEqual(1);
+  expect(await clicks(page)).toBe(0);
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('with the lasso a tap in the strip goes to the bar, not to Einfügen', async ({ page }) => {
   await openSeeded(page, DAY);
   const bottom = await paperBelowBar(page);

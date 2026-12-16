@@ -456,7 +456,8 @@ export class InkSurface {
    * Der Stift, der im Schutzstreifen unter der Werkzeugleiste aufgesetzt hat (`schutzstreifen`), solange offen ist, ob er tippt oder
    * schreibt: sein Aufsetzen (`auf`) und seine Bewegungen seitdem (`wege`), in ihrer Reihenfolge und mit ihren Zeiten. Begonnen hat
    * noch nichts, nur das Tor gegen Handballen weiß von ihm, und die Fläche hat ihn eingefangen. Kommt er `TAP_SLOP_PX` weit, läuft
-   * alles, als hätte er beim Aufsetzen begonnen (`streifenNachreichen`). Hebt er vorher ab, war es ein Tipp (`streifenAb`).
+   * alles, als hätte er beim Aufsetzen begonnen (`streifenNachreichen`). Hebt er ab, ohne so weit gekommen zu sein, auch nicht mit dem
+   * Abheben, war es ein Tipp (`streifenAb`).
    */
   private streifen: Streifen | null = null;
   private gesture: Gesture | null = null;
@@ -2294,17 +2295,22 @@ export class InkSurface {
   }
 
   /**
-   * Der Stift aus dem Schutzstreifen hebt ab (`e`), bevor er `TAP_SLOP_PX` weit kam: ein Tipp, für den Knopf der Leiste darüber
-   * (`onStreifenTipp`, mit dem Aufsetzpunkt). Nimmt ihn einer, geschieht auf der Seite nichts, und das Tor erfährt nur das Abheben.
-   * Sonst gilt der Tipp der Seite wie bisher. Bricht das System den Stift ab, oder schwebt er schon (sein Abheben kam nie an), geschieht
-   * nichts.
+   * Der Stift aus dem Schutzstreifen hebt ab (`e`), ohne dass eine Bewegung `TAP_SLOP_PX` weit kam. Wie beim Lasso zählt auch der Ort
+   * des Abhebens zum Weg: Liegt er so weit weg (ein kurzer, schneller Strich, dessen letzte Bewegung mit dem Abheben kam), läuft alles
+   * wie bisher. Sonst war es ein Tipp, für den Knopf der Leiste darüber (`onStreifenTipp`, mit dem Aufsetzpunkt). Nimmt ihn einer,
+   * geschieht auf der Seite nichts, und das Tor erfährt nur das Abheben. Sonst gilt der Tipp der Seite wie bisher. Bricht das System
+   * den Stift ab, oder schwebt er schon (sein Abheben kam nie an), geschieht nichts.
    */
   private streifenAb(st: Streifen, e: PointerEvent): void {
     this.streifen = null;
-    if (e.type === 'pointerup' && !this.opts.onStreifenTipp?.(st.auf.clientX, st.auf.clientY)) {
-      this.streifenNachreichen(st);
-      this.onUp(e);
-      return;
+    if (e.type === 'pointerup') {
+      const { clientX: x, clientY: y } = st.auf;
+      const tipp = Math.hypot(e.clientX - x, e.clientY - y) < TAP_SLOP_PX;
+      if (!tipp || !this.opts.onStreifenTipp?.(x, y)) {
+        this.streifenNachreichen(st);
+        this.onUp(e);
+        return;
+      }
     }
     this.filter.penUp(e.timeStamp);
     this.penKnown = null;
