@@ -166,7 +166,8 @@ export function Toolbar(p: Props) {
       </Group>
         </>
       )}
-      <div class="sep" aria-hidden="true" />
+      {/* Mit dem Lasso folgt der Verlauf gleich auf die Trennlinie nach den Werkzeugen. */}
+      {p.tool !== 'lasso' && <div class="sep" aria-hidden="true" />}
       <Group label="Verlauf">
         <button class="tb" type="button" aria-label="Rückgängig" title="Rückgängig" disabled={!p.canUndo} onClick={p.onUndo}>
           <Icon name="undo" />

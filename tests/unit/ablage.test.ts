@@ -42,6 +42,12 @@ test('ablageAus gives null for anything broken or foreign', () => {
   for (const text of kaputt) expect(ablageAus(text as string | null | undefined), String(text)).toBeNull();
 });
 
+test('ablageAus takes a copy of any size: 6000 strokes come back', () => {
+  const striche = Array.from({ length: 6000 }, (_, i) => ({ ...INHALT.striche[0], id: `g${i}` }));
+  const gross: AblageInhalt = { ...INHALT, striche, felder: striche.map(() => 'notizen'), bestaetigt: [] };
+  expect(ablageAus(ablageText(gross))).toEqual(gross);
+});
+
 test('ablageAus keeps only the known fields', () => {
   const gut = JSON.parse(ablageText(INHALT));
   gut.extra = 1;

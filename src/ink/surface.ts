@@ -12,6 +12,7 @@ import {
   bestaetigungenUmziehen,
   einfuegeUmbau,
   freiVonKarten,
+  herkunftVon,
   KEIN_UMBAU,
   klemmeFaktor,
   klemmeVersatz,
@@ -127,8 +128,9 @@ export type SurfaceOptions = {
    */
   onAuswahl?: (a: { box: Box; zug: boolean } | null) => void;
   /**
-   * Striche der Auswahl sind neue Striche mit neuen Ids geworden (`u.ids`, alt zu neu) und liegen jetzt nach `u.umbau` (umgefärbt:
-   * ohne Umbau). Kommt vor `onChange`.
+   * Striche der Auswahl sind neue Striche mit neuen Ids geworden (`u.ids`, alt zu neu, für jeden Strich der Auswahl: Einer, der gleich
+   * blieb, weil er die Farbe schon hatte, zeigt auf sich selbst) und liegen jetzt nach `u.umbau` (umgefärbt: ohne Umbau). Beim Einfügen
+   * ist `u.ids` leer. `u.herkunft` nennt den Quellstrich jedes neuen Strichs mit neuer Zeit (siehe `Umzug`). Kommt vor `onChange`.
    */
   onUmzug?: (u: Umzug) => void;
   /** Ein kurzer Hinweis über der Fläche, zum Beispiel, warum die Auswahl an den Anfang eines Zugs zurücksprang (`LASSO_HINWEIS`). */
@@ -136,7 +138,7 @@ export type SurfaceOptions = {
   /**
    * Der Stift hat mit dem Lasso getippt, und beim Aufsetzen waren weder eine Auswahl noch das Menü „Einfügen“ da: An dieser Stelle der
    * Seite (Seiteneinheiten) steht das Menü „Einfügen“, wenn etwas kopiert ist. `null` schließt es: bei jedem Aufsetzen des Stifts, einem
-   * anderen Werkzeug, einer neuen Seite (`setPage`), nach dem Einfügen und wenn die Fläche geht.
+   * anderen Werkzeug, einer neuen Seite (`setPage`), beim Sperren (`setReadOnly`), nach dem Einfügen und wenn die Fläche geht.
    */
   onEinfuegenOrt?: (at: Pt2 | null) => void;
 };
@@ -424,7 +426,7 @@ export class InkSurface {
   /** Der Zug an der Auswahl, der gerade läuft (Verschieben oder Größe). Ihre Striche ändern sich erst beim Loslassen. */
   private zug: Zug | null = null;
   /** Das Bild der Auswahl während eines Zugs, beim Aufsetzen einmal gezeichnet. Hat nur während eines Zugs eine Größe. */
-  private readonly zugBild = document.createElement('canvas');
+  private readonly zugBild = Object.assign(document.createElement('canvas'), { width: 0, height: 0 });
   /** Ob die Fläche zuletzt einen Ort für das Menü „Einfügen“ gemeldet hat und nicht `null` (`onEinfuegenOrt`). */
   private einfuegenOffen = false;
   /** Wie oft `render` die Seite mit ihren Strichen gezeichnet hat (siehe `grundBilder`). */
@@ -657,7 +659,7 @@ export class InkSurface {
    * Sperrt die Fläche oder gibt sie frei. Beim Sperren endet, was gerade entsteht, ohne zur Seite zu gehören: Ein Strich
    * verschwindet, radierte Striche stehen wieder da, eine Schlinge verschwindet. Die Seite wird nicht mehr gespeichert, also soll
    * auch nichts auf dem Bildschirm stehen, was nie gespeichert wird. Die Spitze beim Schweben geht sofort: Hier schreibt der
-   * Stift nicht mehr. Eine Auswahl des Lassos endet.
+   * Stift nicht mehr. Eine Auswahl des Lassos endet, und das Menü „Einfügen“ schließt: Es käme sonst mit der Freigabe von selbst wieder.
    */
   setReadOnly(on: boolean): void {
     this.readOnly = on;
@@ -665,6 +667,7 @@ export class InkSurface {
     this.cancelInput();
     this.hideTip();
     this.auswahlEnde();
+    this.einfuegenSchliessen();
   }
 
   /** Macht den letzten Schritt rückgängig. Eine Auswahl des Lassos endet: Ihre Striche sind vielleicht nicht mehr da. */
@@ -712,7 +715,8 @@ export class InkSurface {
   /**
    * Fügt das Kopierte ein: als neue Striche ans Ende der Seite (`kopienAus`, neue Ids, die Zeit bleibt nur auf derselben Seite im selben
    * Feld), mit der Mitte ihres Rahmens bei `at` (Seiteneinheiten) und auf die Seite gerückt (`einfuegeUmbau`), in einem Schritt für
-   * Rückgängig. Die bestätigten Wörter des Kopierten kommen mit den neuen Ids dazu, Markierungen des Mitlesens nicht. Die Kopie wird die
+   * Rückgängig. Die bestätigten Wörter des Kopierten kommen mit den neuen Ids dazu, Markierungen des Mitlesens nicht: Gemeldet wird mit
+   * leeren `ids` (`onUmzug`), nur mit der Herkunft der Kopien, deren Zeit neu ist (Pfad und Striche der Ablage). Die Kopie wird die
    * Auswahl, und das Menü „Einfügen“ schließt. Läge ein Strich unter einer Karte, ändert sich nichts: Hinweis und `false`.
    */
   einfuegen(a: AblageInhalt, at: Pt2): boolean {
@@ -726,7 +730,8 @@ export class InkSurface {
     this.auswahlEnde();
     const before = this.strokes.slice();
     this.strokes.push(...striche);
-    this.lassoSchritt(before, bestaetigungenUmziehen(a.bestaetigt, ids), striche.map((s) => s.id), null);
+    const umzug: Umzug = { ids: new Map(), umbau, herkunft: herkunftVon(a.striche, striche, a.pfad) };
+    this.lassoSchritt(before, bestaetigungenUmziehen(a.bestaetigt, ids), striche.map((s) => s.id), umzug);
     this.einfuegenSchliessen();
     return true;
   }
@@ -746,8 +751,9 @@ export class InkSurface {
   /**
    * Färbt die Auswahl um, in einem Schritt für Rückgängig. Nur Striche, deren Farbe sich ändert (nicht der Bleistift, nicht einer,
    * der die Farbe schon hat), werden neue Striche mit neuer `id`, jeder an der Stelle seines alten. Ihre Zeit bleibt, sie bleiben ja
-   * in ihrem Feld. Ihre bestätigten Wörter kommen mit den neuen Ids dazu, die alten bleiben für Rückgängig stehen (in die Datei kommen
-   * nur die, deren Striche alle da sind). Die Auswahl bleibt, mit den neuen Ids. Ändert sich nichts, gibt es keinen Schritt.
+   * in ihrem Feld. Ihre bestätigten Wörter kommen mit den neuen Ids dazu, auch eines, dessen übrige Striche die Farbe schon hatten (siehe
+   * `auswahlErsetzen`). Die alten bleiben für Rückgängig stehen (in die Datei kommen nur die, deren Striche alle da sind). Die Auswahl
+   * bleibt, mit den neuen Ids. Ändert sich nichts, gibt es keinen Schritt.
    */
   auswahlFarbe(c: InkColor): void {
     const a = this.auswahl;
@@ -755,6 +761,9 @@ export class InkSurface {
     const dabei = new Set(a.ids);
     const alt = this.strokes.filter((s) => dabei.has(s.id) && s.tool !== 'bleistift' && s.color !== c);
     if (!alt.length) return;
+    // Zuerst endet ein Zug, der noch nicht bewegt hat (ein Finger liegt im Rahmen, ein zweiter tippt die Farbe): Sein Bild der
+    // Auswahl trüge sonst die alte Farbe.
+    this.zugZurueck();
     this.auswahlErsetzen(a, alt, umbauen(alt, { umbau: KEIN_UMBAU, farbe: c, felder: this.felder, jetzt: Date.now() }), KEIN_UMBAU);
   }
 
@@ -783,9 +792,12 @@ export class InkSurface {
     return this.touches.size > 0 || !!this.zug?.mark;
   }
 
-  /** Ein Strich im Gang: Der Stift schreibt oder radiert gerade, er liegt auf und hat noch nicht abgehoben. Das Mitlesen wartet so lange. */
+  /**
+   * Ein Strich im Gang: Der Stift schreibt oder radiert gerade, er liegt auf und hat noch nicht abgehoben, oder das Lasso zieht eine
+   * Schlinge oder die Auswahl (Stift oder Finger). Das Mitlesen wartet so lange und baut keine Bilder.
+   */
   get strichImGang(): boolean {
-    return this.drawing !== null || this.erasing !== null;
+    return this.drawing !== null || this.erasing !== null || this.schlinge !== null || this.zug !== null;
   }
 
   /**
@@ -1931,7 +1943,8 @@ export class InkSurface {
   /**
    * Setzt die umgebauten Striche (`striche`, je zu einem Strich aus `alt`) an die Stellen ihrer alten, in einem Schritt für Rückgängig.
    * Ihre bestätigten Wörter kommen mit den neuen Ids dazu. Die Auswahl `a` bleibt, mit den neuen Ids. Gemeldet mit `onUmzug` (nach
-   * `umbau`) vor `onChange`.
+   * `umbau`) vor `onChange`. Bestätigungen und Meldung gelten für die ganze Auswahl: Ein Strich, der gleich blieb (umgefärbt, er hatte
+   * die Farbe aber schon), zeigt auf sich selbst. So geht ein Wort oder eine Zeile ganz mit, auch wenn nur ein Teil neu ist.
    */
   private auswahlErsetzen(a: { ids: string[] }, alt: readonly Stroke[], { striche, ids }: { striche: Stroke[]; ids: Map<string, string> }, umbau: Umbau): void {
     const neu = new Map(alt.map((s, i) => [s.id, striche[i]]));
@@ -1940,7 +1953,11 @@ export class InkSurface {
       const n = neu.get(s.id);
       if (n) this.strokes[i] = n;
     });
-    this.lassoSchritt(before, bestaetigungenUmziehen(this.bestaetigt, ids), a.ids.map((id) => ids.get(id) ?? id), { ids, umbau });
+    const alle = new Map(a.ids.map((id) => [id, ids.get(id) ?? id]));
+    // Nur Wörter mit einem neuen Strich bekommen eine Bestätigung dazu: Die übrigen stehen schon so in der Liste.
+    const dazu = bestaetigungenUmziehen(this.bestaetigt.filter((b) => b.striche.some((id) => ids.has(id))), alle);
+    // Woher die Striche mit neuer Zeit kommen (in ein anderes Feld gezogen): Alte Schrift bleibt so beim Mitlesen gesperrt.
+    this.lassoSchritt(before, dazu, [...alle.values()], { ids: alle, umbau, herkunft: herkunftVon(alt, striche, this.opts.pfad ?? '') });
   }
 
   /**
@@ -1948,12 +1965,12 @@ export class InkSurface {
    * Rückgängig. Die bestätigten Wörter `dazu` kommen zu denen der Seite, die alten bleiben für Rückgängig stehen (in die Datei kommen nur
    * die, deren Striche alle da sind). Die Auswahl sind die Striche `ids`. Mit `umzug` gemeldet (`onUmzug`) vor `onChange`.
    */
-  private lassoSchritt(before: Stroke[], dazu: readonly Bestaetigung[], ids: string[], umzug: Umzug | null): void {
+  private lassoSchritt(before: Stroke[], dazu: readonly Bestaetigung[], ids: string[], umzug: Umzug): void {
     this.history.push({ type: 'swap', before, after: this.strokes.slice() });
     this.bestaetigt.push(...dazu);
     this.auswahlSetzen(ids);
     this.render();
-    if (umzug) this.opts.onUmzug?.(umzug);
+    this.opts.onUmzug?.(umzug);
     this.changed();
   }
 

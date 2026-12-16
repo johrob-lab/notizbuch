@@ -5,7 +5,6 @@ import { INK, type Bestaetigung, type Pt, type Stroke } from '../ink/types';
 // Das Kopierte des Lassos als JSON (Version 1) im Speicherbereich `meta`. Eine kaputte oder fremde Ablage gilt als leer.
 
 export const ABLAGE_SCHLUESSEL = 'lassoAblage';
-const MAX_STRICHE = 5000;
 
 export function ablageText(a: AblageInhalt): string {
   return JSON.stringify({ v: 1, pfad: a.pfad, striche: a.striche, felder: a.felder, bestaetigt: a.bestaetigt });
@@ -43,7 +42,10 @@ function bestaetigung(x: unknown): Bestaetigung | null {
   return { wort: x.wort, zeile: x.zeile, striche: [...(x.striche as string[])] };
 }
 
-/** Liest die Ablage streng: Alles, was nicht genau passt, ergibt `null`. Zurück kommen nur die bekannten Felder. */
+/**
+ * Liest die Ablage streng: Alles, was nicht genau passt, ergibt `null`. Zurück kommen nur die bekannten Felder. Mindestens ein Strich,
+ * aber keine Obergrenze: Ein großes Ausschneiden ginge sonst nach einem Neustart still verloren (der Verlauf übersteht ihn nicht).
+ */
 export function ablageAus(roh: string | null | undefined): AblageInhalt | null {
   if (typeof roh !== 'string' || roh === '') return null;
   let j: unknown;
@@ -53,7 +55,7 @@ export function ablageAus(roh: string | null | undefined): AblageInhalt | null {
     return null;
   }
   if (!satz(j) || j.v !== 1 || !text(j.pfad) || j.pfad === '') return null;
-  if (!Array.isArray(j.striche) || j.striche.length < 1 || j.striche.length > MAX_STRICHE) return null;
+  if (!Array.isArray(j.striche) || j.striche.length < 1) return null;
   if (!Array.isArray(j.felder) || j.felder.length !== j.striche.length || !j.felder.every(text)) return null;
   if (!Array.isArray(j.bestaetigt)) return null;
   const striche: Stroke[] = [];

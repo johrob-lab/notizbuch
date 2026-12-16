@@ -390,7 +390,8 @@ export function PageView(p: Props) {
       onAuswahl: (a) => {
         auswahl.value = a;
       },
-      // Hat das Lasso Striche umgebaut (Farbe, Verschieben, Größe), ziehen die Lesungen des Mitlesens mit.
+      // Hat das Lasso Striche umgebaut (Farbe, Verschieben, Größe), ziehen die Lesungen des Mitlesens mit. Beim Einfügen nur die Sperre
+      // alter Schrift (siehe `Umzug`).
       onUmzug: (u) => griffe.umzug(u),
       onHinweis: (text) => setLassoHinweis({ text }),
       onEinfuegenOrt: (at) => {

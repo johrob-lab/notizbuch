@@ -109,6 +109,14 @@ test('the lasso sits right of the eraser, shows no colours or widths and writes 
   expect(await currentStrokes(page)).toEqual([]);
 });
 
+test('with the lasso one separator stands between the tools and the history', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await lasso(page);
+  // Die Gruppen der Leiste mit ihrem Namen, die Trennlinien als „sep“: genau zwei Trennlinien.
+  const reihe = await page.locator('.werkzeuge > *').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.className));
+  expect(reihe).toEqual(['Werkzeug', 'sep', 'Verlauf', 'sep', 'Ansicht']);
+});
+
 test('the toolbar stays on one line with every tool, also without Frag Claude', async ({ page }) => {
   await openSeeded(page, DAY);
   for (const width of [744, 768, 799, 800, 810, 820, 834, 899, 900, 1023, 1024, 1180]) {
@@ -181,6 +189,19 @@ test('a colour gives the selection new ids with the same time, the pencil stays 
   await expect.poll(async () => (await queued(page))[TAG]).toContain('"striche":["a"]');
   await button(page, 'Wiederholen').click();
   expect((await strokeIds(page))[0]).toBe(a.id);
+});
+
+test('a colour keeps a confirmed word whose other stroke already had the colour', async ({ page }) => {
+  const blau = strich('b', 100, 770, { color: 'blau' });
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, blau, C], [{ wort: 'Probe', zeile: 'Probe', striche: ['a', 'b'] }]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
+  const [a, b] = await currentStrokes(page);
+  expect([a.id === 'a', a.color, b.id, b.color]).toEqual([false, 'blau', 'b', 'blau']);
+  expect((await auswahl(page))!.ids).toEqual([a.id, 'b']);
+  // Das Wort geht ganz mit: mit der neuen Id von a und mit b, das schon blau war und bleibt, wie es ist.
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(`{"wort":"Probe","zeile":"Probe","striche":["${a.id}","b"]}`);
 });
 
 test('a pen tap outside ends the selection, a new loop replaces it, a loop around nothing selects nothing', async ({ page }) => {
@@ -648,6 +669,29 @@ test('the Einfügen menu goes away on a tap elsewhere, another tool and another 
     window.location.hash = h;
   }, NEXT_DAY);
   await waitForDay(page, '2026-10-30');
+  await expect(einfuegen(page)).toHaveCount(0);
+});
+
+test('a locked page closes the Einfügen menu, and it does not come back by itself', async ({ page }) => {
+  const repo = await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await expect.poll(() => lastHead(page)).not.toBeNull();
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  await pen(page).tap(600, 1400); // beendet die Auswahl
+  await pen(page).tap(600, 1400);
+  await expect(einfuegen(page)).toBeVisible();
+
+  // Ein anderes Gerät macht die Datei unlesbar: Die Seite ist gesperrt.
+  repo.commit(TAG, '<svg xmlns="http://www.w3.org/2000/svg" data-notizbuch="1"');
+  await bringToForeground(page);
+  await expect(page.getByText('Diese Seite lässt sich nicht lesen und wird nicht verändert.')).toBeVisible();
+  await expect(einfuegen(page)).toHaveCount(0);
+
+  // Wieder lesbar, mit denselben Strichen: Die Fläche zeigt dieselbe Seite weiter, und das Menü bleibt zu.
+  repo.commit(TAG, seite([A, B, C]));
+  await bringToForeground(page);
+  await expect(button(page, 'Lasso')).toBeVisible();
   await expect(einfuegen(page)).toHaveCount(0);
 });
 

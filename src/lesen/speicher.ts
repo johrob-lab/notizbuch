@@ -12,8 +12,13 @@ import type { LeseFeld } from './zeilen';
  * die Antwort nicht in der festen Form war), `woerter` die Schlüssel ihrer Wörter.
  */
 export type GeleseneZeile = { schluessel: string; feld: string; box: Rect; text: string; striche: string[]; woerter: string[]; marken: Marke[] };
-/** Was zu einer Seite gehört: ihre gelesenen Zeilen und die Schlüssel der ignorierten Wörter. */
-export type SeitenEintrag = { zeilen: GeleseneZeile[]; ignoriert: string[] };
+/**
+ * Was zu einer Seite gehört: ihre gelesenen Zeilen, die Schlüssel der ignorierten Wörter und die gesperrten Zeiten. Gesperrt ist die
+ * neue Zeit eines Strichs, den das Lasso aus alter Schrift (nicht freigegeben oder selbst gesperrt) auf diese Seite oder in ein anderes
+ * Feld gebracht hat: Ein Strich mit dieser Zeit geht nie an Claude, auch wenn sie in einem Zeitraum liegt. Ältere Einträge haben das
+ * Feld nicht, und ohne gesperrte Zeit fehlt es.
+ */
+export type SeitenEintrag = { zeilen: GeleseneZeile[]; ignoriert: string[]; gesperrt?: number[] };
 /** Die Angaben zur Seite für Claude, ohne das Feld: Das hängt an der Zeile. */
 export type SeitenKontext = Omit<LeseKontext, 'feld'>;
 /** Die vorgemerkten Striche einer Seite, mit Feldern und Angaben, damit sie auch ohne offene Seite gelesen werden können. */
@@ -94,10 +99,12 @@ export class LeseSpeicher {
     }
   }
 
-  /** Was zur Seite gehört, leer, wenn es nichts gibt. */
+  /** Was zur Seite gehört, leer, wenn es nichts gibt. `gesperrt` nur mit gesperrten Zeiten. */
   async seite(path: string): Promise<SeitenEintrag> {
     const e = await this.#mit((db) => db.get('seiten', path));
-    return { zeilen: e?.zeilen ?? [], ignoriert: e?.ignoriert ?? [] };
+    const eintrag: SeitenEintrag = { zeilen: e?.zeilen ?? [], ignoriert: e?.ignoriert ?? [] };
+    if (e?.gesperrt?.length) eintrag.gesperrt = e.gesperrt;
+    return eintrag;
   }
 
   async setzeSeite(path: string, e: SeitenEintrag): Promise<void> {

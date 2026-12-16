@@ -1,7 +1,8 @@
 import { expect, test as base, type Page } from '@playwright/test';
+import { feldVon } from '../../src/ink/lasso';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
-import { meetingLayout } from '../../src/pages/layouts';
+import { meetingLayout, tagLayout } from '../../src/pages/layouts';
 import { bringToForeground, changeStoredSettings, networkBack, openSeeded, queued, savedSettings, sendToBackground, shareRepos } from './helpers/app';
 import { mockClaude, pngSize, type ClaudeMock, type ClaudeToolReply } from './helpers/claude';
 import { pen, touch, wheel } from './helpers/pointer';
@@ -299,6 +300,39 @@ test('solange der Stift schreibt, wird keine Zeile gelesen', async ({ page }) =>
   await page.clock.runFor(500);
   await expect.poll(() => lesungen(claude).length).toBe(1);
   expect(kontextOf(lesungen(claude)[0].body)).toContain('mit 1 Kästchen');
+});
+
+test('solange das Lasso die Auswahl oder eine Schlinge zieht, wird keine Zeile gelesen', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  claude.queue.push(lesung('Termin', [{ nr: 1, text: 'Termin', sicher: true }]), lesung('Dienstag', [{ nr: 1, text: 'Dienstag', sicher: true }]));
+  await pen(page).stroke(TERMIN);
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(1);
+
+  // „Termin“ auswählen, bevor die Zeile dran ist, und mit dem Stift zwei Zeilen tiefer ziehen, ohne abzuheben.
+  await lasso(page);
+  await pen(page).stroke([[80, ZEILE - 16], [180, ZEILE - 16], [180, ZEILE + 40], [80, ZEILE + 40], [80, ZEILE - 16]]);
+  await expect.poll(async () => (await auswahl(page))?.ids.length).toBe(1);
+  await pen(page).stroke([[130, ZEILE + 12], [130, ZEILE_9 + 12]], { lift: false });
+  await page.clock.runFor(6_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(0);
+  // Er hebt ab: Die Zeile geht am neuen Ort.
+  await pen(page).up(130, ZEILE_9 + 12);
+  await page.clock.runFor(300);
+  await expect.poll(() => lesungen(claude).length).toBe(1);
+
+  // Ein neues Wort in der achten Zeile, dann zieht das Lasso eine Schlinge und hebt nicht ab: Auch diese Zeile wartet.
+  await page.locator('.werkzeuge').getByRole('button', { name: 'Kugelschreiber', exact: true }).click();
+  await pen(page).stroke(wort(100, 160, ZEILE_8));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(2);
+  await lasso(page);
+  await pen(page).stroke([[600, 1300], [700, 1300], [700, 1400]], { lift: false });
+  await page.clock.runFor(6_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(1);
+  await pen(page).up(700, 1400);
+  await page.clock.runFor(300);
+  await expect.poll(() => lesungen(claude).length).toBe(2);
 });
 
 test('der Stift schreibt durch die Marke, ein Tipp daneben öffnet den Tag', async ({ page }) => {
@@ -680,6 +714,71 @@ test('a marked word keeps its mark when the lasso moves it, without asking Claud
 
   // Claude liest das Wort nicht noch einmal.
   await page.clock.runFor(10_000);
+  await nachRuhe(page);
+  expect(claude.requests).toHaveLength(anfragen);
+});
+
+/** Eine Schlinge des Lassos um „Termin“. */
+const UM_TERMIN: [number, number][] = [[80, ZEILE - 16], [180, ZEILE - 16], [180, ZEILE + 40], [80, ZEILE + 40], [80, ZEILE - 16]];
+const kugelschreiber = (page: Page) => page.locator('.werkzeuge').getByRole('button', { name: 'Kugelschreiber', exact: true }).click();
+
+/** Schreibt „Termin“ bei „Prüfen“ aus und schaltet danach wieder ein: alte Schrift, die nie an Claude geht. */
+async function terminBeiAus(page: Page): Promise<void> {
+  const knopf = pruefenKnopf(page);
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'false');
+  await pen(page).stroke(TERMIN);
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(1);
+  await page.clock.runFor(1_000); // der neue Zeitraum beginnt erst nach dem Wort
+  await knopf.click();
+  await expect(knopf).toHaveAttribute('aria-pressed', 'true');
+}
+
+test('old writing dragged into another field with the lasso is not read there either', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  await terminBeiAus(page);
+  const anfragen = claude.requests.length;
+
+  // Mit dem Lasso ins Feld Aufgaben ziehen: Dort hat das Wort die Zeit des Zugs, die Seite sperrt sie.
+  await lasso(page);
+  await pen(page).stroke(UM_TERMIN);
+  await expect.poll(async () => (await auswahl(page))?.ids.length).toBe(1);
+  await pen(page).stroke([[130, ZEILE + 12], [780, ZEILE + 12]]);
+  const [gezogen] = await currentStrokes(page);
+  expect(feldVon(tagLayout('2026-10-29').fields, gezogen.pts)).toBe('aufgaben');
+  await page.clock.runFor(1_000);
+
+  // Daneben schreiben: Die Zeile geht nicht an Claude.
+  await kugelschreiber(page);
+  await pen(page).stroke(wort(840, 900, ZEILE));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(2);
+  await page.clock.runFor(5_000);
+  await nachRuhe(page);
+  expect(claude.requests).toHaveLength(anfragen);
+});
+
+test('old writing pasted on another day is not read there either', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  await terminBeiAus(page);
+  await lasso(page);
+  await pen(page).stroke(UM_TERMIN);
+  await expect.poll(async () => (await auswahl(page))?.ids.length).toBe(1);
+  await page.getByRole('toolbar', { name: 'Auswahl' }).getByRole('button', { name: 'Kopieren', exact: true }).click();
+  await go(page, NEXT_DAY);
+  await page.waitForFunction((key) => window.__notizbuch?.currentPage?.().key === key, '2026-10-30');
+  await page.clock.runFor(100); // die Seite meldet sich beim Mitleser an
+  const anfragen = claude.requests.length;
+
+  // Auf dem nächsten Tag einfügen: Die Kopie hat die Zeit des Einfügens, die Seite sperrt sie.
+  await pen(page).tap(130, ZEILE + 12);
+  await page.getByRole('toolbar', { name: 'Einfügen' }).getByRole('button', { name: 'Einfügen', exact: true }).click();
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(1);
+  await page.clock.runFor(1_000);
+
+  await kugelschreiber(page);
+  await pen(page).stroke(wort(220, 300, ZEILE));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(2);
+  await page.clock.runFor(5_000);
   await nachRuhe(page);
   expect(claude.requests).toHaveLength(anfragen);
 });

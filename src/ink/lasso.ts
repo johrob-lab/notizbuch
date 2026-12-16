@@ -1,7 +1,7 @@
 import type { Pt2 } from './gestures';
 import { boundsOf, type Box } from './bounds';
 import { densify } from './erase';
-import { newStrokeId } from './stroke';
+import { fmtNum, newStrokeId } from './stroke';
 import { FREI, fieldIndex, storedForm } from './svg';
 import { MM, PAGE_H, PAGE_W, WIDTH_MM, type Bestaetigung, type FieldBox, type InkColor, type Pt, type Stroke } from './types';
 import { strichSchluessel } from '../lesen/schluessel';
@@ -23,7 +23,14 @@ export const LASSO_HINWEIS = {
 
 export type Felder = readonly Pick<FieldBox, 'id' | 'rect'>[];
 export type AblageInhalt = { pfad: string; striche: Stroke[]; felder: string[]; bestaetigt: Bestaetigung[] };
-export type Umzug = { ids: ReadonlyMap<string, string>; umbau: Umbau };
+/** Der Strich, aus dem ein neuer Strich entstand: seine Id, seine Zeit und der Pfad seiner Seite. */
+export type Herkunft = { id: string; t: number; pfad: string };
+/**
+ * Was das Lasso dem Mitlesen meldet: `ids` ordnet alten Strichen ihre neuen zu (beim Einfügen leer: Kopien bekommen keine Lesungen),
+ * `umbau` sagt, wohin sie kamen. `herkunft` nennt für jeden neuen Strich, dessen Zeit sich gegenüber seinem Quellstrich geändert hat
+ * (Schlüssel: die neue Id), den Quellstrich (`herkunftVon`). So bleibt alte Schrift auch am neuen Ort gesperrt.
+ */
+export type Umzug = { ids: ReadonlyMap<string, string>; umbau: Umbau; herkunft?: ReadonlyMap<string, Herkunft> };
 
 type Optionen = { umbau: Umbau; farbe?: InkColor; felder: Felder; jetzt: number; neueId?: (t: number) => string };
 
@@ -125,7 +132,8 @@ function bauen(quelle: readonly Stroke[], o: Optionen, behalten: (i: number, neu
       id: nid,
       t,
       color: o.farbe && s.tool !== 'bleistift' ? o.farbe : s.color,
-      widthMm: Math.max(s.widthMm * u.k, WIDTH_MM.fein),
+      // Auch die Nennbreite so, wie die Datei sie schreibt (eine Nachkommastelle), und nie unter der feinsten Breite.
+      widthMm: Math.max(Number(fmtNum(s.widthMm * u.k)), WIDTH_MM.fein),
     };
   });
   return { striche, ids };
@@ -148,13 +156,16 @@ export function klemmeVersatz(box: Box, dx: number, dy: number): { dx: number; d
   };
 }
 
-/** Faktor zwischen `FAKTOR.min` und `FAKTOR.max`, bei dem der Rahmen (um die obere linke Ecke) nicht über die Seite wächst. */
+/**
+ * Faktor zwischen `FAKTOR.min` und `FAKTOR.max`, bei dem der Rahmen (um die obere linke Ecke) nicht über die Seite wächst. Ein Rahmen,
+ * der schon über den Rand ragt, wächst nicht weiter hinaus, wird aber auch nicht von selbst kleiner (wie bei `klemmeVersatz`).
+ */
 export function klemmeFaktor(box: Box, k: number): number {
   let f = Math.min(Math.max(k, FAKTOR.min), FAKTOR.max);
   const w = box[2] - box[0];
   const h = box[3] - box[1];
-  if (w > 0) f = Math.min(f, (PAGE_W - box[0]) / w);
-  if (h > 0) f = Math.min(f, (PAGE_H - box[1]) / h);
+  if (w > 0) f = Math.min(f, Math.max(1, (PAGE_W - box[0]) / w));
+  if (h > 0) f = Math.min(f, Math.max(1, (PAGE_H - box[1]) / h));
   return Math.max(f, FAKTOR.min);
 }
 
@@ -188,6 +199,18 @@ export function einfuegeUmbau(box: Box, mitte: Pt2): Umbau {
 /** Kopien aus der Ablage mit neuen Ids. Die Zeit bleibt nur auf derselben Seite im selben Feld. */
 export function kopienAus(a: AblageInhalt, o: { umbau: Umbau; pfad: string; felder: Felder; jetzt: number; neueId?: (t: number) => string }): { striche: Stroke[]; ids: Map<string, string> } {
   return bauen(a.striche, o, (i, pts) => o.pfad === a.pfad && feldVon(o.felder, pts) === a.felder[i]);
+}
+
+/**
+ * Die Herkunft der neuen Striche (`Umzug.herkunft`): Für jeden Strich aus `neu`, dessen Zeit nicht mehr die seines Quellstrichs `alt[i]`
+ * ist, dessen Id, Zeit und den Pfad `pfad` seiner Seite. Wer die Zeit behielt, fehlt.
+ */
+export function herkunftVon(alt: readonly Stroke[], neu: readonly Stroke[], pfad: string): Map<string, Herkunft> {
+  const m = new Map<string, Herkunft>();
+  neu.forEach((s, i) => {
+    if (s.t !== alt[i].t) m.set(s.id, { id: alt[i].id, t: alt[i].t, pfad });
+  });
+  return m;
 }
 
 /** Nur Wörter, deren Striche alle umgezogen sind, mit den neuen Ids. */

@@ -290,8 +290,8 @@ export type LeseGriffe = {
   /** Die Ansicht hat sich geändert: Die Ebene folgt, eine offene Karte schließt. */
   ansicht(view: View): void;
   /**
-   * Das Lasso hat Striche umgebaut (`onUmzug`): Die Lesungen ziehen über den Mitleser des Geräts mit (`Mitleser.umziehen`), auch bei
-   * „Prüfen“ aus, und eine offene Karte schließt.
+   * Das Lasso hat Striche umgebaut oder eingefügt (`onUmzug`): Die Lesungen ziehen über den Mitleser des Geräts mit
+   * (`Mitleser.umziehen`), auch bei „Prüfen“ aus, alte Schrift bleibt dabei gesperrt, und eine offene Karte schließt.
    */
   umzug(u: Umzug): void;
 };

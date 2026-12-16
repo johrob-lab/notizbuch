@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, KEIN_UMBAU, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
+import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, herkunftVon, KEIN_UMBAU, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
 import { storedForm } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 
@@ -89,6 +89,13 @@ test('shrinking keeps a stroke that is already thinner than 0.1 mm as it is', ()
   expect(breiten(s)).toEqual([0.4, 0.3, 0.5]);
 });
 
+test('the nominal width comes in the precision of the file, at least 0.1 mm', () => {
+  const [s] = umbauen([strich('a', [[10, 10], [20, 10]])], { umbau: { ...KEIN_UMBAU, k: 1.37 }, felder: [], jetzt: 0, neueId }).striche;
+  expect(s.widthMm).toBe(0.3); // 0,2 mm mal 1,37 sind 0,274 mm, die Datei schreibt eine Nachkommastelle
+  const [fein] = umbauen([strich('f', [[10, 10], [20, 10]], { widthMm: 0.1 })], { umbau: { ...KEIN_UMBAU, k: 0.25 }, felder: [], jetzt: 0, neueId }).striche;
+  expect(fein.widthMm).toBe(0.1);
+});
+
 test('only enlarging makes a stroke thicker', () => {
   const [s] = umbauen([duenn()], { umbau: { ...KEIN_UMBAU, k: 2 }, felder: [], jetzt: 0, neueId }).striche;
   expect(breiten(s)).toEqual([0.8, 0.6, 1]);
@@ -123,6 +130,14 @@ test('klemmeFaktor stays between a quarter and four times and keeps the box on t
   expect(klemmeFaktor([1000, 100, 1100, 200], 3)).toBeCloseTo(1.92);
 });
 
+test('klemmeFaktor lets a box that already sticks out shrink, but neither grow nor shrink by itself', () => {
+  // Rechts über den Rand (die Seite ist 1192 breit): Größer geht es nicht weiter hinaus, kleiner schon.
+  expect(klemmeFaktor([1100, 100, 1200, 200], 2)).toBe(1);
+  expect(klemmeFaktor([1100, 100, 1200, 200], 0.5)).toBe(0.5);
+  // Unten über den Rand (die Seite ist 1590 hoch).
+  expect(klemmeFaktor([100, 1500, 200, 1600], 3)).toBe(1);
+});
+
 test('freiVonKarten checks every point against the rectangles, edges included', () => {
   const karte = [[0, 0, 100, 100]] as const;
   expect(freiVonKarten([strich('a', [[150, 150], [101, 50]])], karte)).toBe(true);
@@ -148,6 +163,14 @@ test('kopienAus keeps the time only on the same page in the same field', () => {
   expect([...gleich.ids]).toEqual([['a', 'neu1']]);
   expect(kopienAus(inhalt, { umbau: KEIN_UMBAU, pfad: 'Q', felder: FELDER, jetzt: 9000, neueId }).striche[0].t).toBe(9000);
   expect(kopienAus(inhalt, { umbau: { ...KEIN_UMBAU, dy: 700 }, pfad: 'P', felder: FELDER, jetzt: 9000, neueId }).striche[0].t).toBe(9000);
+});
+
+test('herkunftVon names id, time and page of the source for every new stroke whose time changed', () => {
+  const a = strich('a', [[10, 10], [20, 20]], { t: 100 }); // bleibt im Feld „oben“
+  const c = strich('c', [[10, 450], [20, 460]], { t: 50 }); // kommt ins Feld „unten“
+  const { striche } = umbauen([a, c], { umbau: { ...KEIN_UMBAU, dy: 200 }, felder: FELDER, jetzt: 9000, neueId });
+  expect(striche.map((s) => s.t)).toEqual([100, 9000]);
+  expect([...herkunftVon([a, c], striche, 'P')]).toEqual([['neu2', { id: 'c', t: 50, pfad: 'P' }]]);
 });
 
 test('bestaetigungenUmziehen moves only words whose strokes all moved', () => {
