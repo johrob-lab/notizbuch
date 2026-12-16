@@ -1,4 +1,5 @@
 import { signal, type Signal } from '@preact/signals';
+import { ABLAGE_SCHLUESSEL } from '../lib/ablage';
 import { datenBehalten } from '../lib/datenBehalten';
 import { copyPathFor, mergeByKind } from './conflicts';
 import { AuthError, ConflictError, OfflineError, RateLimitError, statusOf, withTimeout, type GitHubClient } from './github';
@@ -896,6 +897,27 @@ export class SyncEngine {
       // auf den fremden Stand und wird zusammengeführt, statt ihn mit der lokalen Kopie als Grundlage zu überschreiben.
       this.#page.set(path, wasBasedOn);
       this.#remoteChanged([path]);
+    }
+  }
+
+  // ---------- Ablage (was das Lasso kopiert hat) ----------
+
+  /** Der gespeicherte Text der Ablage, ohne Eintrag `null`. Er gehört zum Repository der Engine (Bereich `meta`). */
+  async readAblage(): Promise<string | null> {
+    const text = await this.#store.get('meta', ABLAGE_SCHLUESSEL);
+    return typeof text === 'string' ? text : null;
+  }
+
+  /** Legt den Text der Ablage ab. Eine Engine, die nur liest oder beendet ist, schreibt nichts. */
+  async writeAblage(text: string): Promise<void> {
+    if (this.#frozen) return;
+    try {
+      await this.#transact(['meta'], async (tx) => {
+        await tx.objectStore('meta').put(text, ABLAGE_SCHLUESSEL);
+      });
+    } catch (error) {
+      if (error instanceof ReadOnlyError) return; // beendet, während das Schreiben wartete
+      throw error;
     }
   }
 
