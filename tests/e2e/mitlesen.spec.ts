@@ -93,6 +93,10 @@ const pruefenKnopf = (page: Page) => page.locator('.leiste').getByRole('button',
 /** Das Rad im Vollbild öffnet sich mit einem Tipp auf den Schnellwechsel. */
 const QUICK = '[data-testid="quick-switch"]';
 const ringLabels = (page: Page) => page.locator('.ring-knopf').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+/** Wählt das Lasso in der Werkzeugleiste (wie in lasso.spec.ts). */
+const lasso = (page: Page) => page.getByRole('button', { name: 'Lasso', exact: true }).click();
+/** Ids und Rahmen der Auswahl des Lassos, `null` ohne Auswahl (wie in lasso.spec.ts). */
+const auswahl = (page: Page) => page.evaluate(() => window.__notizbuch.auswahl());
 /** Der Zähler des Mitlesens für einen Monat (`2026-10`), nur gelesen aus der IndexedDB `notizbuch-lesen`, die die App angelegt hat. */
 const zaehlerIn = (page: Page, monat: string) =>
   page.evaluate(
@@ -629,6 +633,55 @@ test('die Marke wandert mit der Seite, die Karte schließt bei einem Tipp danebe
   await expect(karte).toHaveCount(0);
   expect(Math.abs((await toClient(page, 0, 0)).y - oben)).toBeGreaterThan(50);
   expect(Math.abs((await unterGrundlinie()) - vorher)).toBeLessThan(1);
+});
+
+test('a marked word keeps its mark when the lasso moves it, without asking Claude again', async ({ page }) => {
+  const { claude } = await oeffne(page, DAY);
+  claude.queue.push(lesung('Dienstag', [{ nr: 1, text: 'Dienstag', sicher: false }]));
+  await pen(page).stroke(DIENSTAG);
+  await page.clock.runFor(4_000);
+  await expect.poll(() => lesungen(claude).length).toBe(1);
+  const marke = page.locator(MARKE);
+  await expect(marke).toHaveCount(1);
+  const anfragen = claude.requests.length;
+  /** Die Mitte der Marke in Bildschirmpunkten. */
+  const mitte = async () => {
+    const box = (await marke.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const vorher = await mitte();
+  const [wort] = await currentStrokes(page);
+
+  // Das Wort einkreisen und mit dem Stift 200 Einheiten nach unten ziehen, im Feld Notizen.
+  await lasso(page);
+  await pen(page).stroke([
+    [200, 940],
+    [320, 940],
+    [320, 1010],
+    [200, 1010],
+    [200, 940],
+  ]);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual([wort.id]);
+  await pen(page).stroke([
+    [260, 970],
+    [260, 1170],
+  ]);
+  const [gezogen] = await currentStrokes(page);
+  expect(gezogen.id).not.toBe(wort.id);
+  expect(gezogen.pts[0].y - wort.pts[0].y).toBeCloseTo(200, 1);
+
+  // Die Marke steht unter dem Wort am neuen Ort: ihre Mitte etwa 200 Einheiten tiefer.
+  await expect(marke).toHaveCount(1);
+  await expect(marke).toHaveAttribute('data-wort', 'Dienstag');
+  const zweihundert = (await toClient(page, 0, 200)).y - (await toClient(page, 0, 0)).y;
+  const nachher = await mitte();
+  expect(Math.abs(nachher.x - vorher.x)).toBeLessThan(2);
+  expect(Math.abs(nachher.y - vorher.y - zweihundert)).toBeLessThan(2);
+
+  // Claude liest das Wort nicht noch einmal.
+  await page.clock.runFor(10_000);
+  await nachRuhe(page);
+  expect(claude.requests).toHaveLength(anfragen);
 });
 
 test('ohne Netz geht die Zeile, sobald das Netz zurück ist oder die App wieder zu sehen ist', async ({ page }) => {

@@ -1,4 +1,5 @@
 import { signal, type Signal } from '@preact/signals';
+import { schluesselUmziehen, umbauRect, type Umzug } from '../ink/lasso';
 import { parsePage } from '../ink/svg';
 import type { Page, Stroke } from '../ink/types';
 import { FAILURE_TEXT, type KiFailure, type Usage } from '../ki/claude';
@@ -327,6 +328,30 @@ export class Mitleser {
     await this.#merkeSeite(path, e);
   }
 
+  /**
+   * Das Lasso hat Striche der Seite umgebaut: `u.ids` sagt, welche alte `id` welche neue wurde, `u.umbau`, wohin sie kamen. Vorgemerkte
+   * Striche (mit Zeitgeber und fällige) bekommen gleich die neuen Ids dazu, auch im Wartestand: So wird eine wartende Zeile am neuen Ort
+   * gelesen, wie sie es am alten worden wäre. Dann kommt im geladenen Eintrag der Seite jede gelesene Zeile, deren Striche alle
+   * umgezogen sind, als Kopie dazu (`#ziehUm`). Die alten bleiben für Rückgängig, bis das nächste Lesen der Seite sie wegräumt. Gilt
+   * auch bei „Prüfen“ aus und löst nie eine Anfrage aus.
+   */
+  umziehen(path: string, u: Umzug): void {
+    if (this.#gestoppt) return;
+    let dazu = false;
+    const ergaenze = (ids: Set<string>) => {
+      for (const id of [...ids]) {
+        const neu = u.ids.get(id);
+        if (neu === undefined || ids.has(neu)) continue;
+        ids.add(neu);
+        dazu = true;
+      }
+    };
+    for (const p of this.#plaene.get(path)?.values() ?? []) ergaenze(p.ids);
+    for (const f of this.#faellig) if (f.path === path) ergaenze(f.ids);
+    if (dazu) this.#merkeWartend(path);
+    void this.#ziehUm(path, u);
+  }
+
   /** Nimmt den Text der Marke sofort ins Wörterbuch auf und schreibt ihn in die Datei. Wirft, wenn das Schreiben scheitert. */
   async insWoerterbuch(m: Marke): Promise<void> {
     const wort = m.text.trim();
@@ -477,6 +502,51 @@ export class Mitleser {
     if (zeilen && e.zeilen.length) zeilen.value = e.zeilen;
     const ignoriert = this.#ignoriertSignale.get(path);
     if (ignoriert && e.ignoriert.length) ignoriert.value = new Set(e.ignoriert);
+  }
+
+  /**
+   * Die Lesungen ziehen mit (siehe `umziehen`), sobald der Eintrag der Seite geladen ist. Eine gelesene Zeile, deren Striche alle
+   * umgezogen sind, kommt als Kopie dazu: mit den neuen Ids, Rahmen und Marken nach dem Umbau. Ein ignoriertes Wort, dessen Striche alle
+   * umgezogen sind, kommt mit den neuen Ids dazu, auch wenn seine Zeile nur zum Teil mitging. Lässt sich der Eintrag nicht laden, ziehen
+   * die Lesungen nicht mit: Am neuen Ort fehlen dann nur die Marken, bis Claude die Zeile neu liest.
+   */
+  async #ziehUm(path: string, u: Umzug): Promise<void> {
+    let e: SeitenEintrag;
+    try {
+      e = await this.#eintrag(path);
+    } catch {
+      return;
+    }
+    if (this.#gestoppt) return;
+    const neu = (id: string) => u.ids.get(id) ?? id;
+    const zeilen = e.zeilen
+      .filter((z) => z.striche.every((id) => u.ids.has(id)))
+      .map((z): GeleseneZeile => {
+        const striche = z.striche.map(neu);
+        return {
+          ...z,
+          schluessel: strichSchluessel(striche),
+          striche,
+          box: umbauRect(z.box, u.umbau),
+          woerter: z.woerter.map((w) => schluesselUmziehen(w, u.ids) ?? w),
+          marken: z.marken.map((m) => ({ ...m, striche: m.striche.map(neu), box: umbauRect(m.box, u.umbau) })),
+        };
+      });
+    const ignoriert = e.ignoriert.flatMap((k) => {
+      const n = schluesselUmziehen(k, u.ids);
+      return n === null || e.ignoriert.includes(n) ? [] : [n];
+    });
+    if (zeilen.length) {
+      e.zeilen = [...e.zeilen, ...zeilen];
+      const s = this.#zeilenSignale.get(path);
+      if (s) s.value = e.zeilen;
+    }
+    if (ignoriert.length) {
+      e.ignoriert = [...e.ignoriert, ...ignoriert];
+      const s = this.#ignoriertSignale.get(path);
+      if (s) s.value = new Set(e.ignoriert);
+    }
+    if (zeilen.length || ignoriert.length) void this.#merkeSeite(path, e);
   }
 
   // ---------- Fällig: aus Strichen werden Zeilen ----------

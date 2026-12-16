@@ -305,8 +305,8 @@ export function PageView(p: Props) {
   const [meterText, setMeterText] = useState('');
   const [kopfMeta, setKopfMeta] = useState<Record<string, string>>(() => kopf?.complete({ kind: layout.kind, key: layout.key, meta: {}, strokes: [] }).meta ?? {});
   const meta = kopf ? kopfMeta : NO_META;
-  // Mitlesen: Die Fläche meldet über `griffe` ihre Seite, jeden neuen Strich, jeden Tipp und jede Ansicht. `griffe` bleibt dasselbe
-  // Objekt, darum steht es nicht im Effekt der Fläche.
+  // Mitlesen: Die Fläche meldet über `griffe` ihre Seite, jeden neuen Strich, jeden Tipp, jede Ansicht und jeden Umbau des Lassos.
+  // `griffe` bleibt dasselbe Objekt, darum steht es nicht im Effekt der Fläche.
   const lesen = useMitlesen({ pruefen: p.pruefen, path, layout, meta, bereit: phase === 'bereit' && !readOnly });
   const { griffe } = lesen;
   // Die Auswahl des Lassos und die Ansicht, wie die Fläche sie meldet. Das Menü der Auswahl folgt beiden (`MenueDerAuswahl`), das Menü
@@ -390,6 +390,8 @@ export function PageView(p: Props) {
       onAuswahl: (a) => {
         auswahl.value = a;
       },
+      // Hat das Lasso Striche umgebaut (Farbe, Verschieben, Größe), ziehen die Lesungen des Mitlesens mit.
+      onUmzug: (u) => griffe.umzug(u),
       onHinweis: (text) => setLassoHinweis({ text }),
       onEinfuegenOrt: (at) => {
         einfuegenOrt.value = at;
