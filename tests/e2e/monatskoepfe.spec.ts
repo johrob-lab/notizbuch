@@ -81,6 +81,19 @@ async function pruefeKoepfe(page: Page): Promise<void> {
   });
 }
 
+/** Das Kästchen nimmt nichts an: keine Eingabe, nicht vorgelesen, und echtes Treffen am Mittelpunkt geht hindurch. */
+async function pruefeDurchlaessig(page: Page): Promise<void> {
+  const kopf = koepfe(page).first();
+  await expect(kopf).toHaveCSS('pointer-events', 'none');
+  await expect(kopf).toHaveAttribute('aria-hidden', 'true');
+  const b = (await kopf.boundingBox())!;
+  const getroffen = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('.monatskopf') !== null,
+    { x: b.x + b.width / 2, y: b.y + b.height / 2 },
+  );
+  expect(getroffen, 'ein Treffer am Mittelpunkt liegt auf dem Kästchen').toBe(false);
+}
+
 test('the month boxes stand at the top while the days scroll beneath', async ({ page }) => {
   await openSeeded(page, SEITE);
   await opened(page);
@@ -116,6 +129,7 @@ test('a pen stroke over a month box still writes', async ({ page }) => {
   await opened(page);
   await scrolleBis(page, 700);
   await expect(koepfe(page)).toHaveCount(2);
+  await pruefeDurchlaessig(page);
   const box = (await koepfe(page).first().boundingBox())!;
   const y = box.y + box.height / 2;
   const before = await strokeCount(page);
@@ -132,6 +146,7 @@ test('a finger drag that starts on a month box scrolls the page', async ({ page 
   await opened(page);
   await scrolleBis(page, 700);
   await expect(koepfe(page)).toHaveCount(2);
+  await pruefeDurchlaessig(page);
   const v = await viewOf(page);
   const top = await obenSeite(page);
   const x = 300;
