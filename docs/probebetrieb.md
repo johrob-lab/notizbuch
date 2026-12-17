@@ -895,6 +895,22 @@ Als Fehler gilt:
 
 - [ ] Klappt
 
+### 3.32 Monate bleiben stehen (Sperrenseite)
+
+Neu: Auf der Sperrenseite bleiben die grauen Monatskästchen oben stehen, wenn du nach unten scrollst. Etwa 2 Minuten, nur ansehen, schreib dabei nichts auf die Sperrenseite.
+
+1. Tippe oben auf **Sperren**. Erwartet: Oben auf dem Blatt stehen die zwei Monate in grauen Kästchen, jeder nur einmal.
+2. Schieb die Seite mit dem Finger nach oben, bis etwa der 20. zu sehen ist. Erwartet: Die zwei Kästchen bleiben am oberen Rand stehen, genau über ihren Spalten. Die Tage laufen darunter durch und scheinen leicht durch.
+3. Zieh die Seite mit zwei Fingern größer und schieb sie zur Seite. Erwartet: Die Kästchen bleiben genau über ihren Spalten.
+4. Scroll ganz nach oben. Erwartet: Die Kästchen stehen wieder nur einmal da.
+
+Als Fehler gilt:
+
+- Ein Kästchen steht über der falschen Spalte oder verdeckt die Tage ganz.
+- Ganz oben stehen die Monate doppelt.
+
+- [ ] Klappt
+
 ## 4. Die 1 bis 2 Wochen und die Entscheidung
 
 Im Alltag brauchst du nichts Besonderes zu tun. Schreib im Notizbuch, wie du es später willst, und lass GoodNotes nebenher laufen. Wenn etwas nicht klappt, schreib dir jedes Mal auf:
