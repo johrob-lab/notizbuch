@@ -2,7 +2,10 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { ablageEinrichten, ablageGelesen } from './helpers/ablage';
+import { auswahlSvg } from '../../src/lib/auswahlBild';
+import { FAILURE_TEXT } from '../../src/ki/claude';
 import { openSeeded } from './helpers/app';
+import { mockClaude, pngSize } from './helpers/claude';
 import { pen, type PathPoint } from './helpers/pointer';
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben. */
@@ -93,4 +96,68 @@ test('the menu fits on an iPad mini', async ({ page }) => {
       expect(b.y + b.height).toBeLessThanOrEqual(1133);
     }
   }
+});
+
+// Als Text kopieren: Claude liest das Bild der Auswahl, das Fenster lässt den Text ausbessern.
+const KI_KEY = 'sk-ant-test-0000';
+const MIT_KEY = { settings: { kiKey: KI_KEY, pruefen: false } };
+const SCHLINGE_A: PathPoint[] = [[80, 705], [190, 705], [190, 750], [80, 750], [80, 705]]; // nur um a, nicht um b
+const fenster = (page: Page) => page.getByRole('dialog', { name: 'Als Text' });
+const lesungen = (mock: Awaited<ReturnType<typeof mockClaude>>) => mock.requests.filter((r) => r.url.endsWith('/v1/messages'));
+const tipp = (page: Page, selector: string) => pen(page).tapOn(`[role="dialog"][aria-label="Als Text"] ${selector}`);
+
+test('copy as text reads the selection and copies the corrected text', async ({ page }) => {
+  const mock = await mockClaude(page);
+  mock.next = { tools: [{ name: 'auswahl_text', input: { text: 'Probe eins\nProbe zwei', unsicher: ['zwei'] } }] };
+  await ablageEinrichten(page);
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) }, ...MIT_KEY });
+  await button(page, 'Lasso').click();
+  await pen(page).stroke(SCHLINGE_A);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a']);
+  const vorher = await strokes(page);
+  await stiftAuf(page, 'Als Text kopieren');
+  const feld = fenster(page).getByRole('textbox', { name: 'Text' });
+  await expect(feld).toHaveValue('Probe eins\nProbe zwei');
+  await expect(fenster(page)).toContainText('Bitte prüfen: zwei');
+  await expect(fenster(page).locator('.frag-kosten')).toContainText('Cent');
+  // Genau ein Bild, in der Größe von auswahlSvg für den einen Strich.
+  const anfragen = lesungen(mock);
+  expect(anfragen).toHaveLength(1);
+  const inhalt = anfragen[0].body.messages[0].content;
+  expect(inhalt).toHaveLength(1);
+  expect(inhalt[0].type).toBe('image');
+  const a = vorher.find((st) => st.id === 'a')!;
+  const { w, h } = auswahlSvg([a]);
+  expect(pngSize(inhalt[0].source.data)).toEqual({ w, h });
+  await feld.fill('Probe eins\nProbe zwei, ausgebessert');
+  await tipp(page, '.knopf.primaer');
+  await expect(page.getByRole('status').filter({ hasText: 'Text kopiert' })).toBeVisible();
+  await expect(fenster(page)).toHaveCount(0);
+  expect(await ablageGelesen(page)).toEqual([{ art: 'text', text: 'Probe eins\nProbe zwei, ausgebessert' }]);
+  expect(await strokes(page)).toEqual(vorher);
+});
+
+test('a failed reading shows the reason and copies nothing', async ({ page }) => {
+  const mock = await mockClaude(page);
+  mock.next = 'offline';
+  await ablageEinrichten(page);
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) }, ...MIT_KEY });
+  await button(page, 'Lasso').click();
+  await pen(page).stroke(SCHLINGE_A);
+  await stiftAuf(page, 'Als Text kopieren');
+  await expect(fenster(page)).toContainText(FAILURE_TEXT.offline);
+  await expect(fenster(page).getByRole('textbox')).toHaveCount(0);
+  await button(page, 'Schließen').click();
+  await expect(fenster(page)).toHaveCount(0);
+  expect(await ablageGelesen(page)).toEqual([]);
+});
+
+test('without a key there is no copy as text', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await button(page, 'Lasso').click();
+  await pen(page).stroke(SCHLINGE_A);
+  await expect(menue(page)).toBeVisible();
+  await expect(button(page, 'Als Bild kopieren')).toBeVisible();
+  await expect(button(page, 'Als Text kopieren')).toHaveCount(0);
+  await expect(button(page, 'Claude fragen')).toHaveCount(0);
 });

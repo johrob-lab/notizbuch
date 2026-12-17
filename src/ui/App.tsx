@@ -671,6 +671,7 @@ export function App() {
                 onVollbildAus={() => setVollbild({ an: false })}
                 ask={canAsk ? askHooks : undefined}
                 pruefen={canAsk ? pruefen : undefined}
+                ki={canAsk && askKey && kiModel ? { key: askKey, model: kiModel } : undefined}
               />
             )}
             {route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}

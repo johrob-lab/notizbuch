@@ -4,7 +4,9 @@ import type { Box } from '../ink/bounds';
 import { SIDES, viewFor, type Side } from '../ink/chain';
 import { GestureFilter, TAP_SLOP_PX, type Pt2, type View } from '../ink/gestures';
 import { LASSO_HINWEIS } from '../ink/lasso';
-import { auswahlPng } from '../lib/auswahlBild';
+import { auswahlPng, auswahlPngBase64 } from '../lib/auswahlBild';
+import { leseAuswahl } from '../lesen/auswahlLesen';
+import type { KiModel } from '../lib/settings';
 import { bildKopieren } from './zwischenablage';
 import { meterLabel, type MeterSummary } from '../ink/meter';
 import { effect, useSignal, type ReadonlySignal, type Signal } from '@preact/signals';
@@ -36,6 +38,7 @@ import { QuickSwitch } from './QuickSwitch';
 import { retryCues } from './retryCues';
 import { routeHash, type Route } from './router';
 import { pruefenTitel } from './toolActions';
+import { TextFenster } from './TextFenster';
 import { Icon, Toolbar } from './Toolbar';
 import { checkForUpdate, reloadApp } from '../lib/appUpdate';
 import { ToolTab } from './ToolTab';
@@ -74,6 +77,8 @@ export type PageProps = {
    * beim Mitleser an, sobald sie gelesen ist, gibt ihm jeden neuen Strich und zeigt seine Marken (siehe `useMitlesen`).
    */
   pruefen?: PruefenHooks;
+  /** Schlüssel und Modell für „Als Text kopieren“, nur wo es „Frag Claude“ gibt (siehe `App`). Ohne diese Angabe gibt es den Knopf nicht. */
+  ki?: { key: string; model: KiModel };
 };
 
 /** Was das Formular über einer Seite mit Kopfdaten von der Seite bekommt. */
@@ -218,6 +223,7 @@ function MenueDerAuswahl(p: {
   onLoeschen(): void;
   onFarbe(c: InkColor): void;
   onBild(): void;
+  onText?: () => void;
 }) {
   const auswahl = p.auswahl.value;
   if (!auswahl) return null;
@@ -233,6 +239,7 @@ function MenueDerAuswahl(p: {
       onLoeschen={p.onLoeschen}
       onFarbe={p.onFarbe}
       onBild={p.onBild}
+      onText={p.onText}
     />
   );
 }
@@ -761,6 +768,13 @@ export function PageView(p: Props) {
     if (!view) return;
     void bildKopieren(auswahlPng(view.auswahlStriche())).then((ok) => setLassoHinweis({ text: ok ? 'Bild kopiert' : 'Das Bild ließ sich nicht kopieren.' }));
   };
+  // „Als Text kopieren“: Das Fenster liest nur das Bild der Auswahl mit Claude. Die Striche sind beim Tipp festgehalten: Eine Änderung
+  // der Auswahl währenddessen ändert nicht, was gelesen wird.
+  const [textLesen, setTextLesen] = useState<{ striche: Stroke[]; nr: number } | null>(null);
+  const alsText = () => {
+    const view = surface.current;
+    if (view) setTextLesen((alt) => ({ striche: view.auswahlStriche(), nr: (alt?.nr ?? 0) + 1 }));
+  };
   // „Einfügen“ setzt das Kopierte an die Stelle, an der der Stift getippt hat.
   const einfuegen = () => {
     const kopie = ablage.value;
@@ -865,6 +879,7 @@ export function PageView(p: Props) {
             onLoeschen={() => surface.current?.auswahlLoeschen()}
             onFarbe={(c) => surface.current?.auswahlFarbe(c)}
             onBild={alsBild}
+            onText={p.ki ? alsText : undefined}
           />
         )}
         {canWrite && <MenueZumEinfuegen ort={einfuegenOrt} ansicht={ansicht} buehne={stage} filter={palm} onEinfuegen={einfuegen} />}
@@ -949,6 +964,23 @@ export function PageView(p: Props) {
           </nav>
         )}
       </div>
+      {textLesen && p.ki && (
+        <TextFenster
+          key={textLesen.nr}
+          filter={palm}
+          lesen={async (signal) => {
+            const bild = await auswahlPngBase64(textLesen.striche);
+            if (bild === null) return { ok: false, grund: 'bild' };
+            if (signal.aborted) return { ok: false, grund: 'unavailable' };
+            return leseAuswahl({ key: p.ki!.key, model: p.ki!.model, woerterbuch: p.pruefen?.mitleser?.woerterbuch.value ?? [], bild, signal });
+          }}
+          onSchliessen={() => setTextLesen(null)}
+          onKopiert={() => {
+            setTextLesen(null);
+            setLassoHinweis({ text: 'Text kopiert' });
+          }}
+        />
+      )}
     </div>
   );
 }
