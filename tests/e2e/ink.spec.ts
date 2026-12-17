@@ -127,8 +127,8 @@ test('readOnly mouse never draws', async ({ page }) => {
   await mouse(page).stroke(DOWNHILL);
   await pen(page).stroke(LINE);
   expect(await strokeCount(page)).toBe(0);
-  // Ansehen geht: Die Maus verschiebt die Seite. Werkzeuge gibt es nicht.
-  expect((await viewOf(page)).y).not.toBeCloseTo(before.y, 0);
+  // Die Maus verschiebt die Seite hier nicht, sie zieht einen Rahmen (siehe rahmen-pc.spec.ts). Werkzeuge gibt es nicht.
+  expect(await viewOf(page)).toEqual(before);
   await expect(button(page, 'Radierer')).toHaveCount(0);
   await expect(page.getByTestId('quick-switch')).toHaveCount(0);
   // Ein Strich wird schon im Ereignis des Stifts gespeichert: Was die Warteschlange jetzt nicht hat, kommt auch nicht mehr.

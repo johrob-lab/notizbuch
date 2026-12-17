@@ -661,6 +661,7 @@ export function App() {
                 onSperrenOpen={openSperren}
                 engine={boot.engine}
                 readOnly={boot.settings.device === 'Firmen-PC'}
+                rahmen={boot.settings.device === 'Firmen-PC'}
                 sigma={SMOOTHING[boot.settings.smoothing] ?? SMOOTHING.mittel}
                 prediction={boot.settings.prediction}
                 messung={boot.settings.messung ?? false}

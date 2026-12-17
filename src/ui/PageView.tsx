@@ -79,6 +79,11 @@ export type PageProps = {
   pruefen?: PruefenHooks;
   /** Schlüssel und Modell für „Als Text kopieren“, nur wo es „Frag Claude“ gibt (siehe `App`). Ohne diese Angabe gibt es den Knopf nicht. */
   ki?: { key: string; model: KiModel };
+  /**
+   * Nur am Firmen-PC (siehe `App`): Die Maus zieht einen Rahmen, der Handschrift auswählt, statt die Seite zu verschieben (siehe
+   * `SurfaceOptions.rahmen`), das Menü der Auswahl bietet nur das Kopieren, und Escape beendet die Auswahl.
+   */
+  rahmen?: boolean;
 };
 
 /** Was das Formular über einer Seite mit Kopfdaten von der Seite bekommt. */
@@ -225,6 +230,7 @@ function MenueDerAuswahl(p: {
   onBild(): void;
   onText?: () => void;
   onFragen?: () => void;
+  nurKopieren?: boolean;
 }) {
   const auswahl = p.auswahl.value;
   if (!auswahl) return null;
@@ -242,6 +248,7 @@ function MenueDerAuswahl(p: {
       onBild={p.onBild}
       onText={p.onText}
       onFragen={p.onFragen}
+      nurKopieren={p.nurKopieren}
     />
   );
 }
@@ -270,6 +277,7 @@ export function PageView(p: Props) {
   // Das zweite Fenster eines Geräts (die Engine liest nur) schreibt nichts, auch keine Kopfdaten.
   const locked = engine.readOnly;
   const readOnly = p.readOnly || locked;
+  const rahmen = p.rahmen === true;
   const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   /** Die Leiste mit den Werkzeugen. Ohne sie (Vollbild, nur ansehen) ist `current` null. */
@@ -426,6 +434,7 @@ export function PageView(p: Props) {
         return true;
       },
       noInk: layout.cards.map((card) => card.rect),
+      rahmen,
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
       // im Verlauf, die App baut dann die Seite neu auf wie bei jeder anderen Adresse. Damit dabei nichts springt, legt diese
       // Seite vorher eine Übergabe bereit: Die neue steht, wo sie als Nachbarin stand, zeigt zuerst ihre Vorschau, und diese
@@ -548,7 +557,7 @@ export function PageView(p: Props) {
       view.destroy();
       auswahl.value = null; // die Auswahl gehörte zur Fläche, die jetzt geht
     };
-  }, [engine, layout, path, days, calendar, shown, readOnly, locked, sigma, prediction, palm]);
+  }, [engine, layout, path, days, calendar, shown, readOnly, locked, sigma, prediction, palm, rahmen]);
 
   // Neue Geburtstage, Termine und Prioritäten (Woche, Monat) und neue Geburtstage im Kopf der Tagesseite zeigt die Fläche an Ort
   // und Stelle. Darum steht `marks` nicht im Effekt oben: Eine neue Fläche verlöre den Strich, der gerade entsteht, und den Verlauf
@@ -789,6 +798,19 @@ export function PageView(p: Props) {
     const at = einfuegenOrt.value;
     if (kopie && at) surface.current?.einfuegen(kopie, at);
   };
+  // Am Firmen-PC beendet Escape die Auswahl des Rahmens, wo auch immer der Fokus steht. Hat schon jemand anderes Escape verbraucht (ein
+  // Feld, das seine Änderung verwirft, der Ring), bleibt sie, ebenso bei einem Escape in einer Rückfrage (<dialog>). Die Seite liegt unter
+  // allem anderen: Sie hört an `window` und verbraucht Escape nicht, so schließt die große Karte darüber mit demselben Escape.
+  useEffect(() => {
+    if (!rahmen) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest('dialog')) return;
+      surface.current?.auswahlEnde();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [rahmen]);
 
   // Eine Änderung am Kopf ändert die Kopfdaten der Fläche an Ort und Stelle (dieselbe Seite, dieselben Striche) und geht
   // dann wie ein Strich durch die Sitzung: mit allen Strichen, die die Fläche jetzt hat, und den neuen Kopfdaten.
@@ -875,8 +897,9 @@ export function PageView(p: Props) {
           </div>
         )}
         {lesen.liste}
-        {/* Die Menüs des Lassos liegen nach den Karten und damit über ihnen: Über dem Rahmen oder der Tippstelle steht oft eine Karte. */}
-        {canWrite && (
+        {/* Die Menüs des Lassos liegen nach den Karten und damit über ihnen: Über dem Rahmen oder der Tippstelle steht oft eine Karte.
+            Am Firmen-PC wählt der Rahmen der Maus aus, und das Menü bietet nur das Kopieren: Dort wird nicht geschrieben. */}
+        {(canWrite || rahmen) && (
           <MenueDerAuswahl
             auswahl={auswahl}
             ansicht={ansicht}
@@ -889,6 +912,7 @@ export function PageView(p: Props) {
             onBild={alsBild}
             onText={p.ki ? alsText : undefined}
             onFragen={ask ? fragen : undefined}
+            nurKopieren={!canWrite}
           />
         )}
         {canWrite && <MenueZumEinfuegen ort={einfuegenOrt} ansicht={ansicht} buehne={stage} filter={palm} onEinfuegen={einfuegen} />}

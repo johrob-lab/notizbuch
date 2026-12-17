@@ -65,7 +65,8 @@ import {
 // Die Schreibfläche: drei Canvas-Ebenen übereinander (Grund mit Papier und fertigen Strichen, Live mit dem Strich, der
 // gerade entsteht, Vorhersage mit dem Stück voraus). Die Zeigerlogik stammt aus dem Stift-Test
 // (`docs/reference/stift-test.html`, mit dem Apple Pencil geprüft). Neu gegenüber dem Stift-Test: Geschrieben und
-// radiert wird nur mit dem Stift. Finger und Maus bewegen die Seite, ein Zwei-Finger-Tipp macht rückgängig.
+// radiert wird nur mit dem Stift. Finger und Maus bewegen die Seite, ein Zwei-Finger-Tipp macht rückgängig. Am Firmen-PC
+// zieht die Maus stattdessen einen Rahmen, der auswählt (`rahmen`).
 
 export type SurfaceOptions = {
   /** Nichts schreiben, radieren oder rückgängig machen, nur ansehen. Verschieben und Zoomen gehen weiter. */
@@ -91,7 +92,8 @@ export type SurfaceOptions = {
   onStrokeDone?: (s: Stroke) => void;
   /**
    * Ein Finger oder die Maus hat die Seite angetippt, an dieser Stelle der Seite (Seiteneinheiten). Der Stift tippt nie,
-   * er schreibt, und ein Handballen zählt nicht. Das gilt auch, wenn die Seite nur zum Ansehen offen ist.
+   * er schreibt, und ein Handballen zählt nicht. Das gilt auch, wenn die Seite nur zum Ansehen offen ist. Steht dort eine Auswahl
+   * des Rahmens (`rahmen`), gilt ein Klick nur ihr.
    */
   onTap?: (at: { x: number; y: number }) => void;
   /**
@@ -146,6 +148,15 @@ export type SurfaceOptions = {
   schutzstreifen?: () => Kasten | null;
   /** Ein Stifttipp im Schutzstreifen (Aufsetzpunkt in Bildschirmpunkten). true: ein Knopf der Leiste hat ihn genommen. */
   onStreifenTipp?: (x: number, y: number) => boolean;
+  /**
+   * Der Rahmen am Firmen-PC: Die linke Maustaste zieht einen gestrichelten Rahmen, statt die Seite zu verschieben. Ausgewählt ist, was
+   * mindestens zur Hälfte darin liegt (`auswahlIn` mit seinen vier Ecken), gemeldet mit `onAuswahl` wie beim Lasso, aber ohne Griff:
+   * Nichts verschiebt die Auswahl oder ändert ihre Größe, jedes Ziehen beginnt einen neuen Rahmen, auch in ihr. Liegt nichts darin, gibt
+   * es keine Auswahl. Ein Klick in der Auswahl lässt sie stehen, einer daneben beendet sie und gilt sonst nichts. Ohne Auswahl ist ein
+   * Klick ein Tipp wie bisher (`onTap`, `onNeighbor`). Auf einem Nachbarn und im Spalt davor zieht die Maus keinen Rahmen. Mausrad und
+   * Finger bleiben, wie sie sind. Wirkt nur, solange die Seite nur zum Ansehen ist (`readOnly`).
+   */
+  rahmen?: boolean;
 };
 
 /** Eine Nachbarseite für die Vorschau: ihre Striche und ihr Hintergrund als fertiges SVG (wie bei `setPage`). */
@@ -203,6 +214,13 @@ type Schlinge = { id: number; punkte: Pt2[]; start: Pt2; weit: number; einfuegen
  * ohne Wirkung. `bild` ist das Rechteck der Seite, das das Bild der Auswahl zeigt (`zugBild`), `null`, wenn nichts von ihr zu sehen war.
  */
 type Zug = { art: 'schieben' | 'groesse'; id: number; mark: TouchMark | null; start: Pt2; jetzt: Pt2; umbau: Umbau; bewegt: boolean; bild: Box | null };
+/**
+ * Der Rahmen, den die Maus am Firmen-PC zieht (`rahmen`). Wo sie aufsetzte: `start` in Seiteneinheiten (diese Ecke bleibt an ihrer Stelle
+ * der Seite, auch wenn das Rad die Seite verschiebt) und `auf` in Bildschirmpunkten. `jetzt` ist, wo sie gerade ist, `weit`, wie weit sie
+ * sich höchstens vom Aufsetzpunkt entfernt hat (beides Bildschirmpunkte): Unter `TAP_SLOP_PX` ist es ein Klick, und der Rahmen ist nicht
+ * zu sehen. `nachbar`: Sie setzte auf einem Nachbarn oder im Spalt davor auf, dort zieht sie keinen Rahmen.
+ */
+type Mausrahmen = { id: number; start: Pt2; auf: Pt2; jetzt: Pt2; weit: number; nachbar: boolean };
 /** Ein Stift im Schutzstreifen unter der Werkzeugleiste: sein Aufsetzen und seine Bewegungen seitdem, wie sie ankamen (siehe `streifen`). */
 type Streifen = { auf: PointerEvent; wege: PointerEvent[] };
 
@@ -420,8 +438,9 @@ export class InkSurface {
 
   // Lasso
   /**
-   * Die Ebene über der Vorhersage für Schlinge, Rahmen und Griff. Sie entsteht erst, wenn das Lasso gewählt wird (`setTool`):
-   * Eine Seite, auf der es nie gewählt ist, hält eine bildschirmgroße Zeichenfläche weniger. Dann bleibt sie bis `destroy`.
+   * Die Ebene über der Vorhersage für Schlinge, Rahmen und Griff. Sie entsteht erst, wenn das Lasso gewählt wird (`setTool`) oder die
+   * Maus den ersten Rahmen zieht (`rahmen`): Eine Seite ohne beides hält eine bildschirmgroße Zeichenfläche weniger. Dann bleibt sie bis
+   * `destroy`.
    */
   private lassoEbene: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null;
   /** Ob auf der Ebene des Lassos etwas steht. Sonst braucht `zeichneLasso` sie nicht zu leeren. */
@@ -432,6 +451,8 @@ export class InkSurface {
   private auswahl: { ids: string[]; box: Box } | null = null;
   /** Der Zug an der Auswahl, der gerade läuft (Verschieben oder Größe). Ihre Striche ändern sich erst beim Loslassen. */
   private zug: Zug | null = null;
+  /** Der Rahmen, den die Maus am Firmen-PC gerade zieht (`rahmen`). */
+  private mausrahmen: Mausrahmen | null = null;
   /** Das Bild der Auswahl während eines Zugs, beim Aufsetzen einmal gezeichnet. Hat nur während eines Zugs eine Größe. */
   private readonly zugBild = Object.assign(document.createElement('canvas'), { width: 0, height: 0 });
   /** Ob die Fläche zuletzt einen Ort für das Menü „Einfügen“ gemeldet hat und nicht `null` (`onEinfuegenOrt`). */
@@ -1770,6 +1791,89 @@ export class InkSurface {
     this.zeichneLasso();
   }
 
+  // Der Rahmen der Maus am Firmen-PC (`rahmen`): Er ersetzt die Schlinge, mit derselben Auswahl, und ändert nie etwas an der Seite.
+
+  /** Zieht die Maus hier Rahmen, statt die Seite zu verschieben? Nur mit `rahmen` und nur, solange die Seite nur zum Ansehen ist. */
+  private get mitRahmen(): boolean {
+    return this.opts.rahmen === true && this.readOnly;
+  }
+
+  /**
+   * Die Maus setzt mit der linken Taste auf, und sie zieht hier Rahmen (`mitRahmen`). Ob sie klickt oder zieht, zeigt erst ihr Weg. Für
+   * einen Klick ohne Auswahl, der ein Tipp ist wie bisher, merkt sich die Fläche ihr Aufsetzen wie das eines Fingers.
+   */
+  private mausrahmenAufsetzen(e: PointerEvent): void {
+    this.capture(e);
+    if (!this.touches.size) this.forgetTaps();
+    this.logFinger(e, 'down');
+    const at = this.local(e);
+    const alt = this.mausrahmen; // sein Loslassen kam nie an
+    this.mausrahmen = { id: e.pointerId, start: this.toPage(at.x, at.y), auf: at, jetzt: at, weit: 0, nachbar: this.neighborAt(at) !== null };
+    if (alt) this.zeichneLasso();
+  }
+
+  /**
+   * Die Maus des Rahmens ist bei `at` (Bildschirmpunkte). Ab `TAP_SLOP_PX` vom Aufsetzpunkt ist es kein Klick mehr: Der Rahmen steht da,
+   * und eine Auswahl von vorher endet. Setzte sie auf einem Nachbarn auf, geschieht nichts.
+   */
+  private mausrahmenWeiter(r: Mausrahmen, at: Pt2): void {
+    r.jetzt = at;
+    r.weit = Math.max(r.weit, Math.hypot(at.x - r.auf.x, at.y - r.auf.y));
+    if (r.nachbar || r.weit < TAP_SLOP_PX) return;
+    this.lassoEbeneAnlegen();
+    this.auswahlEnde();
+    this.zeichneLasso();
+  }
+
+  /**
+   * Die Maus des Rahmens lässt bei `e` los. Hat sie gezogen, ist ausgewählt, was größtenteils im Rahmen liegt (auf einem Nachbarn bleibt
+   * alles, wie es war). Ein Klick gilt, wenn es eine Auswahl gibt, nur ihr: In ihrem Rahmen lässt er sie stehen, daneben beendet er sie.
+   * Ohne Auswahl ist er ein Tipp wie bisher (`isFingerTap`).
+   */
+  private mausrahmenFertig(r: Mausrahmen, e: PointerEvent): void {
+    this.logFinger(e, 'up');
+    this.mausrahmenWeiter(r, this.local(e));
+    this.mausrahmen = null;
+    if (r.weit < TAP_SLOP_PX) {
+      if (this.auswahl) {
+        if (!this.imRahmenDerAuswahl(r.auf)) this.auswahlEnde();
+      } else if (isFingerTap(this.tapLog)) this.tapAt(this.tapLog[0]);
+    } else if (!r.nachbar) {
+      const ecke = this.toPage(r.jetzt.x, r.jetzt.y);
+      const ids = auswahlIn(this.strokes, [r.start, { x: ecke.x, y: r.start.y }, ecke, { x: r.start.x, y: ecke.y }]);
+      if (ids.length) this.auswahlSetzen(ids);
+      else this.zeichneLasso();
+    }
+    if (!this.touches.size) this.forgetTaps();
+  }
+
+  /** Bricht das System die Maus ab, verschwindet der Rahmen, ohne etwas auszuwählen. Ein Klick war es dann auch nicht. */
+  private mausrahmenVerwerfen(): void {
+    if (!this.mausrahmen) return;
+    this.mausrahmen = null;
+    if (!this.touches.size) this.forgetTaps();
+    this.zeichneLasso();
+  }
+
+  /** Der Rahmen, den die Maus gerade zieht, auf dem Bildschirm (Punkte in der Fläche), solange er zu sehen ist, sonst `null`. */
+  private mausrahmenBox(): Box | null {
+    const r = this.mausrahmen;
+    if (!r || r.nachbar || r.weit < TAP_SLOP_PX) return null;
+    const { s, x, y } = this.view;
+    const ax = r.start.x * s + x;
+    const ay = r.start.y * s + y;
+    return [Math.min(ax, r.jetzt.x), Math.min(ay, r.jetzt.y), Math.max(ax, r.jetzt.x), Math.max(ay, r.jetzt.y)];
+  }
+
+  /** Liegt ein Ort der Fläche (Bildschirmpunkte) im Rahmen der Auswahl oder bis `RAHMEN_TREFFER_PX` daneben? Ohne Auswahl nie. */
+  private imRahmenDerAuswahl(at: Pt2): boolean {
+    const a = this.auswahl;
+    if (!a) return false;
+    const [x0, y0, x1, y1] = this.rahmen(a.box);
+    const m = RAHMEN_TREFFER_PX;
+    return at.x >= x0 - m && at.x <= x1 + m && at.y >= y0 - m && at.y <= y1 + m;
+  }
+
   /** Die Auswahl sind diese Striche (Ids in der Reihenfolge der Seite, mindestens einer). Gemeldet mit ihrem Rahmen. */
   private auswahlSetzen(ids: string[]): void {
     const dabei = new Set(ids);
@@ -1799,11 +1903,12 @@ export class InkSurface {
 
   /**
    * Ein Finger setzt auf, den das Tor annimmt. Liegt sonst nichts auf und trifft er Griff oder Rahmen der Auswahl, zieht er sie und
-   * bewegt die Seite nicht: wahr. Seine Ereignisse zählen trotzdem für den Zwei-Finger-Tipp, falls noch ein Finger dazukommt.
+   * bewegt die Seite nicht: wahr. Seine Ereignisse zählen trotzdem für den Zwei-Finger-Tipp, falls noch ein Finger dazukommt. Wo nur
+   * angesehen wird (die Auswahl des Rahmens am Firmen-PC), zieht er sie nie, er verschiebt die Seite.
    */
   private fingerAufsetzen(e: PointerEvent): boolean {
     this.zweiterFinger();
-    if (this.touches.size || this.zug) return false;
+    if (this.touches.size || this.zug || this.readOnly) return false;
     const treffer = this.trifftAuswahl(this.local(e));
     if (!treffer) return false;
     this.forgetTaps();
@@ -2013,18 +2118,20 @@ export class InkSurface {
   }
 
   /**
-   * Die Ebene des Lassos neu nach der Ansicht: die Schlinge, die der Stift gerade zieht, und der Rahmen der Auswahl mit dem Griff
-   * an seiner unteren rechten Ecke, während eines Zugs dazu das Bild der Auswahl, beide nach seinem Umbau. Ohne Ebene (das Lasso war
-   * hier nie gewählt) gibt es nichts zu zeichnen, und eine leere Ebene bleibt, wie sie ist.
+   * Die Ebene des Lassos neu nach der Ansicht: die Schlinge, die der Stift gerade zieht, der Rahmen, den die Maus gerade zieht
+   * (`rahmen`), und der Rahmen der Auswahl mit dem Griff an seiner unteren rechten Ecke (nicht mit `rahmen`), während eines Zugs dazu
+   * das Bild der Auswahl, beide nach seinem Umbau. Ohne Ebene (das Lasso war hier nie gewählt) gibt es nichts zu zeichnen, und eine
+   * leere Ebene bleibt, wie sie ist.
    */
   private zeichneLasso(): void {
     const ebene = this.lassoEbene;
     const { schlinge: sl, auswahl: a } = this;
-    if (!ebene || this.destroyed || (!this.lassoBelegt && !sl && !a)) return;
+    const mr = this.mausrahmenBox();
+    if (!ebene || this.destroyed || (!this.lassoBelegt && !sl && !a && !mr)) return;
     const { canvas, ctx } = ebene;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    this.lassoBelegt = sl !== null || a !== null;
+    this.lassoBelegt = sl !== null || a !== null || mr !== null;
     if (!this.lassoBelegt) return;
     const z = this.zug?.bewegt ? this.zug : null;
     if (z) this.zeichneZugBild(ctx, z);
@@ -2038,9 +2145,11 @@ export class InkSurface {
       for (const p of sl.punkte) ctx.lineTo(p.x * s + x, p.y * s + y);
       ctx.stroke();
     }
+    if (mr) ctx.strokeRect(mr[0], mr[1], mr[2] - mr[0], mr[3] - mr[1]);
     if (a) {
       const [x0, y0, x1, y1] = this.rahmen(z ? umbauBox(a.box, z.umbau) : a.box);
       ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      if (this.mitRahmen) return; // am Firmen-PC ändert nichts die Größe der Auswahl: kein Griff
       ctx.setLineDash([]);
       ctx.beginPath();
       ctx.arc(x1, y1, GRIFF_RADIUS_PX, 0, Math.PI * 2);
@@ -2251,6 +2360,11 @@ export class InkSurface {
     }
     if (e.pointerType === 'touch' && !this.filter.acceptTouch(e, e.timeStamp)) return;
     if (e.pointerType === 'touch' && this.fingerAufsetzen(e)) return;
+    // Am Firmen-PC zieht die Maus einen Rahmen, der auswählt (`rahmen`).
+    if (e.pointerType === 'mouse' && this.mitRahmen) {
+      this.mausrahmenAufsetzen(e);
+      return;
+    }
     // Finger und Maus schreiben nie, sie verschieben und zoomen die Seite.
     if (e.pointerType !== 'touch') this.capture(e);
     if (!this.touches.size) this.forgetTaps();
@@ -2331,7 +2445,7 @@ export class InkSurface {
   }
 
   private onMove = (e: PointerEvent): void => {
-    const { streifen: st, drawing: d, erasing: er, schlinge: sl, zug: z } = this;
+    const { streifen: st, drawing: d, erasing: er, schlinge: sl, zug: z, mausrahmen: mr } = this;
     if (st && e.pointerId === st.auf.pointerId) {
       // Der Stift im Schutzstreifen: Seine Bewegungen warten, bis er `TAP_SLOP_PX` weit kommt. Schwebt er, kam sein Abheben nie an.
       e.preventDefault();
@@ -2388,6 +2502,10 @@ export class InkSurface {
       e.preventDefault();
       if (z.mark) this.logFinger(e, 'move');
       this.zugWeiter(z, this.local(e));
+    } else if (mr && e.pointerId === mr.id) {
+      // Auch der Rahmen braucht nur, wo die Maus jetzt ist.
+      e.preventDefault();
+      this.mausrahmenWeiter(mr, this.local(e));
     } else if (this.touches.has(e.pointerId)) {
       e.preventDefault();
       this.touches.set(e.pointerId, this.local(e));
@@ -2454,7 +2572,7 @@ export class InkSurface {
   }
 
   private onUp = (e: PointerEvent): void => {
-    const { streifen: st, drawing: d, erasing: er, schlinge: sl, zug: z } = this;
+    const { streifen: st, drawing: d, erasing: er, schlinge: sl, zug: z, mausrahmen: mr } = this;
     if (st && e.pointerId === st.auf.pointerId) {
       this.streifenAb(st, e);
       return;
@@ -2472,6 +2590,11 @@ export class InkSurface {
       if (e.type === 'pointercancel') this.zugZurueck();
       else this.zugLoslassen(z, this.local(e));
       if (z.mark) this.forgetTaps();
+    }
+    // Ebenso der Rahmen der Maus: abgebrochen wählt er nichts aus und ist kein Klick.
+    else if (mr && e.pointerId === mr.id) {
+      if (e.type === 'pointercancel') this.mausrahmenVerwerfen();
+      else this.mausrahmenFertig(mr, e);
     }
     if (e.pointerType === 'pen') {
       this.filter.penUp(e.timeStamp);
@@ -2542,7 +2665,7 @@ export class InkSurface {
   private wheelSettled = (): void => {
     this.wheelTimer = 0;
     if (this.destroyed) return;
-    if (this.touches.size > 0 || this.drawing || this.erasing) {
+    if (this.touches.size > 0 || this.drawing || this.erasing || this.mausrahmen) {
       this.awaitWheelRest();
       return;
     }
