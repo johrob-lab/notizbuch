@@ -872,6 +872,29 @@ Dass Markierungen vom Mitlesen beim Verschieben mitwandern, ist nur in den Tests
 
 - [ ] Klappt
 
+### 3.31 Sperren 2027 und Stift in der Leiste
+
+Neu: **Sperren** geht bei den zwei Monaten auf, in denen geplant wird (heute plus 12 Wochen), und ein Stifttipp an der Werkzeugleiste trifft den Knopf auch knapp daneben oder knapp darunter, ohne auf der Seite etwas zu malen oder zu radieren. Ein einzelner Punkt (etwa ein i-Punkt) bis etwa 2 mm unter einem Knopf der Leiste zählt als Tipp auf diesen Knopf. Setz Punkte dort darum etwas tiefer. Mach die Probe nicht zwischen 18:45 und 19:15 Uhr. Schreib nur das Probewort von unten, am Ende radierst du es wieder weg.
+
+1. Sperren: Tippe oben auf **Sperren**. Erwartet: Es gehen die zwei Monate auf, in denen der Tag in 12 Wochen liegt (am 16.12.2026 März und April 2027). Hattest du schon eine Sperrenseite offen, die noch nicht vorbei ist, kommt diese. Kommen noch November und Dezember 2026, war das deine zuletzt offene Seite: Blättere zweimal mit **›** zu März und April 2027. Ab dann kommt diese Seite, bis der April vorbei ist.
+2. Blättere mit **›** eine Seite weiter, öffne den heutigen Tag und tippe wieder auf **Sperren**. Erwartet: Es kommt die Seite, auf die du geblättert hast.
+3. Vorbereiten: Öffne die Tagesseite von heute, tippe in der Leiste auf **Kugelschreiber** und schiebe die Seite mit dem Finger so, dass das Feld **Notizen** gleich unter der Leiste beginnt.
+4. Schreib ganz oben, direkt unter der Leiste, das Wort „Probe“. Erwartet: Das Wort steht vollständig da, auch der erste Strich.
+5. Tippe mit dem Stift knapp unter den Knopf **Radierer**, also schon auf die Seite. Erwartet: Der Radierer ist gewählt, auf der Seite entsteht kein Punkt.
+6. Tippe genauso knapp unter **Kugelschreiber**, dort, wo „Probe“ steht. Erwartet: Der Kugelschreiber ist gewählt, an „Probe“ fehlt nichts.
+7. Tippe mit dem Stift auf die dünne Trennlinie zwischen zwei Knöpfen der Leiste. Erwartet: Der nähere Knopf ist gewählt.
+8. Aufräumen: Radiere „Probe“ weg und tippe wieder auf **Kugelschreiber**.
+9. Passt etwas nicht, mach ein Bildschirmfoto (obere Taste und eine Lautstärketaste gleichzeitig kurz drücken) und gib kurz Bescheid, was du getan und was du gesehen hast, mit Uhrzeit.
+
+Als Fehler gilt:
+
+- In Schritt 1 geht eine Seite auf, die schon vorbei ist.
+- In Schritt 4 fehlt ein Strich oder der Anfang eines Strichs.
+- In Schritt 5 oder 6 entsteht ein Punkt oder Strich, es wird etwas radiert, oder das Werkzeug wechselt nicht.
+- In Schritt 7 passiert nichts.
+
+- [ ] Klappt
+
 ## 4. Die 1 bis 2 Wochen und die Entscheidung
 
 Im Alltag brauchst du nichts Besonderes zu tun. Schreib im Notizbuch, wie du es später willst, und lass GoodNotes nebenher laufen. Wenn etwas nicht klappt, schreib dir jedes Mal auf:

@@ -1,8 +1,11 @@
 import type { ComponentChildren } from 'preact';
+import { useRef } from 'preact/hooks';
+import type { GestureFilter } from '../ink/gestures';
 import { PEN_CHOICES, PEN_NAMES, type PenKind } from '../ink/pens';
 import { INK, type InkColor, type WidthName } from '../ink/types';
 import type { EraserMode, EraserSize } from '../lib/settings';
 import type { ButtonRect } from './FuellerPanel';
+import { useLeistenKnopf, type Pressable } from './pointerBits';
 import { COLORS, ERASER_MODES, ERASER_SIZES, WIDTHS, mm, type Tool } from './toolChoices';
 
 export type { Tool };
@@ -32,7 +35,12 @@ type Props = {
    * Wo es keine Werkzeugleiste gibt (Firmen-PC, Seite nicht lesbar oder nicht geladen), hat `PageView` einen eigenen Knopf dafür.
    */
   onFit(): void;
+  /** Das Tor gegen Handballen der Seite: Der Stift auf einem Knopf meldet ihm sein Aufsetzen und Abheben. */
+  filter: GestureFilter;
 };
+
+/** Ein Knopf der Leiste und was er tut, wenn er auslöst. */
+type Knopf = Pressable & { run(): void };
 
 /** Symbole als Pfade, 24 x 24. */
 export const ICONS = {
@@ -82,8 +90,18 @@ function Group({ label, children }: { label: string; children: ComponentChildren
   );
 }
 
-/** Werkzeugleiste: drei Stifte und Radierer, vier Farben und drei Breiten (beim Radierer drei Größen und zwei Arten), Rückgängig und Wiederholen, ganze Seite. */
+/**
+ * Werkzeugleiste: drei Stifte und Radierer, vier Farben und drei Breiten (beim Radierer drei Größen und zwei Arten), Rückgängig und
+ * Wiederholen, ganze Seite. Der Stift löst jeden Knopf beim Abheben aus, Tastatur, Maus und Finger über den Klick (`useLeistenKnopf`).
+ */
 export function Toolbar(p: Props) {
+  const knopf = useLeistenKnopf(p.filter, (b: Knopf) => b.run());
+  /** Die Knöpfe der Stifte: `onPen` braucht das Rechteck des Knopfs, darunter öffnet das Fenster der Füllfeder. */
+  const stifte = useRef<Partial<Record<PenKind, HTMLButtonElement | null>>>({});
+  const stiftWaehlen = (k: PenKind) => {
+    const el = stifte.current[k];
+    if (el) p.onPen(k, el.getBoundingClientRect());
+  };
   return (
     <div class="werkzeuge" role="toolbar" aria-label="Werkzeuge">
       <Group label="Werkzeug">
@@ -92,22 +110,39 @@ export function Toolbar(p: Props) {
           return (
             <button
               key={k}
+              ref={(el) => {
+                stifte.current[k] = el;
+              }}
               class="tb"
               type="button"
               aria-pressed={chosen}
               aria-expanded={k === 'fueller' && chosen ? p.fuellerOpen : undefined}
               aria-label={PEN_NAMES[k]}
               title={PEN_NAMES[k]}
-              onClick={(e) => p.onPen(k, e.currentTarget.getBoundingClientRect())}
+              {...knopf({ key: `stift-${k}`, run: () => stiftWaehlen(k) })}
             >
               <Icon name={PEN_ICON[k]} />
             </button>
           );
         })}
-        <button class="tb" type="button" aria-pressed={p.tool === 'eraser'} aria-label="Radierer" title="Radierer" onClick={() => p.onTool('eraser')}>
+        <button
+          class="tb"
+          type="button"
+          aria-pressed={p.tool === 'eraser'}
+          aria-label="Radierer"
+          title="Radierer"
+          {...knopf({ key: 'radierer', run: () => p.onTool('eraser') })}
+        >
           <Icon name="eraser" />
         </button>
-        <button class="tb" type="button" aria-pressed={p.tool === 'lasso'} aria-label="Lasso" title="Lasso" onClick={() => p.onTool('lasso')}>
+        <button
+          class="tb"
+          type="button"
+          aria-pressed={p.tool === 'lasso'}
+          aria-label="Lasso"
+          title="Lasso"
+          {...knopf({ key: 'lasso', run: () => p.onTool('lasso') })}
+        >
           <Icon name="lasso" />
         </button>
       </Group>
@@ -116,7 +151,15 @@ export function Toolbar(p: Props) {
         <>
           <Group label="Radiergröße">
             {ERASER_SIZES.map((z) => (
-              <button key={z.id} class="tb" type="button" aria-pressed={p.eraserSize === z.id} aria-label={z.name} title={z.name} onClick={() => p.onEraserSize(z.id)}>
+              <button
+                key={z.id}
+                class="tb"
+                type="button"
+                aria-pressed={p.eraserSize === z.id}
+                aria-label={z.name}
+                title={z.name}
+                {...knopf({ key: `groesse-${z.id}`, run: () => p.onEraserSize(z.id) })}
+              >
                 <span class="ring" style={{ width: `${z.dot}px`, height: `${z.dot}px` }} />
               </button>
             ))}
@@ -124,7 +167,15 @@ export function Toolbar(p: Props) {
           <div class="sep" aria-hidden="true" />
           <Group label="Radierart">
             {ERASER_MODES.map((m) => (
-              <button key={m.id} class="tb text" type="button" aria-pressed={p.eraserMode === m.id} aria-label={m.name} title={m.name} onClick={() => p.onEraserMode(m.id)}>
+              <button
+                key={m.id}
+                class="tb text"
+                type="button"
+                aria-pressed={p.eraserMode === m.id}
+                aria-label={m.name}
+                title={m.name}
+                {...knopf({ key: `art-${m.id}`, run: () => p.onEraserMode(m.id) })}
+              >
                 <span class="lang">{m.name}</span>
                 <span class="kurz">{m.kurz}</span>
               </button>
@@ -142,7 +193,7 @@ export function Toolbar(p: Props) {
             aria-pressed={p.color === c.id}
             aria-label={c.label}
             title={c.label}
-            onClick={() => p.onColor(c.id)}
+            {...knopf({ key: `farbe-${c.id}`, run: () => p.onColor(c.id) })}
           >
             <span style={{ background: INK[c.id] }} />
           </button>
@@ -158,7 +209,7 @@ export function Toolbar(p: Props) {
             aria-pressed={p.width === w.id}
             aria-label={`${w.name} (${mm(w.id)})`}
             title={`${w.name} (${mm(w.id)})`}
-            onClick={() => p.onWidth(w.id)}
+            {...knopf({ key: `breite-${w.id}`, run: () => p.onWidth(w.id) })}
           >
             <span class="dot" style={{ width: `${w.dot}px`, height: `${w.dot}px` }} />
           </button>
@@ -169,16 +220,30 @@ export function Toolbar(p: Props) {
       {/* Mit dem Lasso folgt der Verlauf gleich auf die Trennlinie nach den Werkzeugen. */}
       {p.tool !== 'lasso' && <div class="sep" aria-hidden="true" />}
       <Group label="Verlauf">
-        <button class="tb" type="button" aria-label="Rückgängig" title="Rückgängig" disabled={!p.canUndo} onClick={p.onUndo}>
+        <button
+          class="tb"
+          type="button"
+          aria-label="Rückgängig"
+          title="Rückgängig"
+          disabled={!p.canUndo}
+          {...knopf({ key: 'rueckgaengig', disabled: !p.canUndo, run: p.onUndo })}
+        >
           <Icon name="undo" />
         </button>
-        <button class="tb" type="button" aria-label="Wiederholen" title="Wiederholen" disabled={!p.canRedo} onClick={p.onRedo}>
+        <button
+          class="tb"
+          type="button"
+          aria-label="Wiederholen"
+          title="Wiederholen"
+          disabled={!p.canRedo}
+          {...knopf({ key: 'wiederholen', disabled: !p.canRedo, run: p.onRedo })}
+        >
           <Icon name="redo" />
         </button>
       </Group>
       <div class="sep" aria-hidden="true" />
       <Group label="Ansicht">
-        <button class="tb" type="button" aria-label="Ganze Seite" title="Ganze Seite" onClick={p.onFit}>
+        <button class="tb" type="button" aria-label="Ganze Seite" title="Ganze Seite" {...knopf({ key: 'ganze-seite', run: p.onFit })}>
           <Icon name="fit" />
         </button>
       </Group>

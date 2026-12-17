@@ -6,7 +6,7 @@ import { Mitleser } from '../lesen/mitleser';
 import { openLeseSpeicher, type LeseSpeicher } from '../lesen/speicher';
 import { AccessChangedError, accessProblem, PendingChangesError, saveAccess, waitingText } from '../lib/access';
 import { MONTHS, monthKey, todayVienna, type Day } from '../lib/dates';
-import { aktuellerSperrenKey, neuerSperrenKey } from '../lib/sperren';
+import { sperrenZiel } from '../lib/sperren';
 import { expiryWarning, knownExpiry } from '../lib/expiry';
 import { pageName } from '../lib/filenames';
 import { kiModelOf, loadSettings, pruefenAn, updateSettings, vollbildOf, type Settings, type Vollbild } from '../lib/settings';
@@ -476,7 +476,7 @@ export function App() {
     void updateSettings(now.store, (saved) => ({ ...saved, sperren: key })).catch(() => undefined);
   };
   const lastSperren = boot.phase === 'bereit' ? boot.settings.sperren : undefined;
-  const sperrenKey = (lastSperren === undefined ? null : neuerSperrenKey(lastSperren)) ?? aktuellerSperrenKey(today);
+  const sperrenKey = sperrenZiel(lastSperren, today);
 
   // Vollbild gilt nur auf Seiten, nie in den Einstellungen und in der Liste der Besprechungen, und nie am iPhone (der Merker bleibt für das iPad gespeichert).
   const vollbild = boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? vollbildOf(boot.settings) : null;
