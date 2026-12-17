@@ -22,6 +22,7 @@ import { FAILED } from './texts';
  * Kosten sind eine Untergrenze. `schritte` sind die grauen Zeilen (je Werkzeugaufruf eine und Text, den Claude davor schrieb),
  * `pfade` die Pfade aller Werkzeugergebnisse. Brach die Antwort nach dem ersten Text an einem Fehler ab (`fehler`), stehen in
  * `failure` der Satz dazu und in `code` die Spur zur Ursache (`400`, `overloaded_error`), sonst `null`.
+ * Ging mit der Frage die Auswahl des Lassos statt der Seite, ist `label` „Auswahl auf <Seite>“.
  */
 export type Turn = {
   id: number;

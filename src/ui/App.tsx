@@ -499,7 +499,7 @@ export function App() {
   // Abmeldung räumt nur die Seite weg, die sich angemeldet hat, nicht eine, die schon nach ihr kam.
   const askHooks = useMemo<AskHooks>(
     () => ({
-      open: () => askControl.current?.open(),
+      open: (auswahl) => askControl.current?.open(auswahl),
       register: (page) => {
         setAskPage(page);
         return () => setAskPage((now) => (now === page ? null : now));

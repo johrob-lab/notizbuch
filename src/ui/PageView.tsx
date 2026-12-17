@@ -224,6 +224,7 @@ function MenueDerAuswahl(p: {
   onFarbe(c: InkColor): void;
   onBild(): void;
   onText?: () => void;
+  onFragen?: () => void;
 }) {
   const auswahl = p.auswahl.value;
   if (!auswahl) return null;
@@ -240,6 +241,7 @@ function MenueDerAuswahl(p: {
       onFarbe={p.onFarbe}
       onBild={p.onBild}
       onText={p.onText}
+      onFragen={p.onFragen}
     />
   );
 }
@@ -775,6 +777,12 @@ export function PageView(p: Props) {
     const view = surface.current;
     if (view) setTextLesen((alt) => ({ striche: view.auswahlStriche(), nr: (alt?.nr ?? 0) + 1 }));
   };
+  // „Claude fragen“: „Frag Claude“ öffnet im selben Zug wie der Tipp (nur dann öffnet das iPad die Tastatur), das Bild der Auswahl kommt
+  // als Promise nach. Die erste Frage wartet darauf.
+  const fragen = () => {
+    const view = surface.current;
+    if (view) ask?.open({ bild: auswahlPngBase64(view.auswahlStriche()) });
+  };
   // „Einfügen“ setzt das Kopierte an die Stelle, an der der Stift getippt hat.
   const einfuegen = () => {
     const kopie = ablage.value;
@@ -880,6 +888,7 @@ export function PageView(p: Props) {
             onFarbe={(c) => surface.current?.auswahlFarbe(c)}
             onBild={alsBild}
             onText={p.ki ? alsText : undefined}
+            onFragen={ask ? fragen : undefined}
           />
         )}
         {canWrite && <MenueZumEinfuegen ort={einfuegenOrt} ansicht={ansicht} buehne={stage} filter={palm} onEinfuegen={einfuegen} />}
