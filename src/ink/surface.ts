@@ -716,6 +716,14 @@ export class InkSurface {
     return a ? { ids: [...a.ids], box: [...a.box] } : null;
   }
 
+  /** Die Striche der laufenden Auswahl in der Reihenfolge der Seite, leer ohne Auswahl. Ändert nichts. */
+  auswahlStriche(): Stroke[] {
+    const a = this.auswahl;
+    if (!a) return [];
+    const dabei = new Set(a.ids);
+    return this.strokes.filter((s) => dabei.has(s.id));
+  }
+
   /**
    * Das Kopierte aus der Auswahl (`ablageVon`): ihre Striche, der Pfad der Seite, das Feld je Strich und die bestätigten Wörter, deren
    * Striche alle dabei sind. Ohne Auswahl `null`. Ändert nichts.

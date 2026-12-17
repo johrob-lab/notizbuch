@@ -1058,7 +1058,8 @@ body {
 .lasso-menue {
   position: absolute;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 2px;
   box-sizing: border-box;
   padding: 4px;
@@ -1068,6 +1069,13 @@ body {
   color: #2e3630;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
   touch-action: none;
+}
+
+/* Eine Reihe im Menü der Auswahl: Die erste hat Ausschneiden bis Farben, die zweite das Kopieren als Bild und Text. */
+.lasso-reihe {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .schnellwechsel {

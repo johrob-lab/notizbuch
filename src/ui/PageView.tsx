@@ -4,6 +4,8 @@ import type { Box } from '../ink/bounds';
 import { SIDES, viewFor, type Side } from '../ink/chain';
 import { GestureFilter, TAP_SLOP_PX, type Pt2, type View } from '../ink/gestures';
 import { LASSO_HINWEIS } from '../ink/lasso';
+import { auswahlPng } from '../lib/auswahlBild';
+import { bildKopieren } from './zwischenablage';
 import { meterLabel, type MeterSummary } from '../ink/meter';
 import { effect, useSignal, type ReadonlySignal, type Signal } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
@@ -215,6 +217,7 @@ function MenueDerAuswahl(p: {
   onKopieren(): void;
   onLoeschen(): void;
   onFarbe(c: InkColor): void;
+  onBild(): void;
 }) {
   const auswahl = p.auswahl.value;
   if (!auswahl) return null;
@@ -229,6 +232,7 @@ function MenueDerAuswahl(p: {
       onKopieren={p.onKopieren}
       onLoeschen={p.onLoeschen}
       onFarbe={p.onFarbe}
+      onBild={p.onBild}
     />
   );
 }
@@ -750,6 +754,13 @@ export function PageView(p: Props) {
     if (ausschneiden) view.auswahlLoeschen();
     else setLassoHinweis({ text: LASSO_HINWEIS.kopiert });
   };
+  // „Als Bild kopieren“: Der Aufruf an die Zwischenablage steht im selben Zug wie der Tipp, das PNG kommt als Promise nach (Safari
+  // erlaubt das Schreiben nur innerhalb der Geste). Danach sagt der Hinweis, wie es ausging.
+  const alsBild = () => {
+    const view = surface.current;
+    if (!view) return;
+    void bildKopieren(auswahlPng(view.auswahlStriche())).then((ok) => setLassoHinweis({ text: ok ? 'Bild kopiert' : 'Das Bild ließ sich nicht kopieren.' }));
+  };
   // „Einfügen“ setzt das Kopierte an die Stelle, an der der Stift getippt hat.
   const einfuegen = () => {
     const kopie = ablage.value;
@@ -853,6 +864,7 @@ export function PageView(p: Props) {
             onKopieren={() => ablegen(false)}
             onLoeschen={() => surface.current?.auswahlLoeschen()}
             onFarbe={(c) => surface.current?.auswahlFarbe(c)}
+            onBild={alsBild}
           />
         )}
         {canWrite && <MenueZumEinfuegen ort={einfuegenOrt} ansicht={ansicht} buehne={stage} filter={palm} onEinfuegen={einfuegen} />}
