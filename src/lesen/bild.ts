@@ -22,7 +22,7 @@ const KAESTCHEN_ABSTAND = 3;
 const NUMMER_GROESSE = 11;
 
 /** Die Körnung des Bleistifts würde Striche im Bild löchrig machen: Er kommt voll deckend in seinem Grau. */
-const KOERNUNG = / (?:fill-opacity|filter)="[^"]*"/g;
+export const KOERNUNG = / (?:fill-opacity|filter)="[^"]*"/g;
 
 /**
  * Das Bild der Zeile als SVG samt Größe in Pixeln. Es zeigt nur die Striche der Zeile (nicht die Striche der Nachbarzeilen, die in

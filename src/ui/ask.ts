@@ -18,5 +18,14 @@ export type AskPage = {
   filter: GestureFilter;
 };
 
-/** Was die App jeder Seite gibt, solange es „Frag Claude“ gibt: das Fenster öffnen und die Seite anmelden. Die Anmeldung gibt die Abmeldung zurück. */
-export type AskHooks = { open(): void; register(page: AskPage): () => void };
+/**
+ * Was „Claude fragen“ an der Auswahl des Lassos mitgibt: das Bild der Auswahl (PNG als Base64), das beim Öffnen noch entstehen kann.
+ * `null` heißt, es ließ sich nicht erstellen.
+ */
+export type AskAuswahl = { bild: Promise<string | null> };
+
+/**
+ * Was die App jeder Seite gibt, solange es „Frag Claude“ gibt: das Fenster öffnen, mit `auswahl` für eine Frage zur Auswahl, und die
+ * Seite anmelden. Die Anmeldung gibt die Abmeldung zurück.
+ */
+export type AskHooks = { open(auswahl?: AskAuswahl): void; register(page: AskPage): () => void };

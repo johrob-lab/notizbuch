@@ -4,6 +4,10 @@ import type { Box } from '../ink/bounds';
 import { SIDES, viewFor, type Side } from '../ink/chain';
 import { GestureFilter, TAP_SLOP_PX, type Pt2, type View } from '../ink/gestures';
 import { LASSO_HINWEIS } from '../ink/lasso';
+import { auswahlPng, auswahlPngBase64 } from '../lib/auswahlBild';
+import { leseAuswahl } from '../lesen/auswahlLesen';
+import type { KiModel } from '../lib/settings';
+import { bildKopieren } from './zwischenablage';
 import { meterLabel, type MeterSummary } from '../ink/meter';
 import { effect, useSignal, type ReadonlySignal, type Signal } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
@@ -34,6 +38,7 @@ import { QuickSwitch } from './QuickSwitch';
 import { retryCues } from './retryCues';
 import { routeHash, type Route } from './router';
 import { pruefenTitel } from './toolActions';
+import { TextFenster } from './TextFenster';
 import { Icon, Toolbar } from './Toolbar';
 import { checkForUpdate, reloadApp } from '../lib/appUpdate';
 import { ToolTab } from './ToolTab';
@@ -72,6 +77,13 @@ export type PageProps = {
    * beim Mitleser an, sobald sie gelesen ist, gibt ihm jeden neuen Strich und zeigt seine Marken (siehe `useMitlesen`).
    */
   pruefen?: PruefenHooks;
+  /** Schlüssel und Modell für „Als Text kopieren“, nur wo es „Frag Claude“ gibt (siehe `App`). Ohne diese Angabe gibt es den Knopf nicht. */
+  ki?: { key: string; model: KiModel };
+  /**
+   * Nur am Firmen-PC (siehe `App`): Die Maus zieht einen Rahmen, der Handschrift auswählt, statt die Seite zu verschieben (siehe
+   * `SurfaceOptions.rahmen`), das Menü der Auswahl bietet nur das Kopieren, und Escape beendet die Auswahl.
+   */
+  rahmen?: boolean;
 };
 
 /** Was das Formular über einer Seite mit Kopfdaten von der Seite bekommt. */
@@ -215,6 +227,10 @@ function MenueDerAuswahl(p: {
   onKopieren(): void;
   onLoeschen(): void;
   onFarbe(c: InkColor): void;
+  onBild(): void;
+  onText?: () => void;
+  onFragen?: () => void;
+  nurKopieren?: boolean;
 }) {
   const auswahl = p.auswahl.value;
   if (!auswahl) return null;
@@ -229,6 +245,10 @@ function MenueDerAuswahl(p: {
       onKopieren={p.onKopieren}
       onLoeschen={p.onLoeschen}
       onFarbe={p.onFarbe}
+      onBild={p.onBild}
+      onText={p.onText}
+      onFragen={p.onFragen}
+      nurKopieren={p.nurKopieren}
     />
   );
 }
@@ -257,6 +277,7 @@ export function PageView(p: Props) {
   // Das zweite Fenster eines Geräts (die Engine liest nur) schreibt nichts, auch keine Kopfdaten.
   const locked = engine.readOnly;
   const readOnly = p.readOnly || locked;
+  const rahmen = p.rahmen === true;
   const stage = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   /** Die Leiste mit den Werkzeugen. Ohne sie (Vollbild, nur ansehen) ist `current` null. */
@@ -413,6 +434,7 @@ export function PageView(p: Props) {
         return true;
       },
       noInk: layout.cards.map((card) => card.rect),
+      rahmen,
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
       // im Verlauf, die App baut dann die Seite neu auf wie bei jeder anderen Adresse. Damit dabei nichts springt, legt diese
       // Seite vorher eine Übergabe bereit: Die neue steht, wo sie als Nachbarin stand, zeigt zuerst ihre Vorschau, und diese
@@ -535,7 +557,7 @@ export function PageView(p: Props) {
       view.destroy();
       auswahl.value = null; // die Auswahl gehörte zur Fläche, die jetzt geht
     };
-  }, [engine, layout, path, days, calendar, shown, readOnly, locked, sigma, prediction, palm]);
+  }, [engine, layout, path, days, calendar, shown, readOnly, locked, sigma, prediction, palm, rahmen]);
 
   // Neue Geburtstage, Termine und Prioritäten (Woche, Monat) und neue Geburtstage im Kopf der Tagesseite zeigt die Fläche an Ort
   // und Stelle. Darum steht `marks` nicht im Effekt oben: Eine neue Fläche verlöre den Strich, der gerade entsteht, und den Verlauf
@@ -735,7 +757,8 @@ export function PageView(p: Props) {
     quickSwitchPos: p.quickSwitchPos,
     onQuickSwitchMove: p.onQuickSwitchMove,
     filter: palm,
-    onAsk: canWrite ? ask?.open : undefined,
+    // Eine eigene Funktion, nicht die Methode selbst: `open` nimmt eine Auswahl, und von hier kommt nie eine an.
+    onAsk: canWrite && ask ? () => ask.open() : undefined,
     pruefen,
   });
   const { actions, quick } = ink;
@@ -750,12 +773,46 @@ export function PageView(p: Props) {
     if (ausschneiden) view.auswahlLoeschen();
     else setLassoHinweis({ text: LASSO_HINWEIS.kopiert });
   };
+  // „Als Bild kopieren“: Der Aufruf an die Zwischenablage steht im selben Zug wie der Tipp, das PNG kommt als Promise nach (Safari
+  // erlaubt das Schreiben nur innerhalb der Geste). Danach sagt der Hinweis, wie es ausging.
+  const alsBild = () => {
+    const view = surface.current;
+    if (!view) return;
+    void bildKopieren(auswahlPng(view.auswahlStriche())).then((ok) => setLassoHinweis({ text: ok ? 'Bild kopiert' : 'Das Bild ließ sich nicht kopieren.' }));
+  };
+  // „Als Text kopieren“: Das Fenster liest nur das Bild der Auswahl mit Claude. Die Striche sind beim Tipp festgehalten: Eine Änderung
+  // der Auswahl währenddessen ändert nicht, was gelesen wird.
+  const [textLesen, setTextLesen] = useState<{ striche: Stroke[]; nr: number } | null>(null);
+  const alsText = () => {
+    const view = surface.current;
+    if (view) setTextLesen((alt) => ({ striche: view.auswahlStriche(), nr: (alt?.nr ?? 0) + 1 }));
+  };
+  // „Claude fragen“: „Frag Claude“ öffnet im selben Zug wie der Tipp (nur dann öffnet das iPad die Tastatur), das Bild der Auswahl kommt
+  // als Promise nach. Die erste Frage wartet darauf.
+  const fragen = () => {
+    const view = surface.current;
+    if (view) ask?.open({ bild: auswahlPngBase64(view.auswahlStriche()) });
+  };
   // „Einfügen“ setzt das Kopierte an die Stelle, an der der Stift getippt hat.
   const einfuegen = () => {
     const kopie = ablage.value;
     const at = einfuegenOrt.value;
     if (kopie && at) surface.current?.einfuegen(kopie, at);
   };
+  // Am Firmen-PC beendet Escape die Auswahl des Rahmens, wo auch immer der Fokus steht, auch in einem Feld zum Tippen (etwa „Ergänzen“)
+  // und auch, wenn dasselbe Escape die große Karte schließt: Die Seite hört an `window` und verbraucht Escape nicht, die große Karte hört
+  // dort erst nach ihr. Stehen bleibt die Auswahl nur, wenn Escape schon verbraucht ist, bevor es am Fenster ankommt (ein Feld, das
+  // seine Änderung verwirft), und bei einem Escape in einer Rückfrage (<dialog>).
+  useEffect(() => {
+    if (!rahmen) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest('dialog')) return;
+      surface.current?.auswahlEnde();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [rahmen]);
 
   // Eine Änderung am Kopf ändert die Kopfdaten der Fläche an Ort und Stelle (dieselbe Seite, dieselben Striche) und geht
   // dann wie ein Strich durch die Sitzung: mit allen Strichen, die die Fläche jetzt hat, und den neuen Kopfdaten.
@@ -842,8 +899,9 @@ export function PageView(p: Props) {
           </div>
         )}
         {lesen.liste}
-        {/* Die Menüs des Lassos liegen nach den Karten und damit über ihnen: Über dem Rahmen oder der Tippstelle steht oft eine Karte. */}
-        {canWrite && (
+        {/* Die Menüs des Lassos liegen nach den Karten und damit über ihnen: Über dem Rahmen oder der Tippstelle steht oft eine Karte.
+            Am Firmen-PC wählt der Rahmen der Maus aus, und das Menü bietet nur das Kopieren: Dort wird nicht geschrieben. */}
+        {(canWrite || rahmen) && (
           <MenueDerAuswahl
             auswahl={auswahl}
             ansicht={ansicht}
@@ -853,6 +911,10 @@ export function PageView(p: Props) {
             onKopieren={() => ablegen(false)}
             onLoeschen={() => surface.current?.auswahlLoeschen()}
             onFarbe={(c) => surface.current?.auswahlFarbe(c)}
+            onBild={alsBild}
+            onText={p.ki ? alsText : undefined}
+            onFragen={ask ? fragen : undefined}
+            nurKopieren={!canWrite}
           />
         )}
         {canWrite && <MenueZumEinfuegen ort={einfuegenOrt} ansicht={ansicht} buehne={stage} filter={palm} onEinfuegen={einfuegen} />}
@@ -937,6 +999,23 @@ export function PageView(p: Props) {
           </nav>
         )}
       </div>
+      {textLesen && p.ki && (
+        <TextFenster
+          key={textLesen.nr}
+          filter={palm}
+          lesen={async (signal) => {
+            const bild = await auswahlPngBase64(textLesen.striche);
+            if (bild === null) return { ok: false, grund: 'bild' };
+            if (signal.aborted) return { ok: false, grund: 'unavailable' };
+            return leseAuswahl({ key: p.ki!.key, model: p.ki!.model, woerterbuch: p.pruefen?.mitleser?.woerterbuch.value ?? [], bild, signal });
+          }}
+          onSchliessen={() => setTextLesen(null)}
+          onKopiert={() => {
+            setTextLesen(null);
+            setLassoHinweis({ text: 'Text kopiert' });
+          }}
+        />
+      )}
     </div>
   );
 }
