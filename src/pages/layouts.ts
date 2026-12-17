@@ -5,7 +5,7 @@ import { besprechungBase } from '../lib/filenames';
 import { holidaysAT } from '../lib/holidays';
 import { istTabelle } from '../lib/meetings';
 import { parseSperrenKey, seitenMonate, sperrenMonatsname, sperrenZeitraum } from '../lib/sperren';
-import { PLAETZE, SPERREN_GEOMETRIE, SPERREN_MARKER, sperrenFeldId } from './sperren';
+import { PLAETZE, SPERREN_GEOMETRIE, SPERREN_KOPF, SPERREN_MARKER, sperrenFeldId } from './sperren';
 import { TABELLE_SPALTEN, TABELLE_ZEILEN, tabelleGeometrie, zeilenFeld } from './tabelle';
 import { fitLines, geburtstagItem, moreLabel, prioItems, SEPARATOR, terminItems, textWidth, withHead, type AgendaDay, type AgendaItem } from './agenda';
 
@@ -561,7 +561,7 @@ export function sperrenLayout(key: string): Layout {
         const x = g.spalten[c];
         const list = days(month);
         const bottom = g.zeile0 + list.length * g.zeilenhoehe;
-        out += rect([x, g.zeile0 - 36, g.breite, 32], { rx: 6, fill: COLOR.header });
+        out += rect([x, SPERREN_KOPF.oben, g.breite, SPERREN_KOPF.hoehe], { rx: 6, fill: COLOR.header });
         out += text(x + 12, g.zeile0 - 14, `${sperrenMonatsname(month)} ${month.slice(0, 4)}`, {
           'font-size': 18,
           'font-weight': 700,

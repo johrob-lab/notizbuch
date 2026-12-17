@@ -3,11 +3,12 @@ import { belegteFelder } from '../ink/svg';
 import type { Page } from '../ink/types';
 import { excelStandPath, sperrenCsvName, sperrenCsvPath, sperrenJsonPath, sperrenPagePath } from '../lib/filenames';
 import { neuesterStrich } from '../lib/tabelleCsv';
-import { FACHLINIEN, keineListe, mitFachlinie, parseSperrenKey, seitenSchluessel } from '../lib/sperren';
+import { FACHLINIEN, keineListe, mitFachlinie, parseSperrenKey, seitenMonate, seitenSchluessel } from '../lib/sperren';
 import { excelStandOhneNetz, excelStandText, graueSperren, gueltigeEintraege, leseExcelStand, type ExcelLesung } from '../lib/sperrenExcel';
 import { sperrenLayout } from '../pages/layouts';
 import type { ReadFile } from '../sync/github';
 import { GraueSperren } from './GraueSperren';
+import { MonatsKoepfe } from './MonatsKoepfe';
 import { excelStandHolen } from './excelHolen';
 import { PageView, type Kopf, type KopfTools, type PageProps } from './PageView';
 import { routeHash } from './router';
@@ -98,6 +99,7 @@ export function SperrenPage({ sperrenKey, readFile, onOpen, ...rest }: Props) {
   const layout = useMemo(() => sperrenLayout(sperrenKey), [sperrenKey]);
   // Der Schlüssel ist gültig: Sonst hätte `sperrenLayout` schon geworfen.
   const { fachlinie, jahr } = parseSperrenKey(sperrenKey)!;
+  const monate = useMemo(() => seitenMonate(parseSperrenKey(sperrenKey)!), [sperrenKey]);
   // Nur einmal je Seite: `onOpen` darf sich bei jedem Zeichnen der App ändern.
   const opened = useRef(onOpen);
   opened.current = onOpen;
@@ -189,7 +191,12 @@ export function SperrenPage({ sperrenKey, readFile, onOpen, ...rest }: Props) {
       layout={layout}
       path={sperrenPagePath(sperrenKey)}
       kopf={head}
-      overlay={<GraueSperren fields={layout.fields} plaetze={grau.plaetze} mehr={grau.mehr} />}
+      overlay={(_meta, _gelesen, ansicht) => (
+        <>
+          <GraueSperren fields={layout.fields} plaetze={grau.plaetze} mehr={grau.mehr} />
+          <MonatsKoepfe monate={monate} ansicht={ansicht} />
+        </>
+      )}
       onStrokes={onStrokes}
     />
   );
