@@ -5,7 +5,7 @@ import { SIDES, viewFor, type Side } from '../ink/chain';
 import { GestureFilter, TAP_SLOP_PX, type Pt2, type View } from '../ink/gestures';
 import { LASSO_HINWEIS } from '../ink/lasso';
 import { meterLabel, type MeterSummary } from '../ink/meter';
-import { effect, useSignal, type Signal } from '@preact/signals';
+import { effect, useSignal, type ReadonlySignal, type Signal } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
 import { historieNach, type Historie } from './historie';
 import { inkPrefs } from './inkPrefs';
@@ -126,9 +126,10 @@ type Props = PageProps & {
    * Besprechung zeigt die vorbereiteten Punkte nur auf Notizseiten). `gelesen` ist `false`, solange die Seitendatei noch geladen
    * wird: Dann kennt die Funktion die Art der Seite noch nicht und zeigt besser nichts, sonst läge die Handschrift kurz über einer
    * Tabelle. Die Ebene der Karten bleibt dabei stehen, auch wenn die
-   * Funktion nichts zeigt: Was nach einem Wechsel der Art dazukommt, liegt so gleich an seiner Stelle.
+   * Funktion nichts zeigt: Was nach einem Wechsel der Art dazukommt, liegt so gleich an seiner Stelle. `ansicht` ist die Ansicht
+   * der Fläche (Maßstab und Versatz), für Teile, die am Rand der Bühne stehen bleiben.
    */
-  overlay?: ComponentChildren | ((meta: Record<string, string>, gelesen: boolean) => ComponentChildren);
+  overlay?: ComponentChildren | ((meta: Record<string, string>, gelesen: boolean, ansicht: ReadonlySignal<View | null>) => ComponentChildren);
   /**
    * SVG nur für den Bildschirm, über dem Hintergrund und der Markierung für heute: die Geburtstage, Termine und Prioritäten in
    * Woche und Monat und die Geburtstage in der Kopfzeile der Tagesseite. Es kommt nie in die Datei. Ändert es sich, zeigt die
@@ -834,7 +835,7 @@ export function PageView(p: Props) {
             {lesen.ebene}
             {overlay && (
               <div class="karten" ref={cards}>
-                {typeof overlay === 'function' ? overlay(meta, phase !== 'laden') : overlay}
+                {typeof overlay === 'function' ? overlay(meta, phase !== 'laden', ansicht) : overlay}
               </div>
             )}
             {lesen.karte}
