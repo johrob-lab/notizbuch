@@ -166,6 +166,15 @@ test('a remembered page that is over leads to the planning page of its Fachlinie
   await expect.poll(() => hash(page)).toBe('#/sperren/Lehne-2027-01');
 });
 
+test('a remembered page before the planning months yields to them', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await changeStoredSettings(page, { sperren: 'IB-2026-11' });
+  await page.reload();
+  await opened(page);
+  await link(page, 'Sperren').click();
+  await expect.poll(() => hash(page)).toBe('#/sperren/IB-2027-01');
+});
+
 test('an old address with a quarter key shows the new page', async ({ page }) => {
   await openSeeded(page, '#/sperren/IB-2027-Q4');
   await opened(page);
