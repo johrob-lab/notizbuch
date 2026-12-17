@@ -10,7 +10,6 @@ import {
   seitenMonate,
   seitenSchluessel,
   sperrenMonatsname,
-  sperrenSeiteVorbei,
   sperrenTitel,
   sperrenZiel,
   stepSperrenKey,
@@ -75,19 +74,13 @@ test('planungsSperrenKey takes today plus 84 days', () => {
   expect(planungsSperrenKey('2027-12-08')).toBe('IB-2028-03'); // Schaltjahr: 2028-03-01
 });
 
-test('sperrenSeiteVorbei is true only after the second month', () => {
-  expect(sperrenSeiteVorbei('IB-2026-09', '2026-10-31')).toBe(false);
-  expect(sperrenSeiteVorbei('IB-2026-09', '2026-11-01')).toBe(true);
-  expect(sperrenSeiteVorbei('Lehne-2026-11', '2026-12-31')).toBe(false);
-  expect(sperrenSeiteVorbei('Lehne-2026-11', '2027-01-01')).toBe(true);
-  expect(sperrenSeiteVorbei('kaputt', '2026-12-16')).toBe(true);
-});
-
-test('sperrenZiel keeps a page that is not over and otherwise plans with its Fachlinie', () => {
+test('sperrenZiel keeps a page from the planning months on and otherwise plans with its Fachlinie', () => {
   expect(sperrenZiel(undefined, '2026-12-16')).toBe('IB-2027-03');
-  expect(sperrenZiel('Lehne-2027-05', '2026-12-16')).toBe('Lehne-2027-05');
-  expect(sperrenZiel('IB-2026-11', '2026-12-16')).toBe('IB-2026-11');
+  expect(sperrenZiel('Lehne-2027-05', '2026-12-16')).toBe('Lehne-2027-05'); // nach den Planungsmonaten
+  expect(sperrenZiel('IB-2027-03', '2026-12-16')).toBe('IB-2027-03'); // die Planungsmonate selbst
+  expect(sperrenZiel('IB-2026-11', '2026-12-16')).toBe('IB-2027-03'); // aktuelle Seite, vor den Planungsmonaten
+  expect(sperrenZiel('IB-2027-01', '2026-12-16')).toBe('IB-2027-03'); // zwischen heute und den Planungsmonaten
   expect(sperrenZiel('Lehne-2026-07', '2026-12-16')).toBe('Lehne-2027-03');
-  expect(sperrenZiel('Lehne-2027-Q2', '2026-12-16')).toBe('Lehne-2027-03'); // alter Quartalsschlüssel
+  expect(sperrenZiel('Lehne-2027-Q2', '2026-10-29')).toBe('Lehne-2027-03'); // alter Quartalsschlüssel bleibt, Planung wäre Lehne-2027-01
   expect(sperrenZiel('kaputt', '2026-12-16')).toBe('IB-2027-03');
 });

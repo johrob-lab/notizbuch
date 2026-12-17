@@ -45,24 +45,16 @@ export function planungsSperrenKey(today: Day, fachlinie: Fachlinie = 'IB'): str
   return aktuellerSperrenKey(addDays(today, BETRA_VORLAUF_TAGE), fachlinie);
 }
 
-/** Ist der zweite Monat der Seite vor `today` zu Ende? Bei einem ungültigen Schlüssel true. */
-export function sperrenSeiteVorbei(key: string, today: Day): boolean {
-  const s = parseSperrenKey(key);
-  if (!s) return true;
-  const heute = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7));
-  return heute > s.jahr * 12 + s.monat + 1;
-}
-
 /**
- * Wohin „Sperren“ führt: die gemerkte Seite (auch ein alter Quartalsschlüssel), solange sie nicht vorbei ist, sonst die
- * Planungsmonate ihrer Fachlinie (ohne gemerkte Seite IB).
+ * Wohin „Sperren“ führt: die gemerkte Seite (auch ein alter Quartalsschlüssel), wenn sie nicht vor den Planungsmonaten ihrer Fachlinie liegt, sonst die Planungsmonate (ohne gemerkte Seite IB).
  */
 export function sperrenZiel(gemerkt: string | undefined, today: Day): string {
   const key = gemerkt === undefined ? null : neuerSperrenKey(gemerkt);
-  if (key === null || sperrenSeiteVorbei(key, today)) {
-    const fachlinie = key === null ? 'IB' : (parseSperrenKey(key)?.fachlinie ?? 'IB');
-    return planungsSperrenKey(today, fachlinie);
-  }
+  const s = key === null ? null : parseSperrenKey(key);
+  if (key === null || s === null) return planungsSperrenKey(today, 'IB');
+  const planung = planungsSperrenKey(today, s.fachlinie);
+  const p = parseSperrenKey(planung);
+  if (p !== null && s.jahr * 12 + s.monat < p.jahr * 12 + p.monat) return planung;
   return key;
 }
 
