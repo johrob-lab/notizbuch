@@ -901,13 +901,16 @@ Neu: Auf der Sperrenseite bleiben die grauen Monatskästchen oben stehen, wenn d
 
 1. Tippe oben auf **Sperren**. Erwartet: Oben auf dem Blatt stehen die zwei Monate in grauen Kästchen, jeder nur einmal.
 2. Schieb die Seite mit dem Finger nach oben, bis etwa der 20. zu sehen ist. Erwartet: Die zwei Kästchen bleiben am oberen Rand stehen, genau über ihren Spalten. Die Tage laufen darunter durch und scheinen leicht durch.
-3. Zieh die Seite mit zwei Fingern größer und schieb sie zur Seite. Erwartet: Die Kästchen bleiben genau über ihren Spalten.
-4. Scroll ganz nach oben. Erwartet: Die Kästchen stehen wieder nur einmal da.
+3. Setz den Finger auf ein graues Kästchen und schieb die Seite nach oben. Erwartet: Die Seite scrollt wie sonst auch.
+4. Zieh die Seite mit zwei Fingern größer und schieb sie zur Seite. Erwartet: Die Kästchen bleiben genau über ihren Spalten.
+5. Scroll ganz nach oben. Erwartet: Die Kästchen stehen wieder nur einmal da.
 
 Als Fehler gilt:
 
 - Ein Kästchen steht über der falschen Spalte oder verdeckt die Tage ganz.
 - Ganz oben stehen die Monate doppelt.
+- Die Seite bewegt sich nicht, wenn der Finger auf einem Kästchen beginnt.
+- Die Kästchen ruckeln oder hinken beim Scrollen nach.
 
 - [ ] Klappt
 
