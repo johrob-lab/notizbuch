@@ -757,7 +757,8 @@ export function PageView(p: Props) {
     quickSwitchPos: p.quickSwitchPos,
     onQuickSwitchMove: p.onQuickSwitchMove,
     filter: palm,
-    onAsk: canWrite ? ask?.open : undefined,
+    // Eine eigene Funktion, nicht die Methode selbst: `open` nimmt eine Auswahl, und von hier kommt nie eine an.
+    onAsk: canWrite && ask ? () => ask.open() : undefined,
     pruefen,
   });
   const { actions, quick } = ink;
@@ -798,9 +799,10 @@ export function PageView(p: Props) {
     const at = einfuegenOrt.value;
     if (kopie && at) surface.current?.einfuegen(kopie, at);
   };
-  // Am Firmen-PC beendet Escape die Auswahl des Rahmens, wo auch immer der Fokus steht. Hat schon jemand anderes Escape verbraucht (ein
-  // Feld, das seine Änderung verwirft, der Ring), bleibt sie, ebenso bei einem Escape in einer Rückfrage (<dialog>). Die Seite liegt unter
-  // allem anderen: Sie hört an `window` und verbraucht Escape nicht, so schließt die große Karte darüber mit demselben Escape.
+  // Am Firmen-PC beendet Escape die Auswahl des Rahmens, wo auch immer der Fokus steht, auch in einem Feld zum Tippen (etwa „Ergänzen“)
+  // und auch, wenn dasselbe Escape die große Karte schließt: Die Seite hört an `window` und verbraucht Escape nicht, die große Karte hört
+  // dort erst nach ihr. Stehen bleibt die Auswahl nur, wenn Escape schon verbraucht ist, bevor es am Fenster ankommt (ein Feld, das
+  // seine Änderung verwirft), und bei einem Escape in einer Rückfrage (<dialog>).
   useEffect(() => {
     if (!rahmen) return;
     const escape = (e: KeyboardEvent) => {

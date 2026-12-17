@@ -5,7 +5,7 @@ import { PAGE_H, type Stroke } from '../../src/ink/types';
 import { sperrenLayout } from '../../src/pages/layouts';
 import { ablageEinrichten, ablageGelesen } from './helpers/ablage';
 import { openSeeded, queued, sendToBackground } from './helpers/app';
-import { touch, viewOf, wheel } from './helpers/pointer';
+import { mouse, touch, viewOf, wheel } from './helpers/pointer';
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben. */
 const test = base.extend<{ browserErrors: void }>({
@@ -127,6 +127,20 @@ const deckend = (page: Page, [links, oben, rechts, unten]: [number, number, numb
     },
     [links, oben, rechts, unten] as [number, number, number, number],
   );
+
+/** Wie viele Bildpunkte die Ebene des Lassos auf der ganzen Fläche deckend zeigt (Rahmen der Maus, Rahmen der Auswahl), 0 ohne Ebene. */
+async function lassoDeckend(page: Page): Promise<number> {
+  const box = (await page.getByTestId('surface').boundingBox())!;
+  return deckend(page, [box.x, box.y, box.x + box.width, box.y + box.height]);
+}
+
+/** Der Mauszeiger, den der Browser über einem Ort der Seite zeigt: der des obersten Elements dort. */
+const zeigerUeber = (page: Page, at: Ort) =>
+  page.evaluate(([x, y]) => {
+    const p = window.__notizbuch.toClient(x, y);
+    const el = document.elementFromPoint(p.x, p.y);
+    return el ? getComputedStyle(el).cursor : null;
+  }, at);
 
 /**
  * Um die Auswahl steht ihr gestrichelter Rahmen, 8 Punkte außerhalb ihrer Striche, aber kein Griff: Innen an der unteren rechten Ecke,
@@ -292,9 +306,42 @@ test('while the mouse holds a frame, the wheel opens the next day only after it 
   await waitForPageOf(page, 'tag', '2026-10-30');
 });
 
+test('a frame whose release never arrived disappears and selects nothing', async ({ page }) => {
+  await openSeeded(page, DAY, { device: 'Firmen-PC', files: { [TAG]: tagSeite } });
+  await expect.poll(() => strokeIds(page)).toEqual(['a', 'b']);
+  // Die Maus zieht einen Rahmen um a, ihr Loslassen geht verloren (etwa außerhalb des Fensters): Die nächste Bewegung kommt ohne
+  // gedrückte Taste. Der Rahmen verschwindet und wählt nichts aus, auch nicht, wenn das Loslassen doch noch ankommt.
+  const maus = mouse(page);
+  await maus.down(...UM_A[0]);
+  await maus.move(...UM_A[1]);
+  expect(await lassoDeckend(page)).toBeGreaterThan(0);
+  await maus.hover(300, 900);
+  expect(await lassoDeckend(page)).toBe(0);
+  await maus.up(300, 900);
+  expect(await auswahl(page)).toBeNull();
+  await expect(menue(page)).toHaveCount(0);
+  // Eine Auswahl von vorher bleibt, wie sie war: Ein Klick daneben, dessen Loslassen verloren geht, beendet sie nicht.
+  await ziehen(page, ...UM_A);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a']);
+  await maus.down(...LEER);
+  await maus.hover(...LEER);
+  await maus.up(...LEER);
+  expect((await auswahl(page))?.ids).toEqual(['a']);
+  await expect(menue(page)).toBeVisible();
+});
+
+test('over the page the mouse shows a crosshair on the company PC', async ({ page }) => {
+  await openSeeded(page, DAY, { device: 'Firmen-PC', files: { [TAG]: tagSeite } });
+  await expect.poll(() => strokeIds(page)).toEqual(['a', 'b']);
+  expect(await zeigerUeber(page, LEER)).toBe('crosshair');
+  expect(await zeigerUeber(page, AUF_A)).toBe('crosshair');
+});
+
 test('the iPad keeps moving the page with the mouse', async ({ page }) => {
   await openSeeded(page, DAY, { files: { [TAG]: tagSeite } });
   await expect.poll(() => strokeIds(page)).toEqual(['a', 'b']);
+  // Der Mauszeiger bleibt die Hand zum Verschieben.
+  expect(await zeigerUeber(page, LEER)).toBe('grab');
   const vorher = await viewOf(page);
   await ziehen(page, ...UM_A);
   const nachher = await viewOf(page);

@@ -154,7 +154,8 @@ export type SurfaceOptions = {
    * Nichts verschiebt die Auswahl oder ändert ihre Größe, jedes Ziehen beginnt einen neuen Rahmen, auch in ihr. Liegt nichts darin, gibt
    * es keine Auswahl. Ein Klick in der Auswahl lässt sie stehen, einer daneben beendet sie und gilt sonst nichts. Ohne Auswahl ist ein
    * Klick ein Tipp wie bisher (`onTap`, `onNeighbor`). Auf einem Nachbarn und im Spalt davor zieht die Maus keinen Rahmen. Mausrad und
-   * Finger bleiben, wie sie sind. Wirkt nur, solange die Seite nur zum Ansehen ist (`readOnly`).
+   * Finger bleiben, wie sie sind. Der Mauszeiger über der Fläche ist ein Fadenkreuz statt der Hand. Wirkt nur, solange die Seite nur zum
+   * Ansehen ist (`readOnly`).
    */
   rahmen?: boolean;
 };
@@ -505,7 +506,7 @@ export class InkSurface {
     this.filter = o.filter ?? new GestureFilter();
     this.readOnly = o.readOnly;
     if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
-    Object.assign(el.style, { overflow: 'hidden', touchAction: 'none', userSelect: 'none', cursor: 'grab' });
+    Object.assign(el.style, { overflow: 'hidden', touchAction: 'none', userSelect: 'none', cursor: this.mauszeiger });
     this.base = this.layer('grund', false);
     this.live = this.layer('live', true);
     this.pred = this.layer('vorhersage', false);
@@ -699,6 +700,7 @@ export class InkSurface {
    */
   setReadOnly(on: boolean): void {
     this.readOnly = on;
+    this.el.style.cursor = this.mauszeiger; // mit `rahmen` zieht die Maus nur auf einer Seite zum Ansehen Rahmen
     if (!on) return;
     this.cancelInput();
     this.hideTip();
@@ -1798,6 +1800,11 @@ export class InkSurface {
     return this.opts.rahmen === true && this.readOnly;
   }
 
+  /** Der Mauszeiger über der Fläche: das Fadenkreuz, wo die Maus Rahmen zieht (`mitRahmen`), sonst die Hand, die die Seite verschiebt. */
+  private get mauszeiger(): string {
+    return this.mitRahmen ? 'crosshair' : 'grab';
+  }
+
   /**
    * Die Maus setzt mit der linken Taste auf, und sie zieht hier Rahmen (`mitRahmen`). Ob sie klickt oder zieht, zeigt erst ihr Weg. Für
    * einen Klick ohne Auswahl, der ein Tipp ist wie bisher, merkt sich die Fläche ihr Aufsetzen wie das eines Fingers.
@@ -1847,7 +1854,10 @@ export class InkSurface {
     if (!this.touches.size) this.forgetTaps();
   }
 
-  /** Bricht das System die Maus ab, verschwindet der Rahmen, ohne etwas auszuwählen. Ein Klick war es dann auch nicht. */
+  /**
+   * Bricht das System die Maus ab oder kam ihr Loslassen nie an, verschwindet der Rahmen, ohne etwas auszuwählen. Ein Klick war es dann
+   * auch nicht, und eine Auswahl, die noch steht, bleibt, wie sie war.
+   */
   private mausrahmenVerwerfen(): void {
     if (!this.mausrahmen) return;
     this.mausrahmen = null;
@@ -2503,9 +2513,11 @@ export class InkSurface {
       if (z.mark) this.logFinger(e, 'move');
       this.zugWeiter(z, this.local(e));
     } else if (mr && e.pointerId === mr.id) {
-      // Auch der Rahmen braucht nur, wo die Maus jetzt ist.
+      // Auch der Rahmen braucht nur, wo die Maus jetzt ist. Ist ihre linke Taste nicht mehr gedrückt, kam ihr Loslassen nie an (etwa
+      // außerhalb des Fensters): Der Rahmen verschwindet, ohne etwas auszuwählen.
       e.preventDefault();
-      this.mausrahmenWeiter(mr, this.local(e));
+      if ((e.buttons & 1) === 0) this.mausrahmenVerwerfen();
+      else this.mausrahmenWeiter(mr, this.local(e));
     } else if (this.touches.has(e.pointerId)) {
       e.preventDefault();
       this.touches.set(e.pointerId, this.local(e));

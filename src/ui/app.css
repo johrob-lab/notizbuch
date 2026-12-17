@@ -3556,15 +3556,20 @@ body {
   }
 }
 
-/* Das Fenster zu „Als Text kopieren“ (TextFenster.tsx): mittig über der Seite, das Feld zum Ausbessern darin. */
+/*
+ * Das Fenster zu „Als Text kopieren“ (TextFenster.tsx), das Feld zum Ausbessern darin. Es hängt oben unter der Werkzeugleiste wie
+ * „Frag Claude“ (`.frag-fenster`), waagrecht in der Mitte: So bleiben im Querformat mit offener Tastatur „Kopieren“ und „Abbrechen“ zu
+ * sehen. `--frag-oben` misst AskWindow.tsx nur für „Frag Claude“ selbst, hier gilt die Vorgabe: die Leiste in einer Zeile (61) plus 8.
+ * Ist das Fenster höher als der Platz, blättert es in sich.
+ */
 .text-fenster {
-  position: fixed;
-  top: 50%;
+  position: absolute;
+  top: var(--frag-oben, 69px);
   left: 50%;
   z-index: 6;
   box-sizing: border-box;
   width: min(520px, calc(100% - 32px));
-  max-height: calc(100% - 32px);
+  max-height: calc(100% - var(--frag-oben, 69px) - 12px);
   overflow: auto;
   padding: 12px 16px 16px;
   border: 1px solid var(--linie);
@@ -3572,7 +3577,7 @@ body {
   background: #fff;
   color: #2e3630;
   box-shadow: 0 8px 32px rgb(0 0 0 / 0.25);
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   touch-action: manipulation;
 }
 
@@ -3585,6 +3590,7 @@ body {
   margin: 8px 0 0;
 }
 
+/* Der Text lässt sich markieren, auch wenn die App es sonst sperrt. */
 .text-feld {
   box-sizing: border-box;
   width: 100%;
@@ -3594,6 +3600,8 @@ body {
   font: inherit;
   font-size: 16px;
   resize: vertical;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .text-pruefen {

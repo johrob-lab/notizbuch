@@ -20,6 +20,7 @@ import { routeHash } from './router';
 import { keepFocusAfterTap, watchHand } from './palmGuard';
 import { LeseText } from './LeseText';
 import { useActivation, type Pressable } from './pointerBits';
+import { AUSWAHL_OHNE_BILD } from './texts';
 import { KOPIE_WARTEN_MS, useKopie } from './useKopie';
 
 // Das Fenster „Frag Claude“: eine Frage tippen oder diktieren, die offene Seite mitschicken, die Antwort lesen. Es gehört der App,
@@ -76,9 +77,6 @@ async function questionWithPage(page: AskPage, question: string): Promise<SentTu
 
 /** Die Auswahl, mit der „Claude fragen“ das Fenster geöffnet hat: ihr Bild und ihr Name („Auswahl auf <Seite>“) für Runde und Claude. */
 type Auswahl = { bild: Promise<string | null>; name: string };
-
-/** Steht in der Fehlerzeile, wenn das Bild der Auswahl fehlt. Die Frage geht dann nicht hinaus. */
-const AUSWAHL_OHNE_BILD = 'Das Bild der Auswahl ließ sich nicht erstellen.';
 
 /** Die Frage mit der Auswahl statt der Seite: ihr Name als Text und ihr Bild, sobald es fertig ist. Ohne Bild `null`. */
 async function questionWithSelection(auswahl: Auswahl, question: string): Promise<SentTurn | null> {
