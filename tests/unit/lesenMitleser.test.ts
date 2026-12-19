@@ -1999,3 +1999,106 @@ test('a page left again before it showed its strokes keeps its waiting line whol
   await ruhig();
   expect(aufrufe.map(linie)).toEqual(['a b', 'a b']);
 });
+
+// Fehlt einer wartenden Zeile beim Senden ein Strich, kann an seiner Stelle etwas anderes stehen: Beim Teil-Radieren zerfällt er in Stücke
+// mit neuen Ids und seiner Zeit. Auf einer offenen Seite geht die Zeile darum nicht gekürzt, sie wird von der Seite neu gebaut. Auf einer
+// Seite, die nicht offen ist, wird sie gekürzt wie bisher. Eine Zeile, die dabei eine schon gelesene wird, geht nicht noch einmal.
+
+test('a waiting line whose stroke fell into a piece goes with the piece', async () => {
+  const { m, aufrufe } = await mitleser({ antwort: (x, nr) => (nr === 1 ? OHNE_NETZ : ok(x.n)) });
+  const s = seite(m);
+  const b = strich('b', 0, 60); // ein eigenes Wort
+  s.schreibe(strich('a', 0, 10));
+  s.schreibe(b);
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
+  // Teil-Radieren: Von b bleibt ein Stück mit neuer Id und der Zeit von b. Gemeldet wird das nicht.
+  s.striche.splice(1, 1, { ...b, id: 'b1', pts: b.pts.slice(0, 2) });
+  m.online();
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(aufrufe.map(linie)).toEqual(['a b', 'a b1']);
+  expect(aufrufe[1].n).toBe(2);
+  expect(m.zeilen(PFAD).value[0]).toMatchObject({ schluessel: 'a b1', striche: ['a', 'b1'], woerter: ['a', 'b1'] });
+  await bis(() => wartendIst([]));
+});
+
+/**
+ * Zeile 0 mit a ist gelesen, dann kommt c dazu, und a c wartet ohne Netz vorn in der Schlange. c wird radiert, mit `verlassen` danach
+ * die Seite verlassen (die Engine hat sie nicht), dann ist das Netz wieder da. Gibt Mitleser und Anfragen zurück, wenn nichts mehr wartet.
+ */
+async function gelesenDazuRadiert(verlassen: boolean) {
+  const { m, aufrufe } = await mitleser({ antwort: (x, nr) => (nr === 2 ? OHNE_NETZ : ok(x.n)) });
+  const s = seite(m);
+  s.schreibe(strich('a', 0, 10));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(async () => (await speicher.zaehler('2026-11')).zeilen === 1);
+  s.schreibe(strich('c', 0, 60));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 2);
+  s.striche.splice(1, 1); // c radiert, gemeldet wird das nicht
+  if (verlassen) s.abmelden();
+  m.online();
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  await bis(() => wartendIst([]));
+  await ruhig();
+  return { m, aufrufe };
+}
+
+test('a waiting line that becomes a line already read is not read again', async () => {
+  const { m, aufrufe } = await gelesenDazuRadiert(false);
+  expect(aufrufe.map(linie)).toEqual(['a', 'a c']);
+  expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 1, cents: costCents('sonnet', USAGE) });
+  expect(m.zeilen(PFAD).value.map((z) => z.schluessel)).toEqual(['a']);
+});
+
+test('a waiting line of a page that is not open, cut back to a line already read, is not read again', async () => {
+  const { m, aufrufe } = await gelesenDazuRadiert(true);
+  expect(aufrufe.map(linie)).toEqual(['a', 'a c']);
+  expect(await speicher.zaehler('2026-11')).toEqual({ zeilen: 1, cents: costCents('sonnet', USAGE) });
+  expect(m.zeilen(PFAD).value.map((z) => z.schluessel)).toEqual(['a']);
+});
+
+test('a waiting line of a page that is not open goes cut to the strokes still there, its words and box with it', async () => {
+  const { m, aufrufe, bilder } = await mitleser({ antwort: (x, nr) => (nr === 1 ? OHNE_NETZ : ok(x.n)) });
+  const s = seite(m);
+  const a = strich('a', 0, 10);
+  s.schreibe(a);
+  s.schreibe(strich('b', 0, 60)); // ein eigenes Wort
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
+  s.striche.splice(1, 1); // b radiert
+  s.abmelden(); // die Engine hat die Seite nicht: Es zählt, was sie beim Abmelden hatte
+  m.online();
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(bilder).toEqual(['a b', 'a']);
+  expect(aufrufe[1].n).toBe(1);
+  expect(m.zeilen(PFAD).value[0]).toMatchObject({ schluessel: 'a', striche: ['a'], box: strichBox(a), woerter: ['a'] });
+  await bis(() => wartendIst([]));
+});
+
+test('a line built anew from the open page goes once while the engine lags behind', async () => {
+  // Die Engine hat von der Seite nur a: b und sein Stück sind noch nicht gespeichert. Zählte für die offene Seite, was die Engine hat,
+  // fehlte der neu gebauten Zeile immer ein Strich, und sie würde ohne Ende neu gebaut. Darum hängt das Lesen dieser Seite aus der
+  // Engine nach 50 Mal: So endet auch eine Schleife, und der Test scheitert, statt hängen zu bleiben.
+  const a = strich('a', 0, 10);
+  const engine = falscheEngine({ [PFAD]: serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [a] }, [], '') });
+  const peek = engine.peek.bind(engine);
+  let gelesen = 0;
+  engine.peek = (path: string) => (path === PFAD && ++gelesen > 50 ? new Promise<string | null>(() => undefined) : peek(path));
+  const { m, aufrufe, bilder } = await mitleser({ engine, antwort: (x, nr) => (nr === 1 ? OHNE_NETZ : ok(x.n)) });
+  const s = seite(m);
+  const b = strich('b', 0, 60);
+  s.schreibe(a);
+  s.schreibe(b);
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
+  s.striche.splice(1, 1, { ...b, id: 'b1', pts: b.pts.slice(0, 2) }); // Teil-Radieren
+  m.online();
+  await bis(() => aufrufe.length === 2);
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs * 3);
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['a b', 'a b1']);
+  expect(bilder).toEqual(['a b', 'a b1']);
+  expect(m.zeilen(PFAD).value.map((z) => z.schluessel)).toEqual(['a b1']);
+});

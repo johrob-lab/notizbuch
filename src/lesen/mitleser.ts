@@ -68,6 +68,8 @@ export function stiftRuht(imGang: boolean, zuletzt: number | null, jetzt: number
 
 /** Eine Seite, aus der Zeilen werden: ihre Striche, Felder und Angaben. */
 type Stand = { strokes: readonly Stroke[]; felder: readonly LeseFeld[]; kontext: SeitenKontext };
+/** Die Ids der Striche, die beim Senden auf der Seite einer Zeile sind, und ob sie von der offenen Seite kommen (`#stricheDa`). */
+type StricheDa = { ids: ReadonlySet<string>; offen: boolean };
 /** Wartende Striche einer Zeile (eines Zeitplan-Schlüssels), wann sie fällig sind und der Zeitgeber dafür. */
 type Plan = { ids: Set<string>; faellig: number; timer?: ReturnType<typeof setTimeout> };
 /** Fällig gewordene Striche einer Seite, die noch zu Zeilen werden. `stand` hat nur, was beim Abmelden fällig wurde. */
@@ -129,8 +131,9 @@ const ohneLesung = (a: Auftrag): GeleseneZeile => ({
 });
 
 /**
- * Die Zeile des Auftrags, gekürzt auf die Striche, deren Ids in `da` sind (siehe `#anfrage`): Ein Wort ohne Strich fällt weg, die
- * Rahmen der übrigen Wörter und der Zeile umfassen nur noch, was bleibt. `null`, wenn kein Strich bleibt.
+ * Die Zeile des Auftrags, gekürzt auf die Striche, deren Ids in `da` sind (siehe `#gehtNoch`, nur für eine Seite, die nicht offen ist):
+ * Ein Wort ohne Strich fällt weg, die Rahmen der übrigen Wörter und der Zeile umfassen nur noch, was bleibt. `null`, wenn kein Strich
+ * bleibt.
  */
 function gekuerzt(a: Auftrag, da: ReadonlySet<string>): Pick<Auftrag, 'zeile' | 'striche' | 'schluessel'> | null {
   const striche = a.striche.filter((s) => da.has(s.id));
@@ -883,14 +886,15 @@ export class Mitleser {
   }
 
   /**
-   * Die Ids der Striche, die jetzt auf der Seite der Zeile sind (siehe `#anfrage`): von der angemeldeten Seite. Sonst die aus der Engine
-   * und die vom Abmelden der Seite (`#abgemeldet`) zusammen: Die Engine hat die neuesten vielleicht noch nicht, und was die Seite beim
-   * Abmelden hatte, nimmt sie der Zeile nicht weg. Ohne beides (die Engine hat die Seite nicht oder kann sie nicht lesen, und Striche vom
-   * Abmelden gibt es nicht, etwa nach einem Neustart) gilt der Stand vom Bau der Zeile (`Auftrag.seite`).
+   * Die Ids der Striche, die jetzt auf der Seite der Zeile sind (siehe `#gehtNoch`): von der angemeldeten Seite (`offen`), aus der auch
+   * `#auftraegeVon` baut. Sonst die aus der Engine und die vom Abmelden der Seite (`#abgemeldet`) zusammen: Die Engine hat die neuesten
+   * vielleicht noch nicht, und was die Seite beim Abmelden hatte, nimmt sie der Zeile nicht weg. Ohne beides (die Engine hat die Seite
+   * nicht oder kann sie nicht lesen, und Striche vom Abmelden gibt es nicht, etwa nach einem Neustart) gilt der Stand vom Bau der Zeile
+   * (`Auftrag.seite`).
    */
-  async #stricheDa(a: Auftrag): Promise<ReadonlySet<string>> {
+  async #stricheDa(a: Auftrag): Promise<StricheDa> {
     const offen = this.#offeneSeite(a.path);
-    if (offen) return new Set(offen.strokes.map((s) => s.id));
+    if (offen) return { ids: new Set(offen.strokes.map((s) => s.id)), offen: true };
     const abgemeldet = this.#abgemeldet.get(a.path);
     let gespeichert: Stand | null = null;
     try {
@@ -898,8 +902,39 @@ export class Mitleser {
     } catch {
       // Die Seite lässt sich nicht lesen.
     }
-    if (!gespeichert && !abgemeldet) return a.seite;
-    return new Set([...(gespeichert?.strokes.map((s) => s.id) ?? []), ...(abgemeldet ?? [])]);
+    if (!gespeichert && !abgemeldet) return { ids: a.seite, offen: false };
+    return { ids: new Set([...(gespeichert?.strokes.map((s) => s.id) ?? []), ...(abgemeldet ?? [])]), offen: false };
+  }
+
+  /**
+   * Ob die Zeile `a` vorn in der Schlange jetzt geht, mit den Strichen, die auf ihrer Seite sind (`da`). Seit sie gebaut wurde, kann
+   * einer weg sein: radiert, nach dem Ziehen zurückgenommen oder beim Teil-Radieren in Stücke mit neuen Ids zerfallen. Dann geht sie
+   * nicht, wie sie gebaut wurde:
+   * - Von einer offenen Seite auch nicht gekürzt: An der Stelle des Strichs können jetzt seine Stücke stehen, ohne sie läse Claude ein
+   *   Wort mit einer Lücke. Ihre übrigen Striche werden wieder fällig, und `#auftraegeVon` baut die Zeile von der Seite neu, mit allen
+   *   Prüfungen von Freigabe und Sperren, aus derselben Seite wie `#stricheDa` (`#offeneSeite`), nie aus der Engine: Die neue Zeile hat
+   *   beim Senden alle Striche da, wenn sich die Seite nicht inzwischen wieder ändert. So wird keine Zeile ohne Ende neu gebaut.
+   * - Sonst (die Seite ist nicht offen, aus ihr lässt sich nichts neu bauen) wird sie auf die Striche gekürzt, die da sind (`gekuerzt`).
+   *   Bleibt keiner, oder ist der Rest eine Zeile, die schon gelesen ist, geht sie nicht.
+   * Geht sie nicht, nimmt `#weiter` sie ohne Anfrage und ohne Kosten aus der Schlange.
+   */
+  #gehtNoch(a: Auftrag, da: StricheDa): boolean {
+    if (a.zeile.striche.every((id) => da.ids.has(id))) return true;
+    if (da.offen) {
+      const ids = new Set(a.zeile.striche.filter((id) => da.ids.has(id)));
+      if (ids.size) {
+        this.#faellig.push({ path: a.path, ids });
+        // Gebaut wird erst nach einem `await`: Dann ist diese Zeile schon aus der Schlange.
+        void this.#wandle();
+      }
+      return false;
+    }
+    const rest = gekuerzt(a, da.ids);
+    if (!rest || a.eintrag.zeilen.some((z) => z.schluessel === rest.schluessel)) return false;
+    a.zeile = rest.zeile;
+    a.striche = rest.striche;
+    a.schluessel = rest.schluessel;
+    return true;
   }
 
   /** Ob diese Zeile (gleiche Striche) schon in der Warteschlange steht oder gerade gefragt wird. */
@@ -921,7 +956,10 @@ export class Mitleser {
     return !this.#gestoppt && z.an && z.pause === null && this.#warten === null;
   }
 
-  /** Schickt die Zeilen der Warteschlange nacheinander, höchstens eine Anfrage zur selben Zeit. Ein Bild entsteht erst, wenn der Stift ruht. */
+  /**
+   * Schickt die Zeilen der Warteschlange nacheinander, höchstens eine Anfrage zur selben Zeit. Ein Bild entsteht erst, wenn der Stift ruht
+   * und die Striche der Zeile noch auf ihrer Seite sind (`#gehtNoch`).
+   */
   async #weiter(): Promise<void> {
     if (this.#laeuft) return;
     this.#laeuft = true;
@@ -933,7 +971,10 @@ export class Mitleser {
         if (this.#stundeVoll()) return;
         let body: Record<string, unknown> | null = null;
         try {
-          body = await this.#anfrage(a);
+          const da = await this.#stricheDa(a);
+          // Ebenso, während die Engine las. Dann ändert `#gehtNoch` nichts: Nach dem Ausschalten würde sonst Altes wieder fällig.
+          if (this.#schlange[0] !== a || !this.#darfSenden()) continue;
+          if (this.#gehtNoch(a, da)) body = await this.#anfrage(a, da.ids);
         } catch {
           // Ohne Bild oder Text keine Anfrage: Die Zeile fällt weg.
         }
@@ -983,19 +1024,10 @@ export class Mitleser {
   }
 
   /**
-   * Der Körper der Anfrage, `null` ohne Bild. Zuerst wird die Zeile auf die Striche gekürzt, die jetzt auf der Seite sind (`#stricheDa`):
-   * Seit sie gebaut wurde, kann einer weg sein (radiert, Rückgängig nach dem Ziehen). Ist keiner mehr da, auch `null`: Die Zeile fällt
-   * weg, ohne Anfrage und ohne Kosten. Wörterbuch und Zeilen darüber kommen erst jetzt, so sind sie so neu wie möglich.
+   * Der Körper der Anfrage, `null` ohne Bild. `da` sind die Ids der Striche, die jetzt auf der Seite sind (`#stricheDa`). Wörterbuch und
+   * Zeilen darüber kommen erst jetzt, so sind sie so neu wie möglich.
    */
-  async #anfrage(a: Auftrag): Promise<Record<string, unknown> | null> {
-    const da = await this.#stricheDa(a);
-    if (!a.zeile.striche.every((id) => da.has(id))) {
-      const rest = gekuerzt(a, da);
-      if (!rest) return null;
-      a.zeile = rest.zeile;
-      a.striche = rest.striche;
-      a.schluessel = rest.schluessel;
-    }
+  async #anfrage(a: Auftrag, da: ReadonlySet<string>): Promise<Record<string, unknown> | null> {
     const bild = await this.#bild(a.zeile, a.striche);
     if (bild === null) return null;
     const woerterbuch = await this.#frischesWoerterbuch();
