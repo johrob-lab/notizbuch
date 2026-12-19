@@ -74,6 +74,16 @@ test('planungsSperrenKey takes today plus 84 days', () => {
   expect(planungsSperrenKey('2027-12-08')).toBe('IB-2028-03'); // Schaltjahr: 2028-03-01
 });
 
+test('planungsSperrenKey at the edge of JAHR_MAX (9998)', () => {
+  // Heute liegt noch im Jahr 9998, die Planungsmonate auch: Die Seite ist gültig und liegt auf dem letzten erlaubten Jahr.
+  expect(planungsSperrenKey('9998-06-01')).toBe('IB-9998-07');
+  expect(parseSperrenKey(planungsSperrenKey('9998-06-01'))).toEqual({ fachlinie: 'IB', jahr: 9998, monat: 7 });
+  expect(planungsSperrenKey('9998-09-30', 'Lehne')).toBe('Lehne-9998-11'); // 9998-12-23
+  // Fallen die Planungsmonate schon ins Jahr 9999, rechnet die Funktion weiter. Die Seite gibt es nicht: Der Schlüssel ist ungültig.
+  expect(planungsSperrenKey('9998-12-31')).toBe('IB-9999-03');
+  expect(parseSperrenKey(planungsSperrenKey('9998-12-31'))).toBeNull();
+});
+
 test('sperrenZiel keeps a page from the planning months on and otherwise plans with its Fachlinie', () => {
   expect(sperrenZiel(undefined, '2026-12-16')).toBe('IB-2027-03');
   expect(sperrenZiel('Lehne-2027-05', '2026-12-16')).toBe('Lehne-2027-05'); // nach den Planungsmonaten
@@ -83,4 +93,13 @@ test('sperrenZiel keeps a page from the planning months on and otherwise plans w
   expect(sperrenZiel('Lehne-2026-07', '2026-12-16')).toBe('Lehne-2027-03');
   expect(sperrenZiel('Lehne-2027-Q2', '2026-10-29')).toBe('Lehne-2027-03'); // alter Quartalsschlüssel bleibt, Planung wäre Lehne-2027-01
   expect(sperrenZiel('kaputt', '2026-12-16')).toBe('IB-2027-03');
+});
+
+test('sperrenZiel tells taking over an old quarter key from planning', () => {
+  // Heute 2026-12-16: Die Planungsmonate sind März und April 2027. Der Quartalsschlüssel wird übernommen, wenn sein erster Monat nicht davor liegt.
+  expect(sperrenZiel('IB-2027-Q3', '2026-12-16')).toBe('IB-2027-07'); // übernommen: 07, Planung wäre 03
+  expect(sperrenZiel('Lehne-2027-Q2', '2026-12-16')).toBe('Lehne-2027-03'); // übernommen, fällt mit der Planung zusammen
+  expect(sperrenZiel('IB-2027-Q1', '2026-12-16')).toBe('IB-2027-03'); // übernommen wäre 01, davor: die Planung
+  expect(sperrenZiel('IB-2026-Q4', '2026-12-16')).toBe('IB-2027-03'); // übernommen wäre 09 (2026), davor: die Planung
+  expect(sperrenZiel('Lehne-2027-Q4', '2026-10-29')).toBe('Lehne-2027-09'); // übernommen: 09, Planung wäre 01
 });

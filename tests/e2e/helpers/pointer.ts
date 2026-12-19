@@ -9,7 +9,7 @@ export type Kind = 'pen' | 'touch' | 'mouse';
 /** Ein Punkt eines Wegs in Seiteneinheiten. Mit `pressure` meldet der Zeiger dort diesen Druck statt seines eigenen. */
 export type PathPoint = [x: number, y: number, pressure?: number];
 /** `hover` ist eine Bewegung ohne Berührung (`pointermove` ohne gedrückte Taste). */
-type Phase = 'down' | 'move' | 'up' | 'hover';
+type Phase = 'down' | 'move' | 'up' | 'hover' | 'cancel';
 /** Druck und Neigung, die ein Zeiger mit jedem Ereignis meldet. */
 type Feel = { pressure: number; tiltX: number; tiltY: number };
 type Step = { kind: Kind; id: number; primary: boolean; phase: Phase; x: number; y: number; size: number; feel: Feel };
@@ -150,6 +150,8 @@ export type Pointer = {
   down(x: number, y: number): Promise<void>;
   move(x: number, y: number): Promise<void>;
   up(x: number, y: number): Promise<void>;
+  /** Das System bricht die Berührung ab: `pointercancel` an der Fläche, statt des Abhebens. */
+  cancel(x: number, y: number): Promise<void>;
   /**
    * Schwebt über der Seite, ohne sie zu berühren: `pointermove` ohne gedrückte Taste (`buttons` 0), ohne Druck und ohne
    * Neigung. So meldet Safari den Apple Pencil kurz über dem Bildschirm.
@@ -168,9 +170,13 @@ export type Pointer = {
   downOn(selector: string, x: number, y: number): Promise<void>;
   moveOn(selector: string, x: number, y: number): Promise<void>;
   upOn(selector: string, x: number, y: number): Promise<void>;
+  cancelOn(selector: string, x: number, y: number): Promise<void>;
 };
 
 const BASE_ID: Record<Kind, number> = { mouse: 1, pen: 11, touch: 21 };
+
+/** Die Kennung (`pointerId`), unter der der Stift seine Ereignisse schickt: für Tests, die Ereignisse selbst bauen. */
+export const penId = (n = 0): number => BASE_ID.pen + n;
 
 function pointer(page: Page, kind: Kind, n: number, size = FINGER_SIZE, feel = PLAIN, speed = SLOW_SPEED): Pointer {
   const id = BASE_ID[kind] + n;
@@ -196,6 +202,7 @@ function pointer(page: Page, kind: Kind, n: number, size = FINGER_SIZE, feel = P
     down: (x, y) => play(page, [step('down', [x, y])]),
     move: (x, y) => play(page, [step('move', [x, y])]),
     up: (x, y) => play(page, [step('up', [x, y])]),
+    cancel: (x, y) => play(page, [step('cancel', [x, y])]),
     hover: (x, y) => play(page, [{ ...step('hover', [x, y]), feel: HOVERING }]),
     leave: () => leaveSurface(page, kind, id, n === 0),
     async tapOn(selector) {
@@ -217,6 +224,7 @@ function pointer(page: Page, kind: Kind, n: number, size = FINGER_SIZE, feel = P
     downOn: (selector, x, y) => on(selector, [{ type: 'pointerdown', x, y }]),
     moveOn: (selector, x, y) => on(selector, [{ type: 'pointermove', x, y }]),
     upOn: (selector, x, y) => on(selector, [{ type: 'pointerup', x, y }]),
+    cancelOn: (selector, x, y) => on(selector, [{ type: 'pointercancel', x, y }]),
   };
 }
 

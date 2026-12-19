@@ -5,6 +5,7 @@ import type { Stroke } from '../../src/ink/types';
 import { meetingLayout, tagLayout } from '../../src/pages/layouts';
 import { bringToForeground, changeStoredSettings, networkBack, openSeeded, queued, savedSettings, sendToBackground, shareRepos } from './helpers/app';
 import { mockClaude, pngSize, type ClaudeMock, type ClaudeToolReply } from './helpers/claude';
+import { zaehlerIn } from './helpers/lesespeicher';
 import { pen, touch, wheel } from './helpers/pointer';
 
 // Mitlesen: Kurz nachdem eine Zeile geschrieben ist, liest Claude ein Bild von ihr. Die App unterstreicht unsicher gelesene Wörter
@@ -98,28 +99,6 @@ const ringLabels = (page: Page) => page.locator('.ring-knopf').evaluateAll((els)
 const lasso = (page: Page) => page.getByRole('button', { name: 'Lasso', exact: true }).click();
 /** Ids und Rahmen der Auswahl des Lassos, `null` ohne Auswahl (wie in lasso.spec.ts). */
 const auswahl = (page: Page) => page.evaluate(() => window.__notizbuch.auswahl());
-/** Der Zähler des Mitlesens für einen Monat (`2026-10`), nur gelesen aus der IndexedDB `notizbuch-lesen`, die die App angelegt hat. */
-const zaehlerIn = (page: Page, monat: string) =>
-  page.evaluate(
-    (m) =>
-      new Promise<{ zeilen: number; cents: number } | null>((resolve, reject) => {
-        const open = indexedDB.open('notizbuch-lesen');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const request = db.transaction('zaehler').objectStore('zaehler').get(m);
-          request.onerror = () => {
-            db.close();
-            reject(request.error);
-          };
-          request.onsuccess = () => {
-            db.close();
-            resolve(request.result ?? null);
-          };
-        };
-      }),
-    monat,
-  );
 /** Was nicht geschehen soll, hätte Zeit dazu: Bild, Speicher und Anfrage laufen in echter Zeit, nicht mit der Uhr der Seite. */
 const nachRuhe = (page: Page) => page.waitForTimeout(300);
 

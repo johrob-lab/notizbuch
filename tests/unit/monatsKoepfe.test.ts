@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { h, render } from 'preact';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { View } from '../../src/ink/gestures';
 import { MonatsKoepfe, stehenderKopfOben } from '../../src/ui/MonatsKoepfe';
 
@@ -65,7 +65,5 @@ test('MonatsKoepfe follows the view and stops each box with its month', async ()
   const ansicht = signal<View | null>({ s: 1, x: 0, y: -600 });
   render(h(MonatsKoepfe, { monate: ['2027-01', '2027-02'], ansicht }), host);
   ansicht.value = { s: 1, x: 0, y: -1450 };
-  await Promise.resolve();
-  await new Promise((r) => setTimeout(r, 0));
-  expect(koepfe().map((e) => e.style.top)).toEqual(['1450px', '1384px']);
+  await vi.waitFor(() => expect(koepfe().map((e) => e.style.top)).toEqual(['1450px', '1384px']));
 });

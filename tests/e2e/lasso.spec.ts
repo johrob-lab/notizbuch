@@ -1,11 +1,12 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { feldVon } from '../../src/ink/lasso';
+import { feldVon, RAHMEN_PX } from '../../src/ink/lasso';
 import { serializePage } from '../../src/ink/svg';
 import type { Bestaetigung, Stroke } from '../../src/ink/types';
-import type { GeleseneZeile, SeitenEintrag } from '../../src/lesen/speicher';
+import type { GeleseneZeile } from '../../src/lesen/speicher';
 import { tagLayout } from '../../src/pages/layouts';
 import { bringToForeground, lastHead, openSeeded, queued } from './helpers/app';
 import { mockClaude, type ClaudeMock } from './helpers/claude';
+import { gelesenGespeichert, legeLesungAb } from './helpers/lesespeicher';
 import { inkNear, palm, pen, touch, twoFingerTap, viewOf, type PathPoint } from './helpers/pointer';
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben (zum Beispiel eine Ausnahme beim Zeichnen). */
@@ -234,51 +235,6 @@ const GELESEN: GeleseneZeile = {
   ],
 };
 
-/** Schreibt den Eintrag des Tags in den Speicher des Mitlesens, die IndexedDB `notizbuch-lesen`, die die App angelegt hat. */
-const legeLesungAb = (page: Page, eintrag: SeitenEintrag) =>
-  page.evaluate(
-    ([pfad, e]) =>
-      new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open('notizbuch-lesen');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const tx = db.transaction('seiten', 'readwrite');
-          tx.objectStore('seiten').put(e, pfad);
-          tx.oncomplete = () => {
-            db.close();
-            resolve();
-          };
-          tx.onerror = () => {
-            db.close();
-            reject(tx.error);
-          };
-        };
-      }),
-    [TAG, eintrag] as const,
-  );
-/** Wie viele gelesene Zeilen der Tag im Speicher des Mitlesens hat, nur gelesen. */
-const gelesenGespeichert = (page: Page) =>
-  page.evaluate(
-    (pfad) =>
-      new Promise<number>((resolve, reject) => {
-        const open = indexedDB.open('notizbuch-lesen');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const request = db.transaction('seiten', 'readonly').objectStore('seiten').get(pfad);
-          request.onerror = () => {
-            db.close();
-            reject(request.error);
-          };
-          request.onsuccess = () => {
-            db.close();
-            resolve(request.result?.zeilen.length ?? 0);
-          };
-        };
-      }),
-    TAG,
-  );
 /** Die Wörter unter den Marken des Mitlesens, wie sie auf der Seite stehen. */
 const markenTexte = (page: Page) => page.locator('.lesemarken [data-art]').evaluateAll((els) => els.map((el) => el.getAttribute('data-wort')));
 /** Die Anfragen, mit denen die App eine Zeile lesen lässt. */
@@ -292,7 +248,7 @@ async function gelesenerTag(page: Page): Promise<ClaudeMock> {
   const claude = await mockClaude(page);
   await openSeeded(page, NEXT_DAY, { settings: { kiKey: 'sk-ant-test-0000' }, files: { [TAG]: seite([P, Q, R, S], [BEISPIEL]) } });
   await expect(page.locator('.lesemarken')).toHaveCount(1);
-  await legeLesungAb(page, { zeilen: [GELESEN], ignoriert: [] });
+  await legeLesungAb(page, TAG, { zeilen: [GELESEN], ignoriert: [] });
   await page.evaluate((h) => {
     window.location.hash = h;
   }, DAY);
@@ -316,7 +272,7 @@ async function zeileBlau(page: Page): Promise<Stroke[]> {
     [false, 'blau'],
   ]);
   // Die Kopie der Zeile steht neben dem Original, das für Rückgängig bleibt.
-  await expect.poll(() => gelesenGespeichert(page)).toBe(2);
+  await expect.poll(() => gelesenGespeichert(page, TAG)).toBe(2);
   return striche;
 }
 
@@ -354,13 +310,13 @@ test('a partly recoloured confirmed word stays confirmed', async ({ page }) => {
   await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
   const s = (await currentStrokes(page))[3];
   expect([s.id === 's', s.color]).toEqual([false, 'blau']);
-  // Gespeichert und neu geladen bleibt „Beispiel“ bestätigt, mit r und der neuen Id von s, und seine Marke bleibt weg.
+  // Gespeichert und neu geladen bleibt „Beispiel“ bestätigt, mit r und der neuen Id von s. Ob seine Marke fehlt, sagt hier nichts: Mit
+  // der neuen Id von s hat die gespeicherte Lesung ohnehin keine ganze Marke mehr für das Wort, auch ohne die Bestätigung.
   const beispiel = { ...BEISPIEL, striche: ['r', s.id] };
   await expect.poll(async () => (await queued(page))[TAG]).toContain(JSON.stringify(beispiel));
   await page.reload();
   await waitForDay(page, '2026-10-29');
   expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toEqual([beispiel]);
-  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
   expect(lesungen(claude)).toHaveLength(0);
 });
 
@@ -891,4 +847,105 @@ test('the word buttons are 44 high, at the top of the stage the Einfügen menu s
   await wortknopf(einfuegen(page).getByRole('button', { name: 'Einfügen', exact: true }));
   const tipp = await page.evaluate(() => window.__notizbuch.toClient(600, 20));
   expect((await einfuegen(page).boundingBox())!.y).toBeCloseTo(tipp.y + 12, 0);
+});
+
+/** So viele Bildpunkte der Ebene des Lassos sind in einem Rechteck (Bildschirmpunkte) nicht durchsichtig, und so viele hat es. */
+const lassoBildpunkte = (page: Page, von: { x: number; y: number }, bis: { x: number; y: number }) =>
+  page.evaluate(
+    ([a, b]) => {
+      const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-layer="lasso"]')!;
+      const r = canvas.getBoundingClientRect();
+      const k = canvas.width / r.width;
+      const x0 = Math.round((a.x - r.left) * k);
+      const y0 = Math.round((a.y - r.top) * k);
+      const w = Math.max(1, Math.round((b.x - a.x) * k));
+      const h = Math.max(1, Math.round((b.y - a.y) * k));
+      const data = canvas.getContext('2d')!.getImageData(x0, y0, w, h).data;
+      let belegt = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 128) belegt++;
+      return { belegt, alle: w * h };
+    },
+    [von, bis] as const,
+  );
+
+test('the frame and the size handle are really drawn, as pixels on the layer of the lasso', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  const box = (await auswahl(page))!.box;
+  const links = await page.evaluate(([x, y]) => window.__notizbuch.toClient(x, y), [box[0], box[1]]);
+  const rechts = await page.evaluate(([x, y]) => window.__notizbuch.toClient(x, y), [box[2], box[3]]);
+  // Der Rahmen steht RAHMEN_PX außerhalb der Auswahl: Seine linke Kante ist eine gestrichelte Linie, davor und dahinter ist nichts.
+  const kante = links.x - RAHMEN_PX;
+  const auf = await lassoBildpunkte(page, { x: kante - 1.5, y: links.y + 10 }, { x: kante + 1.5, y: rechts.y - 10 });
+  expect(auf.belegt).toBeGreaterThan(0);
+  const davor = await lassoBildpunkte(page, { x: kante - 8, y: links.y + 10 }, { x: kante - 4, y: rechts.y - 10 });
+  const dahinter = await lassoBildpunkte(page, { x: kante + 4, y: links.y + 10 }, { x: kante + 8, y: rechts.y - 10 });
+  expect([davor.belegt, dahinter.belegt]).toEqual([0, 0]);
+  // Der Punkt für die Größe sitzt auf der unteren rechten Ecke des Rahmens und ist gefüllt.
+  const ecke = { x: rechts.x + RAHMEN_PX, y: rechts.y + RAHMEN_PX };
+  const griffMitte = await lassoBildpunkte(page, { x: ecke.x - 2, y: ecke.y - 2 }, { x: ecke.x + 2, y: ecke.y + 2 });
+  expect(griffMitte.belegt).toBe(griffMitte.alle);
+  const weitWeg = await lassoBildpunkte(page, { x: ecke.x + 14, y: ecke.y + 14 }, { x: ecke.x + 18, y: ecke.y + 18 });
+  expect(weitWeg.belegt).toBe(0);
+});
+
+test('a cancelled drag puts the selection back', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  const vorher = await auswahl(page);
+  const stift = pen(page);
+  await stift.down(130, 750);
+  await stift.move(130, 850);
+  await stift.move(130, 950);
+  expect(await inkNear(page, [130, 730])).toBe(0); // beim Ziehen steht a nur als Bild auf der Ebene des Lassos
+  await stift.cancel(130, 950);
+  // Nichts ist gewandert: dieselben Striche an denselben Orten, dieselbe Auswahl, das Menü ist wieder da, und es gibt nichts rückgängig zu machen.
+  expect((await currentStrokes(page)).map((s) => [s.id, s.pts[0].y])).toEqual([['a', 720], ['b', 770], ['c', 720]]);
+  expect(await auswahl(page)).toEqual(vorher);
+  expect(await inkNear(page, [130, 730])).toBeGreaterThan(0);
+  await expect(menue(page)).toBeVisible();
+  await expect(button(page, 'Rückgängig')).toBeDisabled();
+});
+
+test('a change from another device in the middle of a drag loses no stroke', async ({ page }) => {
+  const repo = await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await expect.poll(() => lastHead(page)).not.toBeNull();
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  const stift = pen(page);
+  await stift.down(130, 750);
+  await stift.move(130, 850);
+  // Ein anderes Gerät hat dazugeschrieben, während der Stift noch zieht: Der Abgleich bringt seinen Strich auf die Seite.
+  repo.commit(TAG, seite([A, B, C, strich('d', 400, 900)]));
+  await bringToForeground(page);
+  await expect.poll(() => strokeIds(page)).toContain('d');
+  await stift.move(130, 950);
+  await stift.up(130, 950);
+  // Kein Strich ist verloren: a und b (mit alten oder neuen Ids, je mit ihren zwei Punkten), c und der fremde d.
+  const striche = await currentStrokes(page);
+  expect(striche).toHaveLength(4);
+  expect(striche.map((s) => s.id)).toEqual(expect.arrayContaining(['c', 'd']));
+  expect(striche.filter((s) => s.id !== 'c' && s.id !== 'd').map((s) => s.pts.length)).toEqual([2, 2]);
+});
+
+test('paging with the arrow closes the Einfügen menu', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  await pen(page).tap(600, 1400); // beendet die Auswahl
+  await pen(page).tap(600, 1400);
+  await expect(einfuegen(page)).toBeVisible();
+  await page.getByRole('group', { name: 'Blättern' }).locator('a.pfeil').nth(1).click(); // ›: der nächste Tag
+  await waitForDay(page, '2026-10-30');
+  await expect(einfuegen(page)).toHaveCount(0);
+  // Es kommt nicht von selbst wieder, auch nicht, wenn man zurückblättert.
+  await page.getByRole('group', { name: 'Blättern' }).locator('a.pfeil').nth(0).click();
+  await waitForDay(page, '2026-10-29');
+  await expect(einfuegen(page)).toHaveCount(0);
 });
