@@ -430,3 +430,65 @@ test('the click Safari sends after a pen tap in the strip does not act again', a
   await expect(fueller).toHaveAttribute('aria-expanded', 'true');
   expect(await strokes(page)).toEqual([]);
 });
+
+test('a pen in the strip ends a stroke whose lift was lost', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const eraser = await centerOf(page, toolAt('Radierer'));
+  // Ein Strich beginnt auf der Seite, sein Abheben kommt nie an.
+  await pen(page).down(200, 700);
+  await pen(page).move(260, 700);
+  await pen(page).move(320, 700);
+  expect(await strokes(page)).toEqual([]);
+  // Der Stift setzt im Streifen unter dem Radierer auf: Der alte Strich ist fertig und gespeichert, der Tipp wählt den Radierer.
+  await tapSurface(page, eraser.x, bottom + 6);
+  expect(await strokes(page)).toHaveLength(1);
+  await expect(tool(page, 'Radierer')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a finger in the strip does not end a running pen stroke', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const eraser = await centerOf(page, toolAt('Radierer'));
+  await pen(page).down(200, 700);
+  await pen(page).move(260, 700);
+  // Ein Finger setzt im Streifen auf und hebt ab: Der Strich läuft weiter.
+  await touch(page).downOn(SURFACE, eraser.x, bottom + 6);
+  await touch(page).upOn(SURFACE, eraser.x, bottom + 6);
+  expect(await strokes(page)).toEqual([]);
+  await pen(page).move(320, 700);
+  await pen(page).up(320, 700);
+  const [strich, ...mehr] = await strokes(page);
+  expect(mehr).toEqual([]);
+  expect(strich.pts.length).toBeGreaterThan(2);
+  await expect(tool(page, 'Kugelschreiber')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('the strip keeps at most 256 moves', async ({ page }) => {
+  await openSeeded(page, DAY);
+  const bottom = await paperBelowBar(page);
+  const kugel = await centerOf(page, toolAt('Kugelschreiber'));
+  const start = { x: kugel.x, y: bottom + 6 };
+  // 300 Bewegungen, alle unter `TAP_SLOP_PX` vom Aufsetzpunkt (je 5 Punkte seitwärts hin und her), dann eine weite: Erst sie reicht nach.
+  await page.evaluate(
+    ({ sel, x, y }) => {
+      const flaeche = document.querySelector(sel)!;
+      const senden = (type: string, cx: number, cy: number, buttons: number) =>
+        flaeche.dispatchEvent(
+          new PointerEvent(type, { pointerId: 11, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons, button: buttons ? 0 : -1, pressure: buttons ? 0.5 : 0, bubbles: true, cancelable: true, composed: true }),
+        );
+      senden('pointerdown', x, y, 1);
+      for (let i = 0; i < 300; i++) senden('pointermove', x + (i % 2 ? 5 : -5), y + 1 + (i % 3), 1);
+      senden('pointermove', x, y + 30, 1);
+      senden('pointerup', x, y + 30, 0);
+    },
+    { sel: SURFACE, x: start.x, y: start.y },
+  );
+  const [strich, ...mehr] = await strokes(page);
+  expect(mehr).toEqual([]);
+  const anfang = await page.evaluate((p) => window.__notizbuch.toClient(p.x, p.y), strich.pts[0]);
+  expect(Math.hypot(anfang.x - start.x, anfang.y - start.y)).toBeLessThanOrEqual(1);
+  // Aufsetzpunkt plus höchstens 256 nachgespielte Bewegungen.
+  expect(strich.pts.length).toBeLessThanOrEqual(257);
+  expect(strich.pts.length).toBeGreaterThan(100);
+});

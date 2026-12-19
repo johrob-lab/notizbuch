@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Lesung } from '../../src/lesen/anfrage';
-import { markenAus, sichtbar, sichtbareMarken, veraltet, woerterDerLesung, wortSchluessel, type Marke } from '../../src/lesen/marken';
+import { markenAus, sichtbar, sichtbareMarken, veraltet, woerterDerLesung, wortSchluessel, type Lage, type Marke } from '../../src/lesen/marken';
 import { strichSchluessel } from '../../src/lesen/schluessel';
 import type { Zeile } from '../../src/lesen/zeilen';
 
@@ -83,7 +83,7 @@ test('sichtbareMarken zeigt jedes Wort einmal: Haben zwei Zeilen eine Marke mit 
   const original = { text: 'Probe Muster', marken: [marke('Probe', 'unsicher', ['a']), marke('Muster', 'fehler', ['b'])] };
   const kopie = { text: 'Probe Muster (Kopie)', marken: [marke('Probe', 'unsicher', ['a']), marke('Muster', 'fehler', ['x'])] };
   const zeilen = [original, kopie];
-  const zuSehen = (o: Partial<Parameters<typeof sichtbareMarken>[1]>) => sichtbareMarken(zeilen, { ...frei, ...o }).map((m) => [m.text, m.striche.join(' '), m.zeile]);
+  const zuSehen = (o: Partial<Lage>) => sichtbareMarken(zeilen, { ...frei, ...o }).map((m) => [m.text, m.striche.join(' '), m.zeile]);
   expect(zuSehen({ striche: new Set(['a', 'x']) })).toEqual([
     ['Probe', 'a', 'Probe Muster (Kopie)'],
     ['Muster', 'x', 'Probe Muster (Kopie)'],

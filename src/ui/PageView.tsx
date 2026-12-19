@@ -4,19 +4,19 @@ import type { Box } from '../ink/bounds';
 import { SIDES, viewFor, type Side } from '../ink/chain';
 import { GestureFilter, TAP_SLOP_PX, type Pt2, type View } from '../ink/gestures';
 import { LASSO_HINWEIS } from '../ink/lasso';
+import { meterLabel, type MeterSummary } from '../ink/meter';
+import { InkSurface, type NeighborPage } from '../ink/surface';
+import { serializePage } from '../ink/svg';
+import type { FieldBox, InkColor, Page, Stroke } from '../ink/types';
 import { auswahlPng, auswahlPngBase64 } from '../lib/auswahlBild';
 import { leseAuswahl } from '../lesen/auswahlLesen';
 import type { KiModel } from '../lib/settings';
 import { bildKopieren } from './zwischenablage';
-import { meterLabel, type MeterSummary } from '../ink/meter';
 import { effect, useSignal, type ReadonlySignal, type Signal } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
 import { historieNach, type Historie } from './historie';
 import { inkPrefs } from './inkPrefs';
 import { inkTools } from './inkTools';
-import { InkSurface, type NeighborPage } from '../ink/surface';
-import { serializePage } from '../ink/svg';
-import type { FieldBox, InkColor, Page, Stroke } from '../ink/types';
 import { noteDayOf, pageHeader, pageLabel } from '../ki/pageInfo';
 import { todayVienna, type Day } from '../lib/dates';
 import type { VollbildWerkzeuge } from '../lib/settings';
@@ -282,6 +282,17 @@ export function PageView(p: Props) {
   const host = useRef<HTMLDivElement>(null);
   /** Die Leiste mit den Werkzeugen. Ohne sie (Vollbild, nur ansehen) ist `current` null. */
   const leiste = useRef<HTMLDivElement>(null);
+  /**
+   * Löst den Knopf der Leiste aus, der zu einem Stifttipp bei x, y (Bildschirmpunkte) gehört (`knopfFuer`), und sagt, ob es einen gab.
+   * Ein Klick, den Safari aus dem Tipp danach noch macht, oft auf einen Knopf gleich daneben, löst nichts mehr aus.
+   */
+  const knopfAusloesen = (x: number, y: number): boolean => {
+    const knopf = leiste.current && knopfFuer(leiste.current, x, y);
+    if (!knopf) return false;
+    knopf.click();
+    schluckeKlickNachStift();
+    return true;
+  };
   const frame = useRef<HTMLDivElement>(null);
   const cards = useRef<HTMLDivElement>(null);
   const surface = useRef<InkSurface | null>(null);
@@ -425,14 +436,7 @@ export function PageView(p: Props) {
       // Gleich unter der Werkzeugleiste liegt auf der Fläche der Schutzstreifen: Ein Stifttipp dort gilt dem nächsten Knopf darüber
       // (`knopfFuer`, wie auf dem Rand der Leiste) und hinterlässt auf der Seite nichts. Ohne Leiste (Vollbild) gibt es keinen.
       schutzstreifen: () => (leiste.current ? schutzstreifenVon(leiste.current.getBoundingClientRect()) : null),
-      onStreifenTipp: (x, y) => {
-        const knopf = leiste.current && knopfFuer(leiste.current, x, y);
-        if (!knopf) return false;
-        knopf.click();
-        // Wie beim Rand der Leiste: Ein Klick, den Safari aus dem Tipp danach noch macht, löst nichts mehr aus.
-        schluckeKlickNachStift();
-        return true;
-      },
+      onStreifenTipp: (x, y) => knopfAusloesen(x, y),
       noInk: layout.cards.map((card) => card.rect),
       rahmen,
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag
@@ -737,12 +741,8 @@ export function PageView(p: Props) {
     randWeiter(e);
     randTipp.current = null;
     palm.penUp(e.timeStamp);
-    if (e.type !== 'pointerup' || auf.weit >= TAP_SLOP_PX || !leiste.current) return;
-    const knopf = knopfFuer(leiste.current, auf.x, auf.y);
-    if (!knopf) return;
-    knopf.click();
-    // Safari macht aus dem Tipp danach noch einen eigenen Klick, oft auf einen Knopf gleich daneben: Der löst nichts mehr aus.
-    schluckeKlickNachStift();
+    if (e.type !== 'pointerup' || auf.weit >= TAP_SLOP_PX) return;
+    knopfAusloesen(auf.x, auf.y);
   };
 
   const wheel = p.vollbild === 'kreis';

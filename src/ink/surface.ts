@@ -1,4 +1,4 @@
-import { boundsOf, emptyBox, growBox, lineWidth, type Box } from './bounds';
+import { boundsOf, emptyBox, growBox, lineWidth, type Box, type Kasten } from './bounds';
 import { chainSpan, enteredSide, neighborOffset, settledSide, sideAt, SIDES, type Present, type Side } from './chain';
 import { verdeckt } from './deckt';
 import { cutStroke, ERASER_PX, ERASER_STEP_PX, hitIndexes, pointsAlong, takeOut, takeOutIds } from './erase';
@@ -13,12 +13,15 @@ import {
   bestaetigungenUmziehen,
   einfuegeUmbau,
   freiVonKarten,
+  GRIFF_TREFFER_PX,
   herkunftVon,
+  keinUmbau,
   KEIN_UMBAU,
   klemmeFaktor,
   klemmeVersatz,
   kopienAus,
   LASSO_HINWEIS,
+  RAHMEN_PX,
   umbauBox,
   umbauen,
   type AblageInhalt,
@@ -45,7 +48,6 @@ import { isScribble, scribbleTargets } from './scribble';
 import { newStrokeId, StrokeBuilder } from './stroke';
 import { storedForm } from './svg';
 import type { EraserMode, EraserSize } from '../lib/settings';
-import type { Kasten } from '../ui/leisteTreffer';
 import {
   INK,
   MM,
@@ -225,6 +227,8 @@ type Zug = { art: 'schieben' | 'groesse'; id: number; mark: TouchMark | null; st
 type Mausrahmen = { id: number; start: Pt2; auf: Pt2; jetzt: Pt2; weit: number; nachbar: boolean };
 /** Ein Stift im Schutzstreifen unter der Werkzeugleiste: sein Aufsetzen und seine Bewegungen seitdem, wie sie ankamen (siehe `streifen`). */
 type Streifen = { auf: PointerEvent; wege: PointerEvent[] };
+/** So viele Bewegungen merkt sich der Schutzstreifen höchstens. Darüber fallen die ältesten weg, das Aufsetzen bleibt. */
+const STREIFEN_WEGE_MAX = 256;
 
 /** Ab so vielen Punkten auf der Seite zoomt eine Geste nur das Bild und zeichnet erst am Ende neu. */
 const HEAVY_POINTS = 8000;
@@ -242,8 +246,6 @@ const TIP_MIN_PX = 8;
 const TIP_HOLD_MS = 300;
 
 // Das Lasso auf dem Bildschirm, alle Maße in Bildschirmpunkten, gleich wie weit hineingezoomt ist.
-/** So weit liegt der Rahmen der Auswahl außerhalb ihrer Striche (`auswahlBox`). Das Menü der Auswahl richtet sich nach ihm. */
-export const RAHMEN_PX = 8;
 /** Bis so weit neben dem Rahmen trifft der Stift ihn noch. */
 const RAHMEN_TREFFER_PX = 8;
 /**
@@ -251,7 +253,6 @@ const RAHMEN_TREFFER_PX = 8;
  * Menü der Auswahl unter dem Rahmen, lässt es diese Zone frei.
  */
 const GRIFF_RADIUS_PX = 7;
-export const GRIFF_TREFFER_PX = 22;
 /** Schlinge, Rahmen und Griff in der Farbe `--gruen` der App, Schlinge und Rahmen gestrichelt: Linie, Strich und Lücke. */
 const LASSO_FARBE = '#44634c';
 const LASSO_LINIE_PX = 1.5;
@@ -2003,7 +2004,7 @@ export class InkSurface {
     const a = this.auswahl;
     if (this.zug !== z || !a) return; // schon zurückgesprungen
     const u = z.umbau;
-    if (u.dx === 0 && u.dy === 0 && u.k === 1) {
+    if (keinUmbau(u)) {
       this.zugZurueck();
       return;
     }
@@ -2097,8 +2098,7 @@ export class InkSurface {
     });
     const alle = new Map(a.ids.map((id) => [id, ids.get(id) ?? id]));
     // Nur Wörter mit einem neuen Strich bekommen eine Bestätigung dazu: Die übrigen stehen schon so in der Liste.
-    const amOrt = umbau.dx === 0 && umbau.dy === 0 && umbau.k === 1;
-    const dazu = amOrt
+    const dazu = keinUmbau(umbau)
       ? bestaetigungenUmfaerben(this.bestaetigt, ids, before)
       : bestaetigungenUmziehen(this.bestaetigt.filter((b) => b.striche.some((id) => ids.has(id))), alle);
     // Woher die Striche mit neuer Zeit kommen (in ein anderes Feld gezogen): Alte Schrift bleibt so beim Mitlesen gesperrt.
@@ -2369,6 +2369,7 @@ export class InkSurface {
         this.endGesture(true);
         this.touches.clear();
         this.forgetTaps();
+        this.verlorenesAbhebenBeenden();
         this.capture(e);
         this.streifen = { auf: e, wege: [] };
       } else this.stiftAufsetzen(e);
@@ -2390,6 +2391,18 @@ export class InkSurface {
   };
 
   /**
+   * Der Stift setzt auf (auf der Seite oder im Schutzstreifen): Ein Strich, Radieren, eine Schlinge oder ein Zug, deren Abheben nie
+   * ankam, enden jetzt. Nur für den Stift, ein Finger beendet nie einen Strich, der noch läuft.
+   */
+  private verlorenesAbhebenBeenden(): void {
+    if (this.drawing) this.finishDraw(true);
+    if (this.erasing) this.finishErase();
+    this.schlingeVerwerfen(); // ihr Abheben kam nie an
+    // Zog ein Finger die Auswahl, war er die Hand, und ein Zug des Stifts, dessen Abheben nie ankam, gilt nicht: Sie springt zurück.
+    this.zugZurueck();
+  }
+
+  /**
    * Was das Aufsetzen des Stifts auf der Seite bewirkt, nachdem das Tor gegen Handballen davon erfahren hat (`onDown`). Aus dem
    * Schutzstreifen kommt es nachgereicht, mit dem gemerkten Aufsetzen (`streifenNachreichen`).
    */
@@ -2397,11 +2410,7 @@ export class InkSurface {
     this.endGesture(true); // die Hand lag schon auf dem Bildschirm: was die Finger eben verschoben haben, war sie
     this.touches.clear();
     this.forgetTaps();
-    if (this.drawing) this.finishDraw(true);
-    if (this.erasing) this.finishErase();
-    this.schlingeVerwerfen(); // ihr Abheben kam nie an
-    // Zog ein Finger die Auswahl, war er die Hand, und ein Zug des Stifts, dessen Abheben nie ankam, gilt nicht: Sie springt zurück.
-    this.zugZurueck();
+    this.verlorenesAbhebenBeenden();
     // Jedes Aufsetzen des Stifts schließt das Menü „Einfügen“. Mit dem Lasso ist ein Tipp, der es schließt, nur das.
     const einfuegenWarOffen = this.einfuegenSchliessen();
     // Auf einer Nachbarseite oder im Spalt davor schreibt und radiert der Stift nicht, gleich welches Werkzeug gilt: Sein
@@ -2470,6 +2479,7 @@ export class InkSurface {
         return;
       }
       st.wege.push(e);
+      if (st.wege.length > STREIFEN_WEGE_MAX) st.wege.shift();
       const { clientX: x, clientY: y } = st.auf;
       if (samples(e).some((ev) => Math.hypot(ev.clientX - x, ev.clientY - y) >= TAP_SLOP_PX)) this.streifenNachreichen(st);
     } else if (d && e.pointerId === d.id) {

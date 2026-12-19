@@ -100,7 +100,7 @@ export function veraltet(
 }
 
 /** Was entscheidet, ob eine Marke zu sehen ist: die Striche der Seite, ihre bestätigten und ignorierten Wörter und das Wörterbuch. */
-type Lage = { striche: ReadonlySet<string>; bestaetigt: readonly Bestaetigung[]; ignoriert: ReadonlySet<string>; woerterbuch: readonly string[] };
+export type Lage = { striche: ReadonlySet<string>; bestaetigt: readonly Bestaetigung[]; ignoriert: ReadonlySet<string>; woerterbuch: readonly string[] };
 
 /**
  * Welche Marken zu sehen sind: Alle ihre Striche sind noch da, das Wort ist weder bestätigt noch ignoriert, und ein Fehler steht

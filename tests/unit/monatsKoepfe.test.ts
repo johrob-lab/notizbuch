@@ -25,6 +25,11 @@ test('stehenderKopfOben is null while the boxes on the paper are visible', () =>
   expect(stehenderKopfOben({ s: 1, x: 0, y: -148 }, 31)).toBeNull();
 });
 
+test('stehenderKopfOben is null for a zero scale', () => {
+  expect(stehenderKopfOben({ s: 0, x: 0, y: -300 }, 31)).toBeNull();
+  expect(stehenderKopfOben({ s: -1, x: 0, y: -300 }, 31)).toBeNull();
+});
+
 test('stehenderKopfOben follows the top edge of the stage', () => {
   expect(stehenderKopfOben({ s: 1, x: 0, y: -149 }, 31)).toBe(149);
   expect(stehenderKopfOben({ s: 0.5, x: 0, y: -300 }, 31)).toBe(600);

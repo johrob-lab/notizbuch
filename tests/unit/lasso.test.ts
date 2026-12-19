@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmfaerben, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, herkunftVon, KEIN_UMBAU, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
+import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmfaerben, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, herkunftVon, KEIN_UMBAU, keinUmbau, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
 import { storedForm } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 
@@ -191,6 +191,23 @@ test('bestaetigungenUmfaerben keeps a partly recoloured word with the new ids, i
   const muster = { wort: 'Muster', zeile: 'Probe Muster Weg', striche: ['c'] }; // nicht umgefärbt: steht schon so in der Liste
   const weg = { wort: 'Weg', zeile: 'Probe Muster Weg', striche: ['b', 'z'] }; // z ist nicht auf der Seite
   expect(bestaetigungenUmfaerben([probe, muster, weg], new Map([['b', 'y']]), seite)).toEqual([{ ...probe, striche: ['a', 'y'] }]);
+});
+
+test('a partly selected confirmed word keeps its confirmation when recoloured but loses it when dragged', () => {
+  const seite = ['a', 'b'].map((id) => strich(id, [[1, 1]]));
+  const probe = { wort: 'Probe', zeile: 'Probe', striche: ['a', 'b'] }; // nur b ist ausgewählt
+  const auswahl = new Map([['b', 'y']]);
+  expect(bestaetigungenUmfaerben([probe], auswahl, seite)).toEqual([{ ...probe, striche: ['a', 'y'] }]);
+  // Ziehen bleibt, wie es war: Das Wort zieht nicht ganz um, die Bestätigung kommt nicht dazu.
+  expect(bestaetigungenUmziehen([probe], auswahl)).toEqual([]);
+});
+
+test('keinUmbau is true only for no shift and factor 1', () => {
+  expect(keinUmbau(KEIN_UMBAU)).toBe(true);
+  expect(keinUmbau({ ...KEIN_UMBAU, ox: 5, oy: 7 })).toBe(true);
+  expect(keinUmbau({ ...KEIN_UMBAU, dx: 1 })).toBe(false);
+  expect(keinUmbau({ ...KEIN_UMBAU, dy: -1 })).toBe(false);
+  expect(keinUmbau({ ...KEIN_UMBAU, k: 1.5 })).toBe(false);
 });
 
 test('schluesselUmziehen maps a key only when all its ids moved', () => {

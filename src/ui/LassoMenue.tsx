@@ -2,7 +2,7 @@ import type { JSX, RefObject } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Box } from '../ink/bounds';
 import type { GestureFilter, Pt2, View } from '../ink/gestures';
-import { GRIFF_TREFFER_PX, RAHMEN_PX } from '../ink/surface';
+import { GRIFF_TREFFER_PX, RAHMEN_PX } from '../ink/lasso';
 import { INK, type InkColor } from '../ink/types';
 import { useActivation } from './pointerBits';
 
