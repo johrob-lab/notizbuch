@@ -11,3 +11,6 @@ export const SWITCHING = 'Zugang wird umgestellt …';
 
 /** Eine Änderung des Zugangs läuft noch (auch wenn man das Formular inzwischen verlassen hat): Eine zweite beginnt nicht daneben. */
 export const ACCESS_BUSY = 'Es läuft schon eine Änderung des Zugangs. Bitte kurz warten.';
+
+/** Das Bild der Auswahl des Lassos fehlt: „Als Text kopieren“ liest dann nichts, und „Claude fragen“ schickt die Frage nicht ab. */
+export const AUSWAHL_OHNE_BILD = 'Das Bild der Auswahl ließ sich nicht erstellen.';

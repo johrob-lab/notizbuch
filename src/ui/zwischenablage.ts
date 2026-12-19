@@ -1,0 +1,25 @@
+// Zwischenablage: Safari erlaubt das Schreiben nur innerhalb der Geste. Darum entsteht der `ClipboardItem` sofort, das PNG
+// kommt als Promise nach. Jeder Fehler gibt `false` statt zu werfen.
+
+/** Schreibt ein Bild in die Zwischenablage. `png` darf noch laufen, `null` oder ein Fehler dort ergibt `false`. */
+export async function bildKopieren(png: Promise<Blob | null>): Promise<boolean> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false;
+    const item = new ClipboardItem({ 'image/png': png.then((b) => b ?? Promise.reject(new Error('kein Bild'))) });
+    await navigator.clipboard.write([item]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Schreibt einen Text in die Zwischenablage. */
+export async function textKopieren(text: string): Promise<boolean> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return false;
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

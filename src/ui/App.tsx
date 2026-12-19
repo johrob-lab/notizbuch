@@ -499,7 +499,7 @@ export function App() {
   // Abmeldung räumt nur die Seite weg, die sich angemeldet hat, nicht eine, die schon nach ihr kam.
   const askHooks = useMemo<AskHooks>(
     () => ({
-      open: () => askControl.current?.open(),
+      open: (auswahl) => askControl.current?.open(auswahl),
       register: (page) => {
         setAskPage(page);
         return () => setAskPage((now) => (now === page ? null : now));
@@ -661,6 +661,7 @@ export function App() {
                 onSperrenOpen={openSperren}
                 engine={boot.engine}
                 readOnly={boot.settings.device === 'Firmen-PC'}
+                rahmen={boot.settings.device === 'Firmen-PC'}
                 sigma={SMOOTHING[boot.settings.smoothing] ?? SMOOTHING.mittel}
                 prediction={boot.settings.prediction}
                 messung={boot.settings.messung ?? false}
@@ -671,6 +672,7 @@ export function App() {
                 onVollbildAus={() => setVollbild({ an: false })}
                 ask={canAsk ? askHooks : undefined}
                 pruefen={canAsk ? pruefen : undefined}
+                ki={canAsk && askKey && kiModel ? { key: askKey, model: kiModel } : undefined}
               />
             )}
             {route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}
