@@ -7,7 +7,7 @@ import type { Stroke } from '../../src/ink/types';
 import { FAILURE_TEXT, type Usage } from '../../src/ki/claude';
 import { costCents } from '../../src/ki/cost';
 import type { LeseAntwort, leseZeile } from '../../src/lesen/anfrage';
-import type { Marke } from '../../src/lesen/marken';
+import { sichtbareMarken, type Marke } from '../../src/lesen/marken';
 import { ABLEHNUNG_TEXT, LESEN, Mitleser, stiftRuht, type SeitenQuelle } from '../../src/lesen/mitleser';
 import { openLeseSpeicher, type GeleseneZeile, type LeseSpeicher } from '../../src/lesen/speicher';
 import { WOERTERBUCH_PFAD } from '../../src/lesen/woerterbuch';
@@ -1347,6 +1347,91 @@ test('a line waiting in the queue whose strokes only point to themselves stays a
   m.online();
   await bis(() => aufrufe.length === 2);
   expect(aufrufe.map(linie)).toEqual(['a', 'a']);
+});
+
+// Nach dem Umfärben eines Teils einer gelesenen Zeile steht ihre Kopie neben dem Original, das für Rückgängig bleibt. Ein Wort, das die
+// Farbe schon hatte, steht in beiden mit denselben Strichen: Seine Marke ist trotzdem nur einmal zu sehen, und der Text der Zeile geht
+// nur einmal als Kontext mit.
+
+/** Claude liest „Probe Muster“, beide Wörter unsicher. Danach jede Zeile als „Neu“. */
+const probeMuster = (a: Aufruf, nr: number): LeseAntwort =>
+  nr === 1
+    ? {
+        ok: true,
+        lesung: {
+          zeile: 'Probe Muster',
+          woerter: [
+            { nr: 1, text: 'Probe', sicher: false },
+            { nr: 2, text: 'Muster', sicher: false },
+          ],
+          zusammen: [],
+        },
+        usage: USAGE,
+      }
+    : ok(a.n, 'Neu');
+
+/** Zeile 0 mit a und b ist als „Probe Muster“ gelesen, dann wird sie blau: a hatte die Farbe schon, b heißt jetzt x. */
+async function teilweiseUmgefaerbt() {
+  const { m, aufrufe } = await mitleser({ antwort: probeMuster });
+  const s = seite(m);
+  s.schreibe(strich('a', 0, 10));
+  s.schreibe(strich('b', 0, 60));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  const b = s.striche[1];
+  s.striche.splice(1, 1, { ...b, id: 'x', color: 'blau' });
+  m.umziehen(PFAD, { ids: new Map([['a', 'a'], ['b', 'x']]), umbau: KEIN_UMBAU });
+  await bis(() => m.zeilen(PFAD).value.length === 2);
+  return { m, s, aufrufe, b };
+}
+
+/** Die Marken, die die Seite zeigt, wenn diese Striche auf ihr sind: Wort und Striche. */
+const zuSehen = (m: Mitleser, striche: readonly Stroke[]) =>
+  sichtbareMarken(m.zeilen(PFAD).value, { striche: new Set(striche.map((s) => s.id)), bestaetigt: [], ignoriert: new Set(), woerterbuch: [] }).map((x) => [x.text, x.striche.join(' ')]);
+
+test('each mark shows once after a partial recolor', async () => {
+  const { m, s } = await teilweiseUmgefaerbt();
+  expect(zuSehen(m, s.striche)).toEqual([
+    ['Probe', 'a'],
+    ['Muster', 'x'],
+  ]);
+});
+
+test('undo after a partial recolor shows each mark once', async () => {
+  const { m, s, b } = await teilweiseUmgefaerbt();
+  s.striche.splice(1, 1, b); // Rückgängig: wieder b statt x
+  expect(zuSehen(m, s.striche)).toEqual([
+    ['Probe', 'a'],
+    ['Muster', 'b'],
+  ]);
+});
+
+test('the line goes once as context after a partial recolor', async () => {
+  const { s, aufrufe } = await teilweiseUmgefaerbt();
+  s.schreibe(strich('c', 1)); // die Zeile darunter im selben Feld
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 2);
+  expect(linie(aufrufe[1])).toBe('c');
+  expect(kontext(aufrufe[1])).toContain('Zeilen darüber im selben Feld:\n„Probe Muster“\nLies');
+});
+
+test('a line above goes as context only with all its strokes on the page, the same text only once', async () => {
+  const texte: Record<string, string> = { a: 'Probe', b: 'Probe', 'c d': 'Muster Weg' };
+  const { m, aufrufe } = await mitleser({ antwort: (a) => ok(a.n, texte[linie(a)] ?? 'Neu') });
+  const s = seite(m);
+  s.schreibe(strich('a', 0));
+  s.schreibe(strich('b', 1));
+  s.schreibe(strich('c', 2, 10));
+  s.schreibe(strich('d', 2, 60));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => m.zeilen(PFAD).value.length === 3);
+  // d ist radiert: Der Text seiner Zeile stimmt nicht mehr. Zwei Zeilen heißen gleich.
+  s.striche.splice(3, 1);
+  s.schreibe(strich('e', 3));
+  await vi.advanceTimersByTimeAsync(4000);
+  await bis(() => aufrufe.length === 4);
+  expect(linie(aufrufe[3])).toBe('e');
+  expect(kontext(aufrufe[3])).toContain('Zeilen darüber im selben Feld:\n„Probe“\nLies');
 });
 
 // Alte Schrift geht nie an Claude, auch nicht, wenn das Lasso sie in ein anderes Feld oder auf eine andere Seite bringt: Dort hat sie die

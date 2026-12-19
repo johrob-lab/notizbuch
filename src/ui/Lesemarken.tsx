@@ -5,7 +5,7 @@ import type { Umzug } from '../ink/lasso';
 import type { InkSurface } from '../ink/surface';
 import { MM, PAGE_H, PAGE_W, type Bestaetigung, type Page, type PageKind, type Stroke } from '../ink/types';
 import { pageLabel } from '../ki/pageInfo';
-import { sichtbar, veraltet, wortSchluessel, type Marke } from '../lesen/marken';
+import { sichtbareMarken, veraltet, wortSchluessel, type Marke } from '../lesen/marken';
 import { stiftRuht, type Mitleser } from '../lesen/mitleser';
 import type { GeleseneZeile, SeitenKontext } from '../lesen/speicher';
 import { leseFelder, strichBox, ZEILEN, zeilenVon, type LeseFeld } from '../lesen/zeilen';
@@ -371,11 +371,12 @@ type Seite = {
 /**
  * Das Mitlesen auf einer offenen Seite. Die Seite meldet sich beim Mitleser an, sobald sie gelesen ist und geschrieben werden darf,
  * auf einer Seite, auf der mitgelesen wird (`seitenKontext`), und ab, wenn sie geht. Mit „Prüfen“ an bekommt er jeden neuen Strich,
- * und die Seite zeigt die Marken seiner Lesungen, die zu sehen sind (`sichtbar`). Ändern sich die gelesenen Zeilen oder zeigt die
- * Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`). Dasselbe tut jeder Stiftstrich, der
- * in derselben Zeile im oder neben einem bestätigten Wort liegt, auch bei „Prüfen“ aus (`geaenderteWoerter`), und jeder Stiftstrich
- * schließt eine offene Karte. Baut das Lasso Striche um, ziehen die Lesungen mit, auch bei „Prüfen“ aus (`umzug`). Das geht auf jeder
- * Seite an den Mitleser, auch wo nicht mitgelesen wird: So bleibt alte Schrift gesperrt, wohin das Lasso sie bringt.
+ * und die Seite zeigt die Marken seiner Lesungen, die zu sehen sind, jedes Wort einmal (`sichtbareMarken`). Ändern sich die gelesenen
+ * Zeilen oder zeigt die Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`). Dasselbe tut
+ * jeder Stiftstrich, der in derselben Zeile im oder neben einem bestätigten Wort liegt, auch bei „Prüfen“ aus (`geaenderteWoerter`),
+ * und jeder Stiftstrich schließt eine offene Karte. Baut das Lasso Striche um, ziehen die Lesungen mit, auch bei „Prüfen“ aus
+ * (`umzug`). Das geht auf jeder Seite an den Mitleser, auch wo nicht mitgelesen wird: So bleibt alte Schrift gesperrt, wohin das Lasso
+ * sie bringt.
  */
 export function useMitlesen(o: Seite) {
   const kontext = seitenKontext(o.layout.kind, o.layout.key, o.meta);
@@ -411,7 +412,7 @@ export function useMitlesen(o: Seite) {
   const marken = useMemo((): Gezeigt[] => {
     if (!zeigt || !seite || !zeilen.length) return [];
     const da = { striche: new Set(seite.strokes.map((s) => s.id)), bestaetigt: seite.bestaetigt ?? [], ignoriert, woerterbuch };
-    return zeilen.flatMap((z) => sichtbar(z.marken, da).map((m) => ({ ...m, zeile: z.text })));
+    return sichtbareMarken(zeilen, da);
   }, [zeigt, seite, zeilen, ignoriert, woerterbuch]);
 
   // Was die Griffe der Fläche brauchen, immer der neueste Stand. `leser` bekommt die Striche, nur bei „Prüfen“ an. Der Kontext bleibt

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Lesung } from '../../src/lesen/anfrage';
-import { markenAus, sichtbar, veraltet, woerterDerLesung, wortSchluessel, type Marke } from '../../src/lesen/marken';
+import { markenAus, sichtbar, sichtbareMarken, veraltet, woerterDerLesung, wortSchluessel, type Marke } from '../../src/lesen/marken';
 import { strichSchluessel } from '../../src/lesen/schluessel';
 import type { Zeile } from '../../src/lesen/zeilen';
 
@@ -76,4 +76,25 @@ test('ein Fehler mit Wort aus dem Wörterbuch fällt weg, ein unsicheres Wort bl
   const u = marke('Muster', 'unsicher', ['b']);
   expect(sichtbar([f, u], { ...frei, woerterbuch: ['muster'] })).toEqual([u]);
   expect(sichtbar([f], { ...frei, woerterbuch: [' MUSTER '] })).toEqual([]);
+});
+
+test('sichtbareMarken zeigt jedes Wort einmal: Haben zwei Zeilen eine Marke mit demselben Schlüssel, zählt die neueste', () => {
+  // Nach dem Umfärben steht die Kopie der Zeile hinter ihrem Original: a hatte die Farbe schon, aus b wurde x.
+  const original = { text: 'Probe Muster', marken: [marke('Probe', 'unsicher', ['a']), marke('Muster', 'fehler', ['b'])] };
+  const kopie = { text: 'Probe Muster (Kopie)', marken: [marke('Probe', 'unsicher', ['a']), marke('Muster', 'fehler', ['x'])] };
+  const zeilen = [original, kopie];
+  const zuSehen = (o: Partial<Parameters<typeof sichtbareMarken>[1]>) => sichtbareMarken(zeilen, { ...frei, ...o }).map((m) => [m.text, m.striche.join(' '), m.zeile]);
+  expect(zuSehen({ striche: new Set(['a', 'x']) })).toEqual([
+    ['Probe', 'a', 'Probe Muster (Kopie)'],
+    ['Muster', 'x', 'Probe Muster (Kopie)'],
+  ]);
+  // Rückgängig: b ist wieder da. a zählt weiter aus der Kopie und steht an der Stelle, an der es zuerst kam.
+  expect(zuSehen({ striche: new Set(['a', 'b']) })).toEqual([
+    ['Probe', 'a', 'Probe Muster (Kopie)'],
+    ['Muster', 'b', 'Probe Muster'],
+  ]);
+  // Bestätigte und ignorierte Wörter und das Wörterbuch gelten wie bei `sichtbar`.
+  expect(zuSehen({ striche: new Set(['a', 'x']), bestaetigt: [{ wort: 'Probe', zeile: 'z', striche: ['a'] }] })).toEqual([['Muster', 'x', 'Probe Muster (Kopie)']]);
+  expect(zuSehen({ striche: new Set(['a', 'x']), ignoriert: new Set(['x']) })).toEqual([['Probe', 'a', 'Probe Muster (Kopie)']]);
+  expect(zuSehen({ striche: new Set(['a', 'x']), woerterbuch: ['muster'] })).toEqual([['Probe', 'a', 'Probe Muster (Kopie)']]);
 });

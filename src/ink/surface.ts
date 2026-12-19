@@ -9,6 +9,7 @@ import {
   ablageVon,
   auswahlBox,
   auswahlIn,
+  bestaetigungenUmfaerben,
   bestaetigungenUmziehen,
   einfuegeUmbau,
   freiVonKarten,
@@ -797,9 +798,9 @@ export class InkSurface {
   /**
    * Färbt die Auswahl um, in einem Schritt für Rückgängig. Nur Striche, deren Farbe sich ändert (nicht der Bleistift, nicht einer,
    * der die Farbe schon hat), werden neue Striche mit neuer `id`, jeder an der Stelle seines alten. Ihre Zeit bleibt, sie bleiben ja
-   * in ihrem Feld. Ihre bestätigten Wörter kommen mit den neuen Ids dazu, auch eines, dessen übrige Striche die Farbe schon hatten (siehe
-   * `auswahlErsetzen`). Die alten bleiben für Rückgängig stehen (in die Datei kommen nur die, deren Striche alle da sind). Die Auswahl
-   * bleibt, mit den neuen Ids. Ändert sich nichts, gibt es keinen Schritt.
+   * in ihrem Feld. Ihre bestätigten Wörter kommen mit den neuen Ids dazu, auch eines, dessen übrige Striche die Farbe schon hatten oder
+   * nicht ausgewählt waren (siehe `auswahlErsetzen`). Die alten bleiben für Rückgängig stehen (in die Datei kommen nur die, deren
+   * Striche alle da sind). Die Auswahl bleibt, mit den neuen Ids. Ändert sich nichts, gibt es keinen Schritt.
    */
   auswahlFarbe(c: InkColor): void {
     const a = this.auswahl;
@@ -2083,7 +2084,9 @@ export class InkSurface {
    * Setzt die umgebauten Striche (`striche`, je zu einem Strich aus `alt`) an die Stellen ihrer alten, in einem Schritt für Rückgängig.
    * Ihre bestätigten Wörter kommen mit den neuen Ids dazu. Die Auswahl `a` bleibt, mit den neuen Ids. Gemeldet mit `onUmzug` (nach
    * `umbau`) vor `onChange`. Bestätigungen und Meldung gelten für die ganze Auswahl: Ein Strich, der gleich blieb (umgefärbt, er hatte
-   * die Farbe aber schon), zeigt auf sich selbst. So geht ein Wort oder eine Zeile ganz mit, auch wenn nur ein Teil neu ist.
+   * die Farbe aber schon), zeigt auf sich selbst. So geht ein Wort oder eine Zeile ganz mit, auch wenn nur ein Teil neu ist. Bleibt
+   * jeder Strich an seinem Ort (Umfärben), gilt das für die Bestätigungen auch über die Auswahl hinaus: Ein Wort, von dem nur ein Teil
+   * ausgewählt war, bleibt dasselbe Wort und bleibt bestätigt (`bestaetigungenUmfaerben`).
    */
   private auswahlErsetzen(a: { ids: string[] }, alt: readonly Stroke[], { striche, ids }: { striche: Stroke[]; ids: Map<string, string> }, umbau: Umbau): void {
     const neu = new Map(alt.map((s, i) => [s.id, striche[i]]));
@@ -2094,7 +2097,10 @@ export class InkSurface {
     });
     const alle = new Map(a.ids.map((id) => [id, ids.get(id) ?? id]));
     // Nur Wörter mit einem neuen Strich bekommen eine Bestätigung dazu: Die übrigen stehen schon so in der Liste.
-    const dazu = bestaetigungenUmziehen(this.bestaetigt.filter((b) => b.striche.some((id) => ids.has(id))), alle);
+    const amOrt = umbau.dx === 0 && umbau.dy === 0 && umbau.k === 1;
+    const dazu = amOrt
+      ? bestaetigungenUmfaerben(this.bestaetigt, ids, before)
+      : bestaetigungenUmziehen(this.bestaetigt.filter((b) => b.striche.some((id) => ids.has(id))), alle);
     // Woher die Striche mit neuer Zeit kommen (in ein anderes Feld gezogen): Alte Schrift bleibt so beim Mitlesen gesperrt.
     this.lassoSchritt(before, dazu, [...alle.values()], { ids: alle, umbau, herkunft: herkunftVon(alt, striche, this.opts.pfad ?? '') });
   }

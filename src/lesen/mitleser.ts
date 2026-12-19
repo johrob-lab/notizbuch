@@ -78,16 +78,17 @@ type Faellig = { path: string; ids: Set<string>; stand?: Stand };
  */
 type Sperre = { t: number; alt: number; frei: boolean; pfad: string };
 /**
- * Eine Zeile in der Warteschlange mit allem für die Anfrage, `label` ist der Name ihres Feldes. `eintrag` ist der geladene Eintrag ihrer
- * Seite: Eine Zeile kommt erst in die Schlange, wenn er sich laden ließ, so beruhen Text darüber und Speichern nie auf einem leeren
- * Ersatz. `epoche` zählt das Ausschalten: Was davor kam, gilt danach nicht mehr. `stoerungen` zählt, wie oft Claude bei ihr gestört
- * oder überlastet war (`unavailable`), nur im Programm.
+ * Eine Zeile in der Warteschlange mit allem für die Anfrage, `label` ist der Name ihres Feldes. `seite` sind die Ids der Striche, die
+ * auf der Seite waren, als die Zeile entstand. `eintrag` ist der geladene Eintrag ihrer Seite: Eine Zeile kommt erst in die Schlange,
+ * wenn er sich laden ließ, so beruhen Text darüber und Speichern nie auf einem leeren Ersatz. `epoche` zählt das Ausschalten: Was davor
+ * kam, gilt danach nicht mehr. `stoerungen` zählt, wie oft Claude bei ihr gestört oder überlastet war (`unavailable`), nur im Programm.
  */
 type Auftrag = {
   path: string;
   zeile: Zeile;
   schluessel: string;
   striche: Stroke[];
+  seite: ReadonlySet<string>;
   label: string;
   kontext: SeitenKontext;
   eintrag: SeitenEintrag;
@@ -810,6 +811,7 @@ export class Mitleser {
     }
     const gelesen = new Set(eintrag.zeilen.map((z) => z.schluessel));
     const gesperrt = this.#gesperrt(f.path, eintrag);
+    const seite = new Set(nachId.keys());
     const auftraege: Auftrag[] = [];
     for (const zeile of zeilenVon(stand.strokes, stand.felder)) {
       if (!zeile.striche.some((id) => f.ids.has(id))) continue;
@@ -820,7 +822,7 @@ export class Mitleser {
       // Lasso aus solcher Schrift hierher brachte (gesperrte Zeit).
       if (!striche.every((s) => this.#freigegeben(s.t) && !gesperrt.has(s.t))) continue;
       const label = stand.felder.find((x) => x.id === zeile.feld)?.label ?? '';
-      auftraege.push({ path: f.path, zeile, schluessel, striche, label, kontext: stand.kontext, eintrag, epoche: this.#epoche, stoerungen: 0 });
+      auftraege.push({ path: f.path, zeile, schluessel, striche, seite, label, kontext: stand.kontext, eintrag, epoche: this.#epoche, stoerungen: 0 });
     }
     return auftraege;
   }
@@ -925,12 +927,22 @@ export class Mitleser {
     const bild = await this.#bild(a.zeile, a.striche);
     if (bild === null) return null;
     const woerterbuch = await this.#frischesWoerterbuch();
-    // Die Zeilen darüber im selben Feld, von oben nach unten. Eine ältere Lesung derselben Zeile gehört nicht dazu.
+    // Die Zeilen darüber im selben Feld, von oben nach unten. Eine ältere Lesung derselben Zeile gehört nicht dazu, ebenso eine, von
+    // deren Strichen einer nicht mehr auf der Seite ist: Ihr Text stimmt nicht mehr, oder sie ist das Original einer umgefärbten Zeile,
+    // das für Rückgängig bleibt (siehe `umziehen`). Derselbe Text geht nur einmal mit, an seiner untersten Stelle.
     const darueber = a.eintrag.zeilen
-      .filter((z) => z.feld === a.zeile.feld && z.box[1] < a.zeile.box[1] && z.text.trim() !== '' && !z.striche.some((id) => a.zeile.striche.includes(id)))
+      .filter(
+        (z) =>
+          z.feld === a.zeile.feld &&
+          z.box[1] < a.zeile.box[1] &&
+          z.text.trim() !== '' &&
+          z.striche.every((id) => a.seite.has(id)) &&
+          !z.striche.some((id) => a.zeile.striche.includes(id)),
+      )
       .sort((x, y) => x.box[1] - y.box[1])
-      .map((z) => z.text);
-    const kontext = kontextText({ ...a.kontext, feld: a.label }, darueber, a.zeile.woerter.length);
+      .map((z) => z.text.trim());
+    const einmal = darueber.filter((text, i) => darueber.lastIndexOf(text) === i);
+    const kontext = kontextText({ ...a.kontext, feld: a.label }, einmal, a.zeile.woerter.length);
     return leseAnfrage({ model: this.#model, woerterbuch, kontext, bild });
   }
 

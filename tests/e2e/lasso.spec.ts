@@ -2,8 +2,10 @@ import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { feldVon } from '../../src/ink/lasso';
 import { serializePage } from '../../src/ink/svg';
 import type { Bestaetigung, Stroke } from '../../src/ink/types';
+import type { GeleseneZeile, SeitenEintrag } from '../../src/lesen/speicher';
 import { tagLayout } from '../../src/pages/layouts';
 import { bringToForeground, lastHead, openSeeded, queued } from './helpers/app';
+import { mockClaude, type ClaudeMock } from './helpers/claude';
 import { inkNear, palm, pen, touch, twoFingerTap, viewOf, type PathPoint } from './helpers/pointer';
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben (zum Beispiel eine Ausnahme beim Zeichnen). */
@@ -202,6 +204,164 @@ test('a colour keeps a confirmed word whose other stroke already had the colour'
   expect((await auswahl(page))!.ids).toEqual([a.id, 'b']);
   // Das Wort geht ganz mit: mit der neuen Id von a und mit b, das schon blau war und bleibt, wie es ist.
   await expect.poll(async () => (await queued(page))[TAG]).toContain(`{"wort":"Probe","zeile":"Probe","striche":["${a.id}","b"]}`);
+});
+
+// Teilweise umgefärbt: Ein Teil der gelesenen Zeile hatte die Farbe schon. Mit Schlüssel liest das iPad mit, Claude antwortet nur aus
+// dem Mock. Die Zeile steht schon gelesen im Speicher des Mitlesens, ihre Striche sind von früher: An Claude geht nichts.
+
+/** Eine Zeile im Feld Notizen: „Probe“ (p, schon blau), „Muster“ (q) und „Beispiel“ aus r (schon blau) und s. */
+const P = strich('p', 100, 956, { color: 'blau' });
+const Q = strich('q', 200, 956);
+const R = strich('r', 300, 956, { color: 'blau' });
+const S = strich('s', 370, 956);
+const UM_ZEILE: PathPoint[] = [[80, 940], [450, 940], [450, 995], [80, 995], [80, 940]];
+/** Nur um s, nicht um r. */
+const UM_S: PathPoint[] = [[365, 940], [450, 940], [450, 995], [365, 995], [365, 940]];
+/** „Beispiel“ ist bestätigt. */
+const BEISPIEL: Bestaetigung = { wort: 'Beispiel', zeile: 'Probe Muster Beispiel', striche: ['r', 's'] };
+/** So hat Claude die Zeile gelesen: alle drei Wörter unsicher. Die Rahmen sind die der Striche samt halber Breite. */
+const GELESEN: GeleseneZeile = {
+  schluessel: 'p q r s',
+  feld: 'notizen',
+  box: [99.4, 955.4, 331.2, 21.2],
+  text: 'Probe Muster Beispiel',
+  striche: ['p', 'q', 'r', 's'],
+  woerter: ['p', 'q', 'r s'],
+  marken: [
+    { striche: ['p'], box: [99.4, 955.4, 61.2, 21.2], text: 'Probe', art: 'unsicher' },
+    { striche: ['q'], box: [199.4, 955.4, 61.2, 21.2], text: 'Muster', art: 'unsicher' },
+    { striche: ['r', 's'], box: [299.4, 955.4, 131.2, 21.2], text: 'Beispiel', art: 'unsicher' },
+  ],
+};
+
+/** Schreibt den Eintrag des Tags in den Speicher des Mitlesens, die IndexedDB `notizbuch-lesen`, die die App angelegt hat. */
+const legeLesungAb = (page: Page, eintrag: SeitenEintrag) =>
+  page.evaluate(
+    ([pfad, e]) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('notizbuch-lesen');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('seiten', 'readwrite');
+          tx.objectStore('seiten').put(e, pfad);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => {
+            db.close();
+            reject(tx.error);
+          };
+        };
+      }),
+    [TAG, eintrag] as const,
+  );
+/** Wie viele gelesene Zeilen der Tag im Speicher des Mitlesens hat, nur gelesen. */
+const gelesenGespeichert = (page: Page) =>
+  page.evaluate(
+    (pfad) =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('notizbuch-lesen');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db.transaction('seiten', 'readonly').objectStore('seiten').get(pfad);
+          request.onerror = () => {
+            db.close();
+            reject(request.error);
+          };
+          request.onsuccess = () => {
+            db.close();
+            resolve(request.result?.zeilen.length ?? 0);
+          };
+        };
+      }),
+    TAG,
+  );
+/** Die Wörter unter den Marken des Mitlesens, wie sie auf der Seite stehen. */
+const markenTexte = (page: Page) => page.locator('.lesemarken [data-art]').evaluateAll((els) => els.map((el) => el.getAttribute('data-wort')));
+/** Die Anfragen, mit denen die App eine Zeile lesen lässt. */
+const lesungen = (claude: ClaudeMock) => claude.requests.filter((r) => r.body?.tools?.some((t: { name: string }) => t.name === 'lesung'));
+
+/**
+ * Öffnet den Tag mit der Zeile aus P, Q, R und S am iPad mit Schlüssel, „Beispiel“ bestätigt, die Zeile schon gelesen (`GELESEN`). Den
+ * Eintrag des Tags liest der Mitleser erst, wenn der Tag aufgeht: Darum steht die App zuerst auf dem nächsten Tag, bis er mitliest.
+ */
+async function gelesenerTag(page: Page): Promise<ClaudeMock> {
+  const claude = await mockClaude(page);
+  await openSeeded(page, NEXT_DAY, { settings: { kiKey: 'sk-ant-test-0000' }, files: { [TAG]: seite([P, Q, R, S], [BEISPIEL]) } });
+  await expect(page.locator('.lesemarken')).toHaveCount(1);
+  await legeLesungAb(page, { zeilen: [GELESEN], ignoriert: [] });
+  await page.evaluate((h) => {
+    window.location.hash = h;
+  }, DAY);
+  await waitForDay(page, '2026-10-29');
+  // „Probe“ und „Muster“ sind markiert, „Beispiel“ ist bestätigt.
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  return claude;
+}
+
+/** Die ganze Zeile wird blau: p und r hatten die Farbe schon und bleiben, q und s bekommen neue Ids. Die Lesung zieht mit. */
+async function zeileBlau(page: Page): Promise<Stroke[]> {
+  await lasso(page);
+  await pen(page).stroke(UM_ZEILE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['p', 'q', 'r', 's']);
+  await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
+  const striche = await currentStrokes(page);
+  expect(striche.map((s) => [['p', 'r'].includes(s.id), s.color])).toEqual([
+    [true, 'blau'],
+    [false, 'blau'],
+    [true, 'blau'],
+    [false, 'blau'],
+  ]);
+  // Die Kopie der Zeile steht neben dem Original, das für Rückgängig bleibt.
+  await expect.poll(() => gelesenGespeichert(page)).toBe(2);
+  return striche;
+}
+
+test('each mark shows once after a partial recolor', async ({ page }) => {
+  const claude = await gelesenerTag(page);
+  const [, , , s] = await zeileBlau(page);
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  // Auch nach Speichern und Neuladen. „Beispiel“ bleibt bestätigt, mit r und der neuen Id von s, und seine Marke bleibt weg.
+  const beispiel = { ...BEISPIEL, striche: ['r', s.id] };
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(JSON.stringify(beispiel));
+  await page.reload();
+  await waitForDay(page, '2026-10-29');
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toEqual([beispiel]);
+  expect(lesungen(claude)).toHaveLength(0);
+});
+
+test('undo after a partial recolor shows each mark once', async ({ page }) => {
+  const claude = await gelesenerTag(page);
+  await zeileBlau(page);
+  await button(page, 'Rückgängig').click();
+  expect(await strokeIds(page)).toEqual(['p', 'q', 'r', 's']);
+  // Wieder je Wort eine Marke, „Beispiel“ bleibt bestätigt, auch in der gespeicherten Seite.
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(JSON.stringify(BEISPIEL));
+  expect(lesungen(claude)).toHaveLength(0);
+});
+
+test('a partly recoloured confirmed word stays confirmed', async ({ page }) => {
+  const claude = await gelesenerTag(page);
+  // Nur s wird ausgewählt und blau, r hatte die Farbe schon: Das ganze Wort ist jetzt blau.
+  await lasso(page);
+  await pen(page).stroke(UM_S);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['s']);
+  await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
+  const s = (await currentStrokes(page))[3];
+  expect([s.id === 's', s.color]).toEqual([false, 'blau']);
+  // Gespeichert und neu geladen bleibt „Beispiel“ bestätigt, mit r und der neuen Id von s, und seine Marke bleibt weg.
+  const beispiel = { ...BEISPIEL, striche: ['r', s.id] };
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(JSON.stringify(beispiel));
+  await page.reload();
+  await waitForDay(page, '2026-10-29');
+  expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toEqual([beispiel]);
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  expect(lesungen(claude)).toHaveLength(0);
 });
 
 test('a pen tap outside ends the selection, a new loop replaces it, a loop around nothing selects nothing', async ({ page }) => {

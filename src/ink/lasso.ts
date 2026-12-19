@@ -221,6 +221,17 @@ export function bestaetigungenUmziehen(liste: readonly Bestaetigung[], ids: Read
   return liste.filter((b) => b.striche.every((id) => ids.has(id))).map((b) => ({ ...b, striche: b.striche.map((id) => ids.get(id) as string) }));
 }
 
+/**
+ * Die Bestätigungen, die nach dem Umfärben mit den neuen Ids dazukommen. `ids` ordnet nur den umgefärbten Strichen ihre neuen zu,
+ * `seite` sind die Striche der Seite davor. Dazu kommt jedes Wort mit einem umgefärbten Strich, dessen Striche alle auf der Seite sind:
+ * Umfärben lässt jeden Strich an seinem Ort, so bleibt es dasselbe Wort, auch wenn ein Teil die Farbe schon hatte oder nicht ausgewählt
+ * war. Die Liste zieht mit allen Strichen der Seite um, die übrigen zeigen auf sich selbst.
+ */
+export function bestaetigungenUmfaerben(liste: readonly Bestaetigung[], ids: ReadonlyMap<string, string>, seite: readonly Stroke[]): Bestaetigung[] {
+  const alle = new Map(seite.map((s) => [s.id, ids.get(s.id) ?? s.id]));
+  return bestaetigungenUmziehen(liste.filter((b) => b.striche.some((id) => ids.has(id))), alle);
+}
+
 /** Schlüssel mit den neuen Ids, `null`, wenn eine Id nicht umgezogen ist. */
 export function schluesselUmziehen(schluessel: string, ids: ReadonlyMap<string, string>): string | null {
   const neu: string[] = [];

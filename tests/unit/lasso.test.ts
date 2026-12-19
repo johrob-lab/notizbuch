@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, herkunftVon, KEIN_UMBAU, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
+import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmfaerben, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, herkunftVon, KEIN_UMBAU, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
 import { storedForm } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 
@@ -183,6 +183,14 @@ test('herkunftVon keeps the new time', () => {
 test('bestaetigungenUmziehen moves only words whose strokes all moved', () => {
   const liste = [{ wort: 'Probe', zeile: 'Probe Muster', striche: ['a', 'b'] }, { wort: 'Muster', zeile: 'Probe Muster', striche: ['b', 'c'] }];
   expect(bestaetigungenUmziehen(liste, new Map([['a', 'x'], ['b', 'y']]))).toEqual([{ wort: 'Probe', zeile: 'Probe Muster', striche: ['x', 'y'] }]);
+});
+
+test('bestaetigungenUmfaerben keeps a partly recoloured word with the new ids, its other strokes point to themselves', () => {
+  const seite = ['a', 'b', 'c', 'd'].map((id) => strich(id, [[1, 1]]));
+  const probe = { wort: 'Probe', zeile: 'Probe Muster Weg', striche: ['a', 'b'] }; // nur b wurde umgefärbt
+  const muster = { wort: 'Muster', zeile: 'Probe Muster Weg', striche: ['c'] }; // nicht umgefärbt: steht schon so in der Liste
+  const weg = { wort: 'Weg', zeile: 'Probe Muster Weg', striche: ['b', 'z'] }; // z ist nicht auf der Seite
+  expect(bestaetigungenUmfaerben([probe, muster, weg], new Map([['b', 'y']]), seite)).toEqual([{ ...probe, striche: ['a', 'y'] }]);
 });
 
 test('schluesselUmziehen maps a key only when all its ids moved', () => {
