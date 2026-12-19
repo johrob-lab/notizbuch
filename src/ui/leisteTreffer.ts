@@ -1,3 +1,5 @@
+import type { Kasten } from '../ink/bounds';
+
 // Wohin ein Stifttipp an der Werkzeugleiste gehört. Die Knöpfe sind 44 x 44, rundherum hat die Leiste Ränder (oben und unten 8
 // Punkte), Abstände und Trennlinien, die zu keinem Knopf gehören. Ein Stifttipp dort zählt für den nächsten Knopf, wenn er nah genug
 // liegt. Gleich unter der Leiste beginnt die Seite: Ein Tipp im Schutzstreifen dort zählt, als läge er auf der Unterkante der Leiste.
@@ -7,9 +9,6 @@
 export const LEISTE_TREFFER_PX = 16;
 /** So hoch (Punkte) ist der Schutzstreifen unter der Unterkante der Leiste. */
 export const SCHUTZSTREIFEN_PX = 12;
-
-/** Ein Rechteck in Bildschirmpunkten. `DOMRect` passt dazu. */
-export type Kasten = { left: number; top: number; right: number; bottom: number };
 
 /** Wie weit ein Punkt von einem Rechteck entfernt ist, 0 auf ihm (Ränder eingeschlossen). */
 function abstand(k: Kasten, x: number, y: number): number {

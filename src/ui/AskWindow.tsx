@@ -21,6 +21,7 @@ import { keepFocusAfterTap, watchHand } from './palmGuard';
 import { LeseText } from './LeseText';
 import { useActivation, type Pressable } from './pointerBits';
 import { AUSWAHL_OHNE_BILD } from './texts';
+import { unterDieLeiste } from './unterDerLeiste';
 import { KOPIE_WARTEN_MS, useKopie } from './useKopie';
 
 // Das Fenster „Frag Claude“: eine Frage tippen oder diktieren, die offene Seite mitschicken, die Antwort lesen. Es gehört der App,
@@ -184,35 +185,17 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
     return watchHand(el, () => gateNow.current);
   }, []);
 
-  // Die Oberkante liegt unter der letzten Zeile der Werkzeugleiste. Unter 744 Punkten Breite bricht sie um und ist höher als eine
-  // Zeile. Gemessen wird beim Öffnen, bei jeder Größenänderung der Leiste oder des Fensters und nach jedem Zeichnen (die Leiste
-  // gehört der Seite und wird beim Blättern neu gebaut).
-  const barWatch = useRef<{ bar: Element; observer: ResizeObserver } | null>(null);
-  const placeBelowBar = () => {
-    const el = root.current;
-    const bar = el?.parentElement?.querySelector('.leiste');
-    if (!el) return;
-    if (!bar) {
-      el.style.removeProperty('--frag-oben');
-      return;
-    }
-    const gap = 8;
-    el.style.setProperty('--frag-oben', `${Math.ceil(bar.getBoundingClientRect().bottom - el.parentElement!.getBoundingClientRect().top + gap)}px`);
-    if (typeof ResizeObserver === 'undefined' || barWatch.current?.bar === bar) return;
-    barWatch.current?.observer.disconnect();
-    const observer = new ResizeObserver(placeBelowBar);
-    observer.observe(bar);
-    barWatch.current = { bar, observer };
-  };
+  // Die Oberkante liegt unter der letzten Zeile der Werkzeugleiste (`unterDieLeiste`). Gemessen wird beim Öffnen, bei jeder
+  // Größenänderung der Leiste oder des Fensters und nach jedem Zeichnen (die Leiste gehört der Seite und wird beim Blättern neu gebaut).
+  const unterLeiste = useRef<ReturnType<typeof unterDieLeiste> | null>(null);
   useLayoutEffect(() => {
-    window.addEventListener('resize', placeBelowBar);
+    unterLeiste.current = unterDieLeiste(root.current!);
     return () => {
-      window.removeEventListener('resize', placeBelowBar);
-      barWatch.current?.observer.disconnect();
-      barWatch.current = null;
+      unterLeiste.current?.();
+      unterLeiste.current = null;
     };
   }, []);
-  useLayoutEffect(placeBelowBar);
+  useLayoutEffect(() => unterLeiste.current?.messen());
 
   // Den Fokus ins Feld, und er bleibt dort, auch wenn der Browser nach dem Tipp noch die Maustaste auf dem Knopf meldet.
   const keeping = useRef<(() => void) | null>(null);
@@ -230,7 +213,7 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
       open: (mitAuswahl) => {
         const el = root.current;
         if (el) el.hidden = false;
-        placeBelowBar();
+        unterLeiste.current?.messen();
         focusField();
         setOpen(true);
         if (mitAuswahl) {
@@ -333,12 +316,17 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
     try {
       // Die Seite wird gelesen (oder das Bild der Auswahl fertig), während die Kopie auffrischt. „Stopp“ wirkt sofort, auch wenn eines
       // davon hängt.
+      const gefragt = sending ? questionWithPage(sending, text) : zurAuswahl ? questionWithSelection(zurAuswahl, text) : Promise.resolve(turn.sent);
+      // Scheitert das Auffrischen, gilt die Kopie, wie sie ist. Auch wenn niemand darauf wartet (ohne Bild der Auswahl, siehe unten),
+      // bleibt so keine Ablehnung ohne Abnehmer.
+      const kopieFrisch = atMost(gehirn.auffrischen(), KOPIE_WARTEN_MS).catch(() => undefined);
+      // Fehlt das Bild der Auswahl, steht die Fehlerzeile sofort: Die Frage geht ohnehin nicht hinaus, die Kopie braucht niemand.
       const ready = await untilStopped(
         stop.signal,
-        Promise.all([
-          sending ? questionWithPage(sending, text) : zurAuswahl ? questionWithSelection(zurAuswahl, text) : turn.sent,
-          atMost(gehirn.auffrischen(), KOPIE_WARTEN_MS),
-        ]),
+        gefragt.then(async (satz): Promise<[SentTurn | null]> => {
+          if (satz !== null) await kopieFrisch;
+          return [satz];
+        }),
       );
       if (talk.current !== mine) return;
       if (ready === null) return giveBack(); // „Stopp“, bevor etwas hinausging

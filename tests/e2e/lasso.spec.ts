@@ -1,9 +1,12 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { feldVon } from '../../src/ink/lasso';
+import { feldVon, RAHMEN_PX } from '../../src/ink/lasso';
 import { serializePage } from '../../src/ink/svg';
 import type { Bestaetigung, Stroke } from '../../src/ink/types';
+import type { GeleseneZeile } from '../../src/lesen/speicher';
 import { tagLayout } from '../../src/pages/layouts';
 import { bringToForeground, lastHead, openSeeded, queued } from './helpers/app';
+import { mockClaude, type ClaudeMock } from './helpers/claude';
+import { gelesenGespeichert, legeLesungAb } from './helpers/lesespeicher';
 import { inkNear, palm, pen, touch, twoFingerTap, viewOf, type PathPoint } from './helpers/pointer';
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben (zum Beispiel eine Ausnahme beim Zeichnen). */
@@ -202,6 +205,138 @@ test('a colour keeps a confirmed word whose other stroke already had the colour'
   expect((await auswahl(page))!.ids).toEqual([a.id, 'b']);
   // Das Wort geht ganz mit: mit der neuen Id von a und mit b, das schon blau war und bleibt, wie es ist.
   await expect.poll(async () => (await queued(page))[TAG]).toContain(`{"wort":"Probe","zeile":"Probe","striche":["${a.id}","b"]}`);
+});
+
+// Teilweise umgefärbt: Ein Teil der gelesenen Zeile hatte die Farbe schon. Mit Schlüssel liest das iPad mit, Claude antwortet nur aus
+// dem Mock. Die Zeile steht schon gelesen im Speicher des Mitlesens, ihre Striche sind von früher: An Claude geht nichts.
+
+/** Eine Zeile im Feld Notizen: „Probe“ (p, schon blau), „Muster“ (q) und „Beispiel“ aus r (schon blau) und s. */
+const P = strich('p', 100, 956, { color: 'blau' });
+const Q = strich('q', 200, 956);
+const R = strich('r', 300, 956, { color: 'blau' });
+const S = strich('s', 370, 956);
+const UM_ZEILE: PathPoint[] = [[80, 940], [450, 940], [450, 995], [80, 995], [80, 940]];
+/** Nur um s, nicht um r. */
+const UM_S: PathPoint[] = [[365, 940], [450, 940], [450, 995], [365, 995], [365, 940]];
+/** „Beispiel“ ist bestätigt. */
+const BEISPIEL: Bestaetigung = { wort: 'Beispiel', zeile: 'Probe Muster Beispiel', striche: ['r', 's'] };
+/** So hat Claude die Zeile gelesen: alle drei Wörter unsicher. Die Rahmen sind die der Striche samt halber Breite. */
+const GELESEN: GeleseneZeile = {
+  schluessel: 'p q r s',
+  feld: 'notizen',
+  box: [99.4, 955.4, 331.2, 21.2],
+  text: 'Probe Muster Beispiel',
+  striche: ['p', 'q', 'r', 's'],
+  woerter: ['p', 'q', 'r s'],
+  marken: [
+    { striche: ['p'], box: [99.4, 955.4, 61.2, 21.2], text: 'Probe', art: 'unsicher' },
+    { striche: ['q'], box: [199.4, 955.4, 61.2, 21.2], text: 'Muster', art: 'unsicher' },
+    { striche: ['r', 's'], box: [299.4, 955.4, 131.2, 21.2], text: 'Beispiel', art: 'unsicher' },
+  ],
+};
+
+/** Die Wörter unter den Marken des Mitlesens, wie sie auf der Seite stehen. */
+const markenTexte = (page: Page) => page.locator('.lesemarken [data-art]').evaluateAll((els) => els.map((el) => el.getAttribute('data-wort')));
+/** Die Anfragen, mit denen die App eine Zeile lesen lässt. */
+const lesungen = (claude: ClaudeMock) => claude.requests.filter((r) => r.body?.tools?.some((t: { name: string }) => t.name === 'lesung'));
+
+/**
+ * Öffnet den Tag mit der Zeile aus P, Q, R und S am iPad mit Schlüssel, „Beispiel“ bestätigt, die Zeile schon gelesen (`GELESEN`). Den
+ * Eintrag des Tags liest der Mitleser erst, wenn der Tag aufgeht: Darum steht die App zuerst auf dem nächsten Tag, bis er mitliest.
+ */
+async function gelesenerTag(page: Page): Promise<ClaudeMock> {
+  const claude = await mockClaude(page);
+  await openSeeded(page, NEXT_DAY, { settings: { kiKey: 'sk-ant-test-0000' }, files: { [TAG]: seite([P, Q, R, S], [BEISPIEL]) } });
+  await expect(page.locator('.lesemarken')).toHaveCount(1);
+  await legeLesungAb(page, TAG, { zeilen: [GELESEN], ignoriert: [] });
+  await page.evaluate((h) => {
+    window.location.hash = h;
+  }, DAY);
+  await waitForDay(page, '2026-10-29');
+  // „Probe“ und „Muster“ sind markiert, „Beispiel“ ist bestätigt.
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  return claude;
+}
+
+/** Die ganze Zeile wird blau: p und r hatten die Farbe schon und bleiben, q und s bekommen neue Ids. Die Lesung zieht mit. */
+async function zeileBlau(page: Page): Promise<Stroke[]> {
+  await lasso(page);
+  await pen(page).stroke(UM_ZEILE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['p', 'q', 'r', 's']);
+  await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
+  const striche = await currentStrokes(page);
+  expect(striche.map((s) => [['p', 'r'].includes(s.id), s.color])).toEqual([
+    [true, 'blau'],
+    [false, 'blau'],
+    [true, 'blau'],
+    [false, 'blau'],
+  ]);
+  // Die Kopie der Zeile steht neben dem Original, das für Rückgängig bleibt.
+  await expect.poll(() => gelesenGespeichert(page, TAG)).toBe(2);
+  return striche;
+}
+
+test('each mark shows once after a partial recolor', async ({ page }) => {
+  const claude = await gelesenerTag(page);
+  const [, , , s] = await zeileBlau(page);
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  // Auch nach Speichern und Neuladen. „Beispiel“ bleibt bestätigt, mit r und der neuen Id von s, und seine Marke bleibt weg.
+  const beispiel = { ...BEISPIEL, striche: ['r', s.id] };
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(JSON.stringify(beispiel));
+  await page.reload();
+  await waitForDay(page, '2026-10-29');
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toEqual([beispiel]);
+  expect(lesungen(claude)).toHaveLength(0);
+});
+
+test('undo after a partial recolor shows each mark once', async ({ page }) => {
+  const claude = await gelesenerTag(page);
+  await zeileBlau(page);
+  await button(page, 'Rückgängig').click();
+  expect(await strokeIds(page)).toEqual(['p', 'q', 'r', 's']);
+  // Wieder je Wort eine Marke, „Beispiel“ bleibt bestätigt, auch in der gespeicherten Seite.
+  await expect.poll(() => markenTexte(page)).toEqual(['Probe', 'Muster']);
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(JSON.stringify(BEISPIEL));
+  expect(lesungen(claude)).toHaveLength(0);
+});
+
+test('a partly recoloured confirmed word stays confirmed', async ({ page }) => {
+  const claude = await gelesenerTag(page);
+  // Nur s wird ausgewählt und blau, r hatte die Farbe schon: Das ganze Wort ist jetzt blau.
+  await lasso(page);
+  await pen(page).stroke(UM_S);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['s']);
+  await menue(page).getByRole('button', { name: 'Blau', exact: true }).click();
+  const s = (await currentStrokes(page))[3];
+  expect([s.id === 's', s.color]).toEqual([false, 'blau']);
+  // Gespeichert und neu geladen bleibt „Beispiel“ bestätigt, mit r und der neuen Id von s. Ob seine Marke fehlt, sagt hier nichts: Mit
+  // der neuen Id von s hat die gespeicherte Lesung ohnehin keine ganze Marke mehr für das Wort, auch ohne die Bestätigung.
+  const beispiel = { ...BEISPIEL, striche: ['r', s.id] };
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(JSON.stringify(beispiel));
+  await page.reload();
+  await waitForDay(page, '2026-10-29');
+  expect(await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt)).toEqual([beispiel]);
+  expect(lesungen(claude)).toHaveLength(0);
+});
+
+test('a partly selected confirmed word loses its confirmation when dragged', async ({ page }) => {
+  const claude = await gelesenerTag(page);
+  // Nur s wird ausgewählt und mit dem Stift im Rahmen nach unten gezogen (bleibt im Feld Notizen): Das Wort geht nicht ganz mit.
+  await lasso(page);
+  await pen(page).stroke(UM_S);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['s']);
+  await pen(page).stroke([[380, 956], [380, 1050]]);
+  const s = (await currentStrokes(page))[3];
+  expect(s.id).not.toBe('s');
+  // Anders als beim Umfärben bekommt „Beispiel“ keine Bestätigung mit der neuen Id von s, in der Datei nicht und nach dem Neuladen nicht.
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(s.id);
+  expect((await queued(page))[TAG]).not.toContain('"wort":"Beispiel"');
+  await page.reload();
+  await waitForDay(page, '2026-10-29');
+  const bestaetigt = await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt);
+  expect((bestaetigt ?? []).filter((b) => b.striche.includes(s.id))).toEqual([]);
+  expect(lesungen(claude)).toHaveLength(0);
 });
 
 test('a pen tap outside ends the selection, a new loop replaces it, a loop around nothing selects nothing', async ({ page }) => {
@@ -712,4 +847,109 @@ test('the word buttons are 44 high, at the top of the stage the Einfügen menu s
   await wortknopf(einfuegen(page).getByRole('button', { name: 'Einfügen', exact: true }));
   const tipp = await page.evaluate(() => window.__notizbuch.toClient(600, 20));
   expect((await einfuegen(page).boundingBox())!.y).toBeCloseTo(tipp.y + 12, 0);
+});
+
+/** So viele Bildpunkte der Ebene des Lassos sind in einem Rechteck (Bildschirmpunkte) nicht durchsichtig, und so viele hat es. */
+const lassoBildpunkte = (page: Page, von: { x: number; y: number }, bis: { x: number; y: number }) =>
+  page.evaluate(
+    ([a, b]) => {
+      const canvas = document.querySelector<HTMLCanvasElement>('canvas[data-layer="lasso"]')!;
+      const r = canvas.getBoundingClientRect();
+      const k = canvas.width / r.width;
+      const x0 = Math.round((a.x - r.left) * k);
+      const y0 = Math.round((a.y - r.top) * k);
+      const w = Math.max(1, Math.round((b.x - a.x) * k));
+      const h = Math.max(1, Math.round((b.y - a.y) * k));
+      const data = canvas.getContext('2d')!.getImageData(x0, y0, w, h).data;
+      let belegt = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 128) belegt++;
+      return { belegt, alle: w * h };
+    },
+    [von, bis] as const,
+  );
+
+test('the frame and the size handle are really drawn, as pixels on the layer of the lasso', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  const box = (await auswahl(page))!.box;
+  const links = await page.evaluate(([x, y]) => window.__notizbuch.toClient(x, y), [box[0], box[1]]);
+  const rechts = await page.evaluate(([x, y]) => window.__notizbuch.toClient(x, y), [box[2], box[3]]);
+  // Der Rahmen steht RAHMEN_PX außerhalb der Auswahl: Seine linke Kante ist eine gestrichelte Linie, davor und dahinter ist nichts.
+  const kante = links.x - RAHMEN_PX;
+  const auf = await lassoBildpunkte(page, { x: kante - 1.5, y: links.y + 10 }, { x: kante + 1.5, y: rechts.y - 10 });
+  expect(auf.belegt).toBeGreaterThan(0);
+  const davor = await lassoBildpunkte(page, { x: kante - 8, y: links.y + 10 }, { x: kante - 4, y: rechts.y - 10 });
+  const dahinter = await lassoBildpunkte(page, { x: kante + 4, y: links.y + 10 }, { x: kante + 8, y: rechts.y - 10 });
+  expect([davor.belegt, dahinter.belegt]).toEqual([0, 0]);
+  // Der Punkt für die Größe sitzt auf der unteren rechten Ecke des Rahmens und ist gefüllt.
+  const ecke = { x: rechts.x + RAHMEN_PX, y: rechts.y + RAHMEN_PX };
+  const griffMitte = await lassoBildpunkte(page, { x: ecke.x - 2, y: ecke.y - 2 }, { x: ecke.x + 2, y: ecke.y + 2 });
+  expect(griffMitte.belegt).toBe(griffMitte.alle);
+  const weitWeg = await lassoBildpunkte(page, { x: ecke.x + 14, y: ecke.y + 14 }, { x: ecke.x + 18, y: ecke.y + 18 });
+  expect(weitWeg.belegt).toBe(0);
+});
+
+test('a cancelled drag puts the selection back', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  const vorher = await auswahl(page);
+  const stift = pen(page);
+  await stift.down(130, 750);
+  await stift.move(130, 850);
+  await stift.move(130, 950);
+  expect(await inkNear(page, [130, 730])).toBe(0); // beim Ziehen steht a nur als Bild auf der Ebene des Lassos
+  await stift.cancel(130, 950);
+  // Nichts ist gewandert: dieselben Striche an denselben Orten, dieselbe Auswahl, das Menü ist wieder da, und es gibt nichts rückgängig zu machen.
+  expect((await currentStrokes(page)).map((s) => [s.id, s.pts[0].y])).toEqual([['a', 720], ['b', 770], ['c', 720]]);
+  expect(await auswahl(page)).toEqual(vorher);
+  expect(await inkNear(page, [130, 730])).toBeGreaterThan(0);
+  await expect(menue(page)).toBeVisible();
+  await expect(button(page, 'Rückgängig')).toBeDisabled();
+});
+
+test('a change from another device in the middle of a drag loses no stroke', async ({ page }) => {
+  const repo = await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await expect.poll(() => lastHead(page)).not.toBeNull();
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  const stift = pen(page);
+  await stift.down(130, 750);
+  await stift.move(130, 850);
+  // Ein anderes Gerät hat dazugeschrieben, während der Stift noch zieht: Der Abgleich bringt seinen Strich auf die Seite.
+  repo.commit(TAG, seite([A, B, C, strich('d', 400, 900)]));
+  await bringToForeground(page);
+  await expect.poll(() => strokeIds(page)).toContain('d');
+  await stift.move(130, 950);
+  await stift.up(130, 950);
+  // Kein Strich ist verloren: a und b (mit alten oder neuen Ids, je mit ihren zwei Punkten), c und der fremde d.
+  const striche = await currentStrokes(page);
+  expect(striche).toHaveLength(4);
+  expect(striche.map((s) => s.id)).toEqual(expect.arrayContaining(['c', 'd']));
+  expect(striche.filter((s) => s.id !== 'c' && s.id !== 'd').map((s) => s.pts.length)).toEqual([2, 2]);
+});
+
+// Dieser Test hält nur das sichtbare Verhalten fest: Nach dem Blättern ist kein Menü „Einfügen“ offen, auch nach dem Zurückblättern nicht.
+// Das ausdrückliche Schließen in der Fläche (`einfuegenSchliessen` beim Seitenwechsel) fängt er nicht: Beim Blättern, auch beim Weiterscrollen
+// mit dem Mausrad, entsteht die Ansicht der Seite neu und mit ihr der Ort des Menüs, es gibt keinen Weg, auf dem das Menü ohne das Schließen
+// stehen bliebe. Das Schließen selbst prüft der Test mit dem anderen Werkzeug (`the Einfügen menu goes away ...`).
+test('after paging with the arrow no Einfügen menu is open, also not after paging back', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await lasso(page);
+  await pen(page).stroke(SCHLINGE);
+  await stiftAuf(page, 'Auswahl', 'Kopieren');
+  await pen(page).tap(600, 1400); // beendet die Auswahl
+  await pen(page).tap(600, 1400);
+  await expect(einfuegen(page)).toBeVisible();
+  await page.getByRole('group', { name: 'Blättern' }).locator('a.pfeil').nth(1).click(); // ›: der nächste Tag
+  await waitForDay(page, '2026-10-30');
+  await expect(einfuegen(page)).toHaveCount(0);
+  // Es kommt nicht von selbst wieder, auch nicht, wenn man zurückblättert.
+  await page.getByRole('group', { name: 'Blättern' }).locator('a.pfeil').nth(0).click();
+  await waitForDay(page, '2026-10-29');
+  await expect(einfuegen(page)).toHaveCount(0);
 });

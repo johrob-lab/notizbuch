@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { knopfFuer, LEISTE_TREFFER_PX, naechsterKnopf, SCHUTZSTREIFEN_PX, schutzstreifenVon, type Kasten } from '../../src/ui/leisteTreffer';
+import type { Kasten } from '../../src/ink/bounds';
+import { knopfFuer, LEISTE_TREFFER_PX, naechsterKnopf, SCHUTZSTREIFEN_PX, schutzstreifenVon } from '../../src/ui/leisteTreffer';
 
 // Wohin ein Stifttipp an der Werkzeugleiste gehört: auf den Knopf, den er trifft, sonst auf den nächsten, höchstens 16 Punkte daneben.
 // Ein Tipp unter der Leiste zählt, als läge er auf ihrer Unterkante. Die Leiste ist hier 800 breit und 61 hoch, die Knöpfe 44 x 44 bei top 8.

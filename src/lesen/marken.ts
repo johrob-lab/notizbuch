@@ -99,15 +99,15 @@ export function veraltet(
   });
 }
 
+/** Was entscheidet, ob eine Marke zu sehen ist: die Striche der Seite, ihre bestätigten und ignorierten Wörter und das Wörterbuch. */
+export type Lage = { striche: ReadonlySet<string>; bestaetigt: readonly Bestaetigung[]; ignoriert: ReadonlySet<string>; woerterbuch: readonly string[] };
+
 /**
  * Welche Marken zu sehen sind: Alle ihre Striche sind noch da, das Wort ist weder bestätigt noch ignoriert, und ein Fehler steht
  * nicht im Wörterbuch (ohne Unterschied bei Groß- und Kleinschreibung). Ein unsicheres Wort bleibt auch dann, wenn es im Wörterbuch
  * steht: Dort geht es um das Lesen, nicht um die Schreibweise.
  */
-export function sichtbar(
-  marken: readonly Marke[],
-  o: { striche: ReadonlySet<string>; bestaetigt: readonly Bestaetigung[]; ignoriert: ReadonlySet<string>; woerterbuch: readonly string[] },
-): Marke[] {
+export function sichtbar<T extends Marke>(marken: readonly T[], o: Lage): T[] {
   const bestaetigt = new Set(o.bestaetigt.map(wortSchluessel));
   const buch = new Set(o.woerterbuch.map((w) => w.trim().toLowerCase()));
   return marken.filter((m) => {
@@ -116,4 +116,16 @@ export function sichtbar(
     if (bestaetigt.has(schluessel) || o.ignoriert.has(schluessel)) return false;
     return !(m.art === 'fehler' && buch.has(m.text.trim().toLowerCase()));
   });
+}
+
+/**
+ * Die Marken der gelesenen Zeilen, die zu sehen sind (`sichtbar`), jede mit dem Text ihrer Zeile (`zeile`). Jedes Wort zählt einmal:
+ * Haben zwei Zeilen eine Marke mit demselben Wortschlüssel, gilt die der neuesten, also der Zeile, die zuletzt in die Liste kam. Das
+ * kommt nach dem Umfärben vor: Die Kopie einer Zeile steht hinter dem Original, das für Rückgängig bleibt, und ein Wort, das die Farbe
+ * schon hatte, hat in beiden dieselben Striche. Die Marke steht an der Stelle, an der ihr Wort zuerst vorkam.
+ */
+export function sichtbareMarken(zeilen: readonly { text: string; marken: readonly Marke[] }[], o: Lage): (Marke & { zeile: string })[] {
+  const je = new Map<string, Marke & { zeile: string }>();
+  for (const z of zeilen) for (const m of z.marken) je.set(wortSchluessel(m), { ...m, zeile: z.text });
+  return sichtbar([...je.values()], o);
 }

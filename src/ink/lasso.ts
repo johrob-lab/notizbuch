@@ -13,6 +13,17 @@ import type { Rect } from '../pages/layouts';
 /** Umbau eines Punkts: p' = o + (p - o) * k + d. */
 export type Umbau = { dx: number; dy: number; k: number; ox: number; oy: number };
 export const KEIN_UMBAU: Umbau = { dx: 0, dy: 0, k: 1, ox: 0, oy: 0 };
+/** Verschiebt und skaliert der Umbau nichts (Versatz 0, Faktor 1)? */
+export function keinUmbau(u: Umbau): boolean {
+  return u.dx === 0 && u.dy === 0 && u.k === 1;
+}
+
+// Das Lasso auf dem Bildschirm, Maße in Bildschirmpunkten, gleich wie weit hineingezoomt ist.
+/** So weit liegt der Rahmen der Auswahl außerhalb ihrer Striche (`auswahlBox`). Das Menü der Auswahl richtet sich nach ihm. */
+export const RAHMEN_PX = 8;
+/** Wie weit um die Mitte des Griffs für die Größe (untere rechte Ecke des Rahmens) er getroffen wird. Das Menü lässt die Zone frei. */
+export const GRIFF_TREFFER_PX = 22;
+
 /** Grenzen für den Größenfaktor je Zug. */
 export const FAKTOR = { min: 0.25, max: 4 } as const;
 export const LASSO_HINWEIS = {
@@ -23,8 +34,11 @@ export const LASSO_HINWEIS = {
 
 export type Felder = readonly Pick<FieldBox, 'id' | 'rect'>[];
 export type AblageInhalt = { pfad: string; striche: Stroke[]; felder: string[]; bestaetigt: Bestaetigung[] };
-/** Der Strich, aus dem ein neuer Strich entstand: seine Id, seine Zeit und der Pfad seiner Seite. */
-export type Herkunft = { id: string; t: number; pfad: string };
+/**
+ * Der Strich, aus dem ein neuer Strich entstand: seine Id, seine Zeit und der Pfad seiner Seite. `neuT` ist die Zeit des neuen Strichs:
+ * Mit ihr sperrt der Mitleser alte Schrift auch auf einer Seite, die nie bei ihm angemeldet war (Sperren- und Tabellenseiten).
+ */
+export type Herkunft = { id: string; t: number; pfad: string; neuT: number };
 /**
  * Was das Lasso dem Mitlesen meldet: `ids` ordnet alten Strichen ihre neuen zu (beim Einfügen leer: Kopien bekommen keine Lesungen),
  * `umbau` sagt, wohin sie kamen. `herkunft` nennt für jeden neuen Strich, dessen Zeit sich gegenüber seinem Quellstrich geändert hat
@@ -203,12 +217,12 @@ export function kopienAus(a: AblageInhalt, o: { umbau: Umbau; pfad: string; feld
 
 /**
  * Die Herkunft der neuen Striche (`Umzug.herkunft`): Für jeden Strich aus `neu`, dessen Zeit nicht mehr die seines Quellstrichs `alt[i]`
- * ist, dessen Id, Zeit und den Pfad `pfad` seiner Seite. Wer die Zeit behielt, fehlt.
+ * ist, dessen Id, Zeit und den Pfad `pfad` seiner Seite, dazu die neue Zeit. Wer die Zeit behielt, fehlt.
  */
 export function herkunftVon(alt: readonly Stroke[], neu: readonly Stroke[], pfad: string): Map<string, Herkunft> {
   const m = new Map<string, Herkunft>();
   neu.forEach((s, i) => {
-    if (s.t !== alt[i].t) m.set(s.id, { id: alt[i].id, t: alt[i].t, pfad });
+    if (s.t !== alt[i].t) m.set(s.id, { id: alt[i].id, t: alt[i].t, pfad, neuT: s.t });
   });
   return m;
 }
@@ -216,6 +230,17 @@ export function herkunftVon(alt: readonly Stroke[], neu: readonly Stroke[], pfad
 /** Nur Wörter, deren Striche alle umgezogen sind, mit den neuen Ids. */
 export function bestaetigungenUmziehen(liste: readonly Bestaetigung[], ids: ReadonlyMap<string, string>): Bestaetigung[] {
   return liste.filter((b) => b.striche.every((id) => ids.has(id))).map((b) => ({ ...b, striche: b.striche.map((id) => ids.get(id) as string) }));
+}
+
+/**
+ * Die Bestätigungen, die nach dem Umfärben mit den neuen Ids dazukommen. `ids` ordnet nur den umgefärbten Strichen ihre neuen zu,
+ * `seite` sind die Striche der Seite davor. Dazu kommt jedes Wort mit einem umgefärbten Strich, dessen Striche alle auf der Seite sind:
+ * Umfärben lässt jeden Strich an seinem Ort, so bleibt es dasselbe Wort, auch wenn ein Teil die Farbe schon hatte oder nicht ausgewählt
+ * war. Die Liste zieht mit allen Strichen der Seite um, die übrigen zeigen auf sich selbst.
+ */
+export function bestaetigungenUmfaerben(liste: readonly Bestaetigung[], ids: ReadonlyMap<string, string>, seite: readonly Stroke[]): Bestaetigung[] {
+  const alle = new Map(seite.map((s) => [s.id, ids.get(s.id) ?? s.id]));
+  return bestaetigungenUmziehen(liste.filter((b) => b.striche.some((id) => ids.has(id))), alle);
 }
 
 /** Schlüssel mit den neuen Ids, `null`, wenn eine Id nicht umgezogen ist. */

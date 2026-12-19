@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, herkunftVon, KEIN_UMBAU, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
+import { ablageVon, auswahlBox, auswahlIn, bestaetigungenUmfaerben, bestaetigungenUmziehen, einfuegeUmbau, FAKTOR, freiVonKarten, herkunftVon, KEIN_UMBAU, keinUmbau, klemmeFaktor, klemmeVersatz, kopienAus, schluesselUmziehen, umbauBox, umbauen, umbauPunkt, umbauRect, type AblageInhalt } from '../../src/ink/lasso';
 import { storedForm } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 
@@ -170,12 +170,44 @@ test('herkunftVon names id, time and page of the source for every new stroke who
   const c = strich('c', [[10, 450], [20, 460]], { t: 50 }); // kommt ins Feld „unten“
   const { striche } = umbauen([a, c], { umbau: { ...KEIN_UMBAU, dy: 200 }, felder: FELDER, jetzt: 9000, neueId });
   expect(striche.map((s) => s.t)).toEqual([100, 9000]);
-  expect([...herkunftVon([a, c], striche, 'P')]).toEqual([['neu2', { id: 'c', t: 50, pfad: 'P' }]]);
+  expect([...herkunftVon([a, c], striche, 'P')]).toEqual([['neu2', { id: 'c', t: 50, pfad: 'P', neuT: 9000 }]]);
+});
+
+test('herkunftVon keeps the new time', () => {
+  // Der Mitleser sperrt die neue Zeit auch auf einer Seite, die nie bei ihm angemeldet war: Er liest sie aus der Herkunft.
+  const alt = strich('alt', [[10, 10], [20, 20]], { t: 50 });
+  const neu = strich('neu', [[10, 610], [20, 620]], { t: 9004 });
+  expect([...herkunftVon([alt], [neu], 'P')]).toEqual([['neu', { id: 'alt', t: 50, pfad: 'P', neuT: 9004 }]]);
 });
 
 test('bestaetigungenUmziehen moves only words whose strokes all moved', () => {
   const liste = [{ wort: 'Probe', zeile: 'Probe Muster', striche: ['a', 'b'] }, { wort: 'Muster', zeile: 'Probe Muster', striche: ['b', 'c'] }];
   expect(bestaetigungenUmziehen(liste, new Map([['a', 'x'], ['b', 'y']]))).toEqual([{ wort: 'Probe', zeile: 'Probe Muster', striche: ['x', 'y'] }]);
+});
+
+test('bestaetigungenUmfaerben keeps a partly recoloured word with the new ids, its other strokes point to themselves', () => {
+  const seite = ['a', 'b', 'c', 'd'].map((id) => strich(id, [[1, 1]]));
+  const probe = { wort: 'Probe', zeile: 'Probe Muster Weg', striche: ['a', 'b'] }; // nur b wurde umgefärbt
+  const muster = { wort: 'Muster', zeile: 'Probe Muster Weg', striche: ['c'] }; // nicht umgefärbt: steht schon so in der Liste
+  const weg = { wort: 'Weg', zeile: 'Probe Muster Weg', striche: ['b', 'z'] }; // z ist nicht auf der Seite
+  expect(bestaetigungenUmfaerben([probe, muster, weg], new Map([['b', 'y']]), seite)).toEqual([{ ...probe, striche: ['a', 'y'] }]);
+});
+
+test('a partly selected confirmed word keeps its confirmation when recoloured but loses it when dragged', () => {
+  const seite = ['a', 'b'].map((id) => strich(id, [[1, 1]]));
+  const probe = { wort: 'Probe', zeile: 'Probe', striche: ['a', 'b'] }; // nur b ist ausgewählt
+  const auswahl = new Map([['b', 'y']]);
+  expect(bestaetigungenUmfaerben([probe], auswahl, seite)).toEqual([{ ...probe, striche: ['a', 'y'] }]);
+  // Ziehen bleibt, wie es war: Das Wort zieht nicht ganz um, die Bestätigung kommt nicht dazu.
+  expect(bestaetigungenUmziehen([probe], auswahl)).toEqual([]);
+});
+
+test('keinUmbau is true only for no shift and factor 1', () => {
+  expect(keinUmbau(KEIN_UMBAU)).toBe(true);
+  expect(keinUmbau({ ...KEIN_UMBAU, ox: 5, oy: 7 })).toBe(true);
+  expect(keinUmbau({ ...KEIN_UMBAU, dx: 1 })).toBe(false);
+  expect(keinUmbau({ ...KEIN_UMBAU, dy: -1 })).toBe(false);
+  expect(keinUmbau({ ...KEIN_UMBAU, k: 1.5 })).toBe(false);
 });
 
 test('schluesselUmziehen maps a key only when all its ids moved', () => {

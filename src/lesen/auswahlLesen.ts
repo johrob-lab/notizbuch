@@ -71,7 +71,7 @@ export function pruefeAuswahlText(input: unknown): { text: string; unsicher: str
   return { text, unsicher: unsicher as string[] };
 }
 
-export type AuswahlAntwort = { ok: true; text: string; unsicher: string[]; kosten: string | null } | { ok: false; grund: KiFailure | 'form' };
+export type AuswahlAntwort = { ok: true; text: string; unsicher: string[]; kosten: string | null } | { ok: false; grund: KiFailure | 'form' | 'zuGross' };
 
 /** Liest die Auswahl. `kosten` ist die Kostenzeile, `null` ohne Zahlen in der Antwort. */
 export async function leseAuswahl(o: {
@@ -91,6 +91,8 @@ export async function leseAuswahl(o: {
     signal: o.signal,
     fetchImpl: o.fetchImpl,
   });
+  // Endet die Antwort mit max_tokens, ist die Abschrift abgeschnitten: Die Auswahl ist zu groß, auch wenn die Eingabe noch passt.
+  if (r.stop === 'max_tokens') return { ok: false, grund: 'zuGross' };
   if (!r.ok) return { ok: false, grund: r.grund };
   const kosten = r.usage ? costLabel(costCents(o.model, r.usage)) : null;
   return { ok: true, text: r.wert.text, unsicher: r.wert.unsicher, kosten };

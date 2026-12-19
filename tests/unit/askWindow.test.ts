@@ -1353,6 +1353,71 @@ test('a selection without image asks nothing', async () => {
   expect(pageImage).not.toHaveBeenCalled();
 });
 
+test('a selection keeps the name of the page it came from', async () => {
+  const f = streamOf(reply('Ein Wort.'));
+  vi.stubGlobal('fetch', f);
+  const { host, control, set } = mount();
+  await act(() => control.current!.open({ bild: Promise.resolve(AUSWAHL_BILD) }));
+  // Zwischen Öffnen und Frage geht die App auf eine andere Seite: Die Auswahl hat die erste gemacht.
+  await set({ page: fakePage({ label: 'Fr 30.10.2026', day: '2026-10-30' }) });
+  await ask(host, 'Was heißt das?');
+  await until(() => costs(host).length === 1, 'Antwort zur Auswahl');
+  expect(bodyOf(f.calls[0]).messages).toEqual([
+    { role: 'user', content: [AUSWAHL_BLOCK, { type: 'text', text: 'Auswahl auf Do 29.10.2026\n\nFrage: Was heißt das?', cache_control: CACHE }] },
+  ]);
+  expect(host.querySelector('.frag-wann')!.textContent).toMatch(/^\d\d:\d\d · Auswahl auf Do 29\.10\.2026$/);
+});
+
+test('Stopp while the selection picture is pending keeps the selection', async () => {
+  const f = streamOf(reply('Ein Wort.'));
+  vi.stubGlobal('fetch', f);
+  let fertig!: (bild: string | null) => void;
+  const { host, control } = mount();
+  await act(() => control.current!.open({ bild: new Promise<string | null>((resolve) => (fertig = resolve)) }));
+  await ask(host, 'Was heißt das?');
+  expect(answers(host)).toEqual(['…']);
+  await press(host, 'Stopp');
+  await until(() => button(host, 'Fragen') !== undefined, 'Fragen');
+  // Das Bild kommt erst jetzt: Die Frage ist nicht hinausgegangen, die Runde ist weg, die Frage steht wieder im Feld.
+  fertig(AUSWAHL_BILD);
+  await act(() => wait(20));
+  expect(f.calls).toHaveLength(0);
+  expect(rounds(host)).toHaveLength(0);
+  expect(field(host).value).toBe('Was heißt das?');
+  // Die Auswahl wartet noch auf die nächste Frage: Sie trägt das Bild der Auswahl.
+  await press(host, 'Fragen');
+  await until(() => costs(host).length === 1, 'Antwort zur Auswahl');
+  expect(bodyOf(f.calls[0]).messages).toEqual([
+    { role: 'user', content: [AUSWAHL_BLOCK, { type: 'text', text: 'Auswahl auf Do 29.10.2026\n\nFrage: Was heißt das?', cache_control: CACHE }] },
+  ]);
+});
+
+test('switching the page on before the first question sends the page', async () => {
+  const f = streamOf(reply('Hallo'));
+  vi.stubGlobal('fetch', f);
+  const page = fakePage();
+  const { host, control } = mount({ page });
+  await act(() => control.current!.open({ bild: Promise.resolve(AUSWAHL_BILD) }));
+  expect(toggle(host).getAttribute('aria-checked')).toBe('false');
+  await act(() => tap(toggle(host), 'mouse', performance.now()));
+  expect(toggle(host).getAttribute('aria-checked')).toBe('true');
+  await ask(host, 'Was steht an?');
+  await until(() => costs(host).length === 1, 'Frage mit der Seite');
+  // Die Seite geht statt der Auswahl mit: das Bild der Seite, keines der Auswahl, und ihr Name steht nirgends.
+  const erste = bodyOf(f.calls[0]).messages;
+  expect(imagesIn(erste)).toEqual([IMAGE_BLOCK]);
+  expect(erste.at(-1).content).toEqual([IMAGE_BLOCK, { type: 'text', text: 'Offene Seite: Tagesseite Do 29.10.2026\n\nFrage: Was steht an?', cache_control: CACHE }]);
+  // Die Auswahl ist danach weg: Mit ausgeschalteter Seite geht die nächste Frage ohne jedes Bild hinaus.
+  await act(() => tap(toggle(host), 'mouse', performance.now()));
+  expect(toggle(host).getAttribute('aria-checked')).toBe('false');
+  await ask(host, 'Und sonst?');
+  await until(() => costs(host).length === 2, 'Nachfrage');
+  const zweite = bodyOf(f.calls[1]).messages;
+  expect(imagesIn(zweite)).toEqual([]);
+  expect(zweite.at(-1).content).toEqual([{ type: 'text', text: 'Frage: Und sonst?', cache_control: CACHE }]);
+  expect(JSON.stringify(zweite)).not.toContain('Auswahl auf');
+});
+
 test('Schließen forgets the selection', async () => {
   const f = streamOf(reply('Hallo'));
   vi.stubGlobal('fetch', f);
@@ -1367,4 +1432,22 @@ test('Schließen forgets the selection', async () => {
   await until(() => costs(host).length === 1, 'Antwort');
   expect(bodyOf(f.calls[0]).messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Frage: Was steht an?', cache_control: CACHE }] }]);
   expect(host.querySelector('.frag-wann')!.textContent).toMatch(/^\d\d:\d\d · ohne Seite$/);
+});
+
+test('a missing selection picture shows at once', async () => {
+  const f = vi.fn();
+  vi.stubGlobal('fetch', f);
+  // Die Kopie hängt: Das Auffrischen kommt nicht zurück, es endet nur mit der Wartegrenze.
+  const { client } = fakeCopy({ hang: true });
+  const { host, control } = mount({ client });
+  await act(() => control.current!.open({ bild: Promise.resolve(null) }));
+  await act(() => wait(20));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  await ask(host, 'Was heißt das?');
+  // Die Uhr rückt nicht vor: Die Fehlerzeile steht, ohne dass `KOPIE_WARTEN_MS` abläuft.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(errorLine(host)).toBe(OHNE_AUSWAHLBILD);
+  expect(f).not.toHaveBeenCalled();
 });

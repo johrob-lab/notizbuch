@@ -67,3 +67,16 @@ test('textKopieren is false when the browser refuses', async () => {
   vi.stubGlobal('navigator', {});
   expect(await textKopieren('x')).toBe(false);
 });
+
+test('a throwing ClipboardItem leaves no unhandled rejection', async () => {
+  vi.stubGlobal('ClipboardItem', vi.fn(function () {
+    throw new Error('nein');
+  }));
+  ablage(vi.fn());
+  let spaeter!: (b: Blob | null) => void;
+  const png = new Promise<Blob | null>((r) => (spaeter = r));
+  expect(await bildKopieren(png)).toBe(false);
+  // Das Bild kommt erst jetzt und fehlt: Daraus darf keine Ablehnung ohne Abnehmer werden (Vitest meldet sie sonst).
+  spaeter(null);
+  await new Promise<void>((r) => setTimeout(r, 10));
+});

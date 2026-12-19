@@ -1,6 +1,7 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { openSeeded, shareRepos } from './helpers/app';
-import { pen, touch, viewOf, wheel } from './helpers/pointer';
+import { SPERREN_GEOMETRIE, SPERREN_KOPF } from '../../src/pages/sperren';
+import { colorAt, pen, touch, viewOf, wheel } from './helpers/pointer';
 
 /**
  * Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben, und darauf, dass die App nie einen Dialog des
@@ -109,9 +110,14 @@ test('zoomed and moved sideways the boxes stay over their columns', async ({ pag
   await wheel(page, [600, 400], { ctrl: true, dy: -300 });
   expect((await viewOf(page)).scale).toBeGreaterThan(vorher);
   await scrolleBis(page, 700);
+  // Das seitliche Schieben bewegt die Ansicht wirklich, in beide Richtungen: Sonst prüften die Kästchen nichts Neues.
+  const vorSchieben = await viewOf(page);
   await wheel(page, [600, 400], { dx: 150 });
+  const rechts = await viewOf(page);
+  expect(rechts.x).not.toBe(vorSchieben.x);
   await pruefeKoepfe(page);
   await wheel(page, [600, 400], { dx: -400 });
+  expect((await viewOf(page)).x).not.toBe(rechts.x);
   await pruefeKoepfe(page);
 });
 
@@ -122,6 +128,22 @@ test('at the very top the boxes appear only once', async ({ page }) => {
   await expect(koepfe(page)).toHaveCount(2);
   await wheel(page, [600, 400], { dy: -5000 });
   await expect(koepfe(page)).toHaveCount(0);
+  // Der Schwung nach oben führt über den Anfang des Blatts hinaus. Zurück, bis die Bühne am Blatt beginnt: Dort stehen oben die Kästchen
+  // des Blatts selbst im Bild, die stehenden bleiben weg, und das Blatt malt sie grau auf Papier.
+  for (let i = 0; i < 40 && (await obenSeite(page)) < 0; i++) await wheel(page, [600, 400], { dy: 60 });
+  const oben = await obenSeite(page);
+  expect(oben).toBeGreaterThanOrEqual(0);
+  expect(oben).toBeLessThanOrEqual(SPERREN_KOPF.oben);
+  await expect(koepfe(page)).toHaveCount(0);
+  const x = SPERREN_GEOMETRIE.spalten[0] + 4;
+  // Das Blatt malt sich erst, wenn sein Bild gelesen ist: darauf warten.
+  await expect
+    .poll(async () => {
+      const kasten = await colorAt(page, [x, SPERREN_KOPF.oben + SPERREN_KOPF.hoehe / 2]);
+      const papier = await colorAt(page, [x, SPERREN_KOPF.oben - 12]);
+      return papier.some((v) => v > 200) && kasten.join() !== papier.join();
+    })
+    .toBe(true);
 });
 
 test('a pen stroke over a month box still writes', async ({ page }) => {
