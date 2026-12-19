@@ -1856,6 +1856,45 @@ test('undo after dragging a waiting line asks with the strokes that are there', 
   expect(gesendet.slice(1).flatMap((g) => g.ids.filter((id) => !g.da.has(id)))).toEqual([]);
 });
 
+/**
+ * Wie oben, aber nach dem Rückgängig wird die Seite verlassen, bevor die Zeile geht. Mit `gespeichert` hat die Engine die Seite wie nach
+ * dem Rückgängig, sonst gar nicht. Auf der Seite sind dann a und b: Gibt die Striche der Anfragen nach dem Rückgängig zurück, die nicht
+ * a oder b sind.
+ */
+async function gezogenZurueckVerlassen(gespeichert: boolean): Promise<string[]> {
+  const engine = falscheEngine();
+  const { m, aufrufe } = await mitleser({ engine, antwort: (x, nr) => (nr === 1 ? OHNE_NETZ : ok(x.n)) });
+  const s = seite(m);
+  const a = strich('a', 0, 10);
+  const b = strich('b', 0, 60);
+  s.schreibe(a);
+  s.schreibe(b);
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
+  s.striche.splice(0, 2, strich('x', 2, 10, a.t), strich('y', 2, 60, b.t));
+  m.umziehen(PFAD, { ids: new Map([['a', 'x'], ['b', 'y']]), umbau: { ...KEIN_UMBAU, dy: 84 } });
+  await bis(() => wartendIst(['x', 'y']));
+  s.striche.splice(0, 2, a, b);
+  if (gespeichert) engine.map.set(PFAD, serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [a, b] }, [], ''));
+  s.abmelden();
+  m.online();
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  await bis(() => wartendIst([]));
+  await ruhig();
+  return aufrufe
+    .slice(1)
+    .flatMap((x) => linie(x).split(' '))
+    .filter((id) => id !== 'a' && id !== 'b');
+}
+
+test('undo after dragging a waiting line, then leaving the saved page, sends no stroke that is gone', async () => {
+  expect(await gezogenZurueckVerlassen(true)).toEqual([]);
+});
+
+test('undo after dragging a waiting line, then leaving a page the engine does not have, sends no stroke that is gone', async () => {
+  expect(await gezogenZurueckVerlassen(false)).toEqual([]);
+});
+
 test('a waiting line without strokes on the page sends nothing', async () => {
   const { m, aufrufe } = await mitleser({ antwort: (a, nr) => (nr === 1 ? OHNE_NETZ : ok(a.n)) });
   const s = seite(m);
@@ -1890,19 +1929,73 @@ test('a waiting line goes with the strokes still on the page, its words and box 
   await bis(() => wartendIst([]));
 });
 
-test('a waiting line of a page that is not open goes with the strokes the engine has', async () => {
-  const engine = falscheEngine();
-  const { m, aufrufe } = await mitleser({ engine, antwort: (a, nr) => (nr === 1 ? OHNE_NETZ : ok(a.n)) });
-  const s = seite(m);
+test('a waiting line from before a restart goes with the strokes the engine has', async () => {
+  // Nach einem Neustart wartet die Zeile a b. Ihre Seite ist nicht offen und kommt aus der Engine.
   const a = strich('a', 0, 10);
-  s.schreibe(a);
-  s.schreibe(strich('b', 0, 60));
-  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  const b = strich('b', 0, 60);
+  const datei = (strokes: Stroke[]) => serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes }, [], '');
+  await speicher.setzeWartend(PFAD, { striche: ['a', 'b'], felder: [FELD], kontext: { seite: 'tag', datum: '2026-11-28' } });
+  const engine = falscheEngine({ [PFAD]: datei([a, b]) });
+  const { m, aufrufe } = await mitleser({ engine, antwort: (x, nr) => (nr === 1 ? OHNE_NETZ : ok(x.n)) });
   await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
-  // Die Seite ist zu, in ihrer Datei fehlt b inzwischen (auf einem anderen Gerät radiert).
-  s.abmelden();
-  engine.map.set(PFAD, serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [a] }, [], ''));
+  expect(linie(aufrufe[0])).toBe('a b');
+  // Auf einem anderen Gerät wurde b radiert: Die Engine hat die Seite jetzt ohne b.
+  engine.map.set(PFAD, datei([a]));
   m.online();
   await bis(() => aufrufe.length === 2);
   expect(linie(aufrufe[1])).toBe('a');
+});
+
+/**
+ * Auf der Seite steht z von früher, in Zeile 0 kommen a und b dazu, 100 ms danach wird die Seite verlassen. Die Engine hat von ihr noch
+ * eine ältere Fassung, z und dazu `dabei`: Das Neueste ist noch nicht gespeichert. Gibt die Anfragen zurück, wenn nichts mehr wartet.
+ */
+async function gleichVerlassen(dabei: (a: Stroke) => Stroke[]): Promise<Aufruf[]> {
+  const z = strich('z', 3, 10, START.getTime() - 60_000);
+  const a = strich('a', 0, 10);
+  const engine = falscheEngine({ [PFAD]: serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [z, ...dabei(a)] }, [], '') });
+  const { m, aufrufe } = await mitleser({ engine });
+  const s = seite(m);
+  s.striche.push(z);
+  s.schreibe(a);
+  s.schreibe(strich('b', 0, 60));
+  await bis(() => wartendIst(['a', 'b']));
+  await vi.advanceTimersByTimeAsync(100);
+  s.abmelden();
+  await bis(() => wartendIst([]));
+  await ruhig();
+  return aufrufe;
+}
+
+test('right after leaving its page a line goes whole while the engine has an older copy without it', async () => {
+  expect((await gleichVerlassen(() => [])).map(linie)).toEqual(['a b']);
+});
+
+test('right after leaving its page a line goes whole while the engine has only part of it', async () => {
+  expect((await gleichVerlassen((a) => [a])).map(linie)).toEqual(['a b']);
+});
+
+test('a page left again before it showed its strokes keeps its waiting line whole', async () => {
+  const engine = falscheEngine();
+  const { m, aufrufe } = await mitleser({ engine, antwort: (x, nr) => (nr === 1 ? OHNE_NETZ : ok(x.n)) });
+  const s = seite(m);
+  const a = strich('a', 0, 10);
+  const b = strich('b', 0, 60);
+  s.schreibe(a);
+  s.schreibe(b);
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1); // ohne Netz: Die Zeile wartet vorn in der Schlange
+  engine.map.set(PFAD, serializePage({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [a, b] }, [], ''));
+  s.abmelden();
+  // Die Seite öffnet wieder und wird verlassen, bevor ihre Fläche die Striche aus der Datei zeigt: Beim Abmelden ist sie leer.
+  const leer: SeitenQuelle = {
+    page: () => ({ kind: 'tag', key: '2026-11-28', meta: {}, strokes: [] }),
+    felder: [FELD],
+    kontext: () => ({ seite: 'tag', datum: '2026-11-28' }),
+  };
+  m.anmelden(PFAD, leer)();
+  m.online();
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(aufrufe.map(linie)).toEqual(['a b', 'a b']);
 });

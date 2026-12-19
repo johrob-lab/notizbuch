@@ -169,6 +169,11 @@ export class Mitleser {
   #zeitraeumeGeladen = false;
 
   readonly #quellen = new Map<string, SeitenQuelle>();
+  /**
+   * Die Ids der Striche einer Seite beim Abmelden, bis sie sich wieder anmeldet und solange von ihr noch etwas vorgemerkt ist. Die Engine
+   * hat die neuesten Striche vielleicht noch nicht: Beim Kürzen vor dem Senden zählen auch diese (`#stricheDa`).
+   */
+  readonly #abgemeldet = new Map<string, ReadonlySet<string>>();
   /** Felder und Angaben je Seite, für den Wartestand im Speicher und zum Lesen einer Seite, die nicht offen ist. */
   readonly #seitenInfo = new Map<string, { felder: LeseFeld[]; kontext: SeitenKontext }>();
   readonly #plaene = new Map<string, Map<string, Plan>>();
@@ -282,10 +287,12 @@ export class Mitleser {
 
   /**
    * Meldet eine offene Seite an. Die Abmeldung macht alle wartenden Zeilen der Seite sofort fällig, mit den Strichen, die sie in diesem
-   * Moment hat: Die Engine hat die letzten vielleicht noch nicht.
+   * Moment hat: Die Engine hat die letzten vielleicht noch nicht. Aus demselben Grund bleiben diese Striche zum Kürzen vor dem Senden
+   * stehen (`#abgemeldet`), solange von der Seite noch etwas vorgemerkt ist.
    */
   anmelden(path: string, quelle: SeitenQuelle): () => void {
     this.#quellen.set(path, quelle);
+    this.#abgemeldet.delete(path);
     return () => {
       if (this.#quellen.get(path) !== quelle) return;
       this.#quellen.delete(path);
@@ -299,6 +306,7 @@ export class Mitleser {
       }
       this.#plaene.delete(path);
       if (ids.size) this.#faellig.push({ path, ids, stand });
+      if (this.#vorgemerkt(path).size) this.#abgemeldet.set(path, new Set(stand.strokes.map((s) => s.id)));
       void this.#wandle();
     };
   }
@@ -644,6 +652,8 @@ export class Mitleser {
 
   #merkeWartend(path: string): void {
     const ids = this.#vorgemerkt(path);
+    // Wartet von der Seite nichts mehr, braucht es ihre Striche vom Abmelden nicht mehr.
+    if (!ids.size) this.#abgemeldet.delete(path);
     const info = this.#seitenInfo.get(path);
     const eintrag: WarteEintrag | null = ids.size && info ? { striche: [...ids], felder: info.felder, kontext: info.kontext } : null;
     void this.#schreibe(() => this.#speicher.setzeWartend(path, eintrag));
@@ -873,19 +883,23 @@ export class Mitleser {
   }
 
   /**
-   * Die Ids der Striche, die jetzt auf der Seite der Zeile sind (siehe `#anfrage`): von der angemeldeten Seite, sonst aus der Engine.
-   * Gibt es die Seite dort nicht oder lässt sie sich nicht lesen, gilt der Stand vom Bau der Zeile (`Auftrag.seite`).
+   * Die Ids der Striche, die jetzt auf der Seite der Zeile sind (siehe `#anfrage`): von der angemeldeten Seite. Sonst die aus der Engine
+   * und die vom Abmelden der Seite (`#abgemeldet`) zusammen: Die Engine hat die neuesten vielleicht noch nicht, und was die Seite beim
+   * Abmelden hatte, nimmt sie der Zeile nicht weg. Ohne beides (die Engine hat die Seite nicht oder kann sie nicht lesen, und Striche vom
+   * Abmelden gibt es nicht, etwa nach einem Neustart) gilt der Stand vom Bau der Zeile (`Auftrag.seite`).
    */
   async #stricheDa(a: Auftrag): Promise<ReadonlySet<string>> {
-    let stand = this.#offeneSeite(a.path);
-    if (!stand) {
-      try {
-        stand = await this.#gespeicherteSeite(a.path);
-      } catch {
-        // Die Seite lässt sich nicht lesen: Es bleibt beim Stand vom Bau.
-      }
+    const offen = this.#offeneSeite(a.path);
+    if (offen) return new Set(offen.strokes.map((s) => s.id));
+    const abgemeldet = this.#abgemeldet.get(a.path);
+    let gespeichert: Stand | null = null;
+    try {
+      gespeichert = await this.#gespeicherteSeite(a.path);
+    } catch {
+      // Die Seite lässt sich nicht lesen.
     }
-    return stand ? new Set(stand.strokes.map((s) => s.id)) : a.seite;
+    if (!gespeichert && !abgemeldet) return a.seite;
+    return new Set([...(gespeichert?.strokes.map((s) => s.id) ?? []), ...(abgemeldet ?? [])]);
   }
 
   /** Ob diese Zeile (gleiche Striche) schon in der Warteschlange steht oder gerade gefragt wird. */
