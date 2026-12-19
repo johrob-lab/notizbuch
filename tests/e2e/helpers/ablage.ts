@@ -7,13 +7,17 @@ import type { Page } from '@playwright/test';
 /** Ein Eintrag, den die App in die Zwischenablage geschrieben hat. */
 export type AblageEintrag = { art: 'bild'; typen: string[]; pngBytes: number } | { art: 'text'; text: string };
 
-/** Baut den Ersatz vor dem Start der App ein. Vor `openSeeded` aufrufen. */
-export async function ablageEinrichten(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+/**
+ * Baut den Ersatz vor dem Start der App ein. Vor `openSeeded` aufrufen. Mit `verweigern` lehnen `write` und `writeText` ab, wie ein
+ * Browser, der die Zwischenablage nicht freigibt: Es kommt nichts an.
+ */
+export async function ablageEinrichten(page: Page, o: { verweigern?: boolean } = {}): Promise<void> {
+  await page.addInitScript((verweigern) => {
     const eintraege: unknown[] = [];
     (window as unknown as { __ablage: unknown[] }).__ablage = eintraege;
     const ersatz = {
       async write(items: ClipboardItem[]) {
+        if (verweigern) throw new DOMException('Zwischenablage gesperrt', 'NotAllowedError');
         for (const item of items) {
           const typen = [...item.types];
           let pngBytes = 0;
@@ -25,11 +29,12 @@ export async function ablageEinrichten(page: Page): Promise<void> {
         }
       },
       async writeText(text: string) {
+        if (verweigern) throw new DOMException('Zwischenablage gesperrt', 'NotAllowedError');
         eintraege.push({ art: 'text', text });
       },
     };
     Object.defineProperty(navigator, 'clipboard', { value: ersatz, configurable: true });
-  });
+  }, o.verweigern === true);
 }
 
 /** Alles, was die App bisher in die Zwischenablage geschrieben hat, in der Reihenfolge. */

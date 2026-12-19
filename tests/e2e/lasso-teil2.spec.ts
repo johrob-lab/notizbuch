@@ -77,13 +77,30 @@ test('copy as image puts a png of the selection on the clipboard', async ({ page
   expect(await strokes(page)).toEqual(vorher);
 });
 
+test('copy as image tells when the clipboard refuses', async ({ page }) => {
+  await ablageEinrichten(page, { verweigern: true });
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
+  await button(page, 'Lasso').click();
+  await pen(page).stroke(SCHLINGE);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['a', 'b']);
+  const vorher = await strokes(page);
+  await stiftAuf(page, 'Als Bild kopieren');
+  await expect(page.getByRole('status').filter({ hasText: 'Das Bild ließ sich nicht kopieren.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Bild kopiert' })).toHaveCount(0);
+  expect(await ablageGelesen(page)).toEqual([]);
+  // Die Auswahl und die Seite bleiben, wie sie waren.
+  expect((await auswahl(page))?.ids).toEqual(['a', 'b']);
+  expect(await strokes(page)).toEqual(vorher);
+});
+
 /**
  * Am iPad mini (744 × 1133 Punkte): Für eine Auswahl links und eine am rechten Rand hat das Menü `anzahl` Knöpfe, jeder mindestens
- * 44 × 44 Punkte und ganz auf dem Bildschirm. Gibt die Namen der zweiten Reihe zurück.
+ * 44 × 44 Punkte und ganz auf dem Bildschirm. Gibt die Namen der zweiten Reihe zurück, nachdem sie für jede der beiden Auswahlen
+ * dieselben waren.
  */
 async function menuePasstAufsIpadMini(page: Page, anzahl: number): Promise<string[]> {
   await button(page, 'Lasso').click();
-  let zweiteReihe: string[] = [];
+  const reihen: string[][] = [];
   for (const schlinge of [SCHLINGE, SCHLINGE_RAND]) {
     await pen(page).stroke(schlinge);
     await expect(menue(page)).toBeVisible();
@@ -98,9 +115,10 @@ async function menuePasstAufsIpadMini(page: Page, anzahl: number): Promise<strin
       expect(b.x + b.width).toBeLessThanOrEqual(744);
       expect(b.y + b.height).toBeLessThanOrEqual(1133);
     }
-    zweiteReihe = await menue(page).locator('.lasso-reihe').last().getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? ''));
+    reihen.push(await menue(page).locator('.lasso-reihe').last().getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? '')));
   }
-  return zweiteReihe;
+  expect(reihen[1], 'zweite Reihe der Auswahl am Rand').toEqual(reihen[0]);
+  return reihen[0];
 }
 
 test('the menu fits on an iPad mini', async ({ page }) => {
@@ -230,6 +248,37 @@ test('the menu with all buttons fits on an iPad mini', async ({ page }) => {
   await page.setViewportSize({ width: 744, height: 1133 });
   await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C, D]) }, ...MIT_KEY });
   expect(await menuePasstAufsIpadMini(page, 10)).toEqual(['Als Bild kopieren', 'Als Text kopieren', 'Claude fragen']);
+});
+
+test('a pen stroke over the text window changes nothing', async ({ page }) => {
+  const mock = await mockClaude(page);
+  mock.next = { tools: [{ name: 'auswahl_text', input: { text: 'Probe eins', unsicher: [] } }] };
+  await ablageEinrichten(page);
+  await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) }, ...MIT_KEY });
+  await button(page, 'Lasso').click();
+  await pen(page).stroke(SCHLINGE_A);
+  await stiftAuf(page, 'Als Text kopieren');
+  await expect(fenster(page).getByRole('textbox', { name: 'Text' })).toBeVisible();
+  // Mit dem Kugelschreiber würde der Stift auf der Seite schreiben.
+  await button(page, 'Kugelschreiber').click();
+  const vorher = await strokes(page);
+  const box = (await fenster(page).boundingBox())!;
+  const weg: [number, number][] = [
+    [box.x + box.width * 0.3, box.y + box.height * 0.5],
+    [box.x + box.width * 0.5, box.y + box.height * 0.6],
+    [box.x + box.width * 0.7, box.y + box.height * 0.5],
+  ];
+  // Der Stift trifft hier das Fenster, nie die Seite darunter: Dort oben liegt das Fenster.
+  for (const [x, y] of weg) {
+    expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('[role="dialog"][aria-label="Als Text"]'), [x, y])).toBe(true);
+  }
+  const selektor = '[role="dialog"][aria-label="Als Text"]';
+  await pen(page).downOn(selektor, ...weg[0]);
+  await pen(page).moveOn(selektor, ...weg[1]);
+  await pen(page).moveOn(selektor, ...weg[2]);
+  await pen(page).upOn(selektor, ...weg[2]);
+  expect(await strokes(page)).toEqual(vorher);
+  await expect(fenster(page)).toBeVisible();
 });
 
 test.describe('narrow screen', () => {

@@ -1,10 +1,12 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { PAGE_GAP } from '../../src/ink/chain';
+import { RAHMEN_PX } from '../../src/ink/lasso';
+import { WHEEL_SETTLE_MS } from '../../src/ink/surface';
 import { serializePage } from '../../src/ink/svg';
 import { PAGE_H, type Stroke } from '../../src/ink/types';
 import { sperrenLayout } from '../../src/pages/layouts';
 import { ablageEinrichten, ablageGelesen } from './helpers/ablage';
-import { openSeeded, queued, sendToBackground } from './helpers/app';
+import { openSeeded, queued, sendToBackground, shareRepos } from './helpers/app';
 import { mouse, touch, viewOf, wheel } from './helpers/pointer';
 
 /** Jeder Test achtet auf Fehler, die im Browser unbehandelt bleiben. */
@@ -104,6 +106,15 @@ async function ziehen(page: Page, von: Ort, bis: Ort): Promise<void> {
   await page.mouse.up();
 }
 
+/**
+ * Wartet, bis das Rad zur Ruhe gekommen ist: `WHEEL_SETTLE_MS` auf der Uhr der Seite, ab dem Aufruf. Ob die Fläche dann einen Nachbarn
+ * öffnet, entscheidet sie in diesem Augenblick. Wo sie keinen öffnet, ist an ihr nichts zu sehen, worauf sich warten ließe.
+ */
+async function radRuhe(page: Page): Promise<void> {
+  const ab = await page.evaluate(() => performance.now());
+  await page.waitForFunction(([t, ms]) => performance.now() - t > ms, [ab, WHEEL_SETTLE_MS + 100] as const);
+}
+
 /** Ein Klick mit der linken Maustaste an einem Ort der Seite. */
 async function klick(page: Page, at: Ort): Promise<void> {
   const p = await aufSchirm(page, at);
@@ -143,14 +154,14 @@ const zeigerUeber = (page: Page, at: Ort) =>
   }, at);
 
 /**
- * Um die Auswahl steht ihr gestrichelter Rahmen, 8 Punkte außerhalb ihrer Striche, aber kein Griff: Innen an der unteren rechten Ecke,
+ * Um die Auswahl steht ihr gestrichelter Rahmen, `RAHMEN_PX` Punkte außerhalb ihrer Striche, aber kein Griff: Innen an der unteren rechten Ecke,
  * wo am iPad der Punkt zum Ziehen sitzt, ist nichts gezeichnet.
  */
 async function rahmenOhneGriff(page: Page): Promise<void> {
   const box = (await auswahl(page))!.box;
   const lo = await aufSchirm(page, [box[0], box[1]]);
   const hi = await aufSchirm(page, [box[2], box[3]]);
-  const [x0, y0, x1, y1] = [lo.x - 8, lo.y - 8, hi.x + 8, hi.y + 8];
+  const [x0, y0, x1, y1] = [lo.x - RAHMEN_PX, lo.y - RAHMEN_PX, hi.x + RAHMEN_PX, hi.y + RAHMEN_PX];
   expect(await deckend(page, [x0, y0 - 1, x1, y0 + 1]), 'oberer Rand').toBeGreaterThan(0);
   expect(await deckend(page, [x0 - 1, y0, x0 + 1, y1]), 'linker Rand').toBeGreaterThan(0);
   expect(await deckend(page, [x1 - 4, y1 - 4, x1 - 2, y1 - 2]), 'Griff').toBe(0);
@@ -271,7 +282,7 @@ test('on the neighbour a drag does nothing, and a click only ends the selection 
   const v = await viewOf(page);
   const mitte = (box.y + box.height / 2 - v.y) / v.scale;
   await wheel(page, [600, 800], { dy: (PAGE_H - 400 - mitte) * v.scale });
-  await page.waitForTimeout(400); // das Rad kommt zur Ruhe
+  await radRuhe(page);
   expect(await hash(page)).toBe(DAY);
   const naechster: Ort = [600, PAGE_H + PAGE_GAP + 150];
   const ansicht = await viewOf(page);
@@ -300,7 +311,7 @@ test('while the mouse holds a frame, the wheel opens the next day only after it 
   const v = await viewOf(page);
   const mitte = (box.y + box.height / 2 - v.y) / v.scale;
   await wheel(page, [600, 800], { dy: (PAGE_H + PAGE_GAP / 2 + 8 - mitte) * v.scale });
-  await page.waitForTimeout(600);
+  await radRuhe(page);
   expect(await hash(page)).toBe(DAY);
   await page.mouse.up();
   await waitForPageOf(page, 'tag', '2026-10-30');
@@ -348,4 +359,47 @@ test('the iPad keeps moving the page with the mouse', async ({ page }) => {
   expect(nachher.y - vorher.y).toBeCloseTo(50 * vorher.scale, 0);
   expect(await auswahl(page)).toBeNull();
   await expect(menue(page)).toHaveCount(0);
+});
+
+test('a drag from the gap between pages does nothing on the company PC', async ({ page }) => {
+  await openSeeded(page, DAY, { device: 'Firmen-PC', files: { [TAG]: tagSeite } });
+  await expect.poll(() => strokeIds(page)).toEqual(['a', 'b']);
+  await expect.poll(() => neighbors(page)).toEqual({ above: 0, below: 0 });
+  // Die Lücke zwischen dem 29. und dem 30.10. liegt im Bild (die Seite ist 1590 Einheiten hoch).
+  const luecke: Ort = [600, PAGE_H + PAGE_GAP / 2];
+  const box = (await page.getByTestId('surface').boundingBox())!;
+  const lc = await aufSchirm(page, luecke);
+  expect(lc.y).toBeLessThan(box.y + box.height);
+  const ansicht = await viewOf(page);
+  const bis = await aufSchirm(page, [100, 700]); // der Rahmen von hier bis in die Lücke fasste a und b ein
+  await page.mouse.move(lc.x, lc.y);
+  await page.mouse.down();
+  await page.mouse.move(bis.x, bis.y, { steps: 8 });
+  // Kein Rahmen steht, und die Seite hat sich nicht bewegt.
+  expect(await lassoDeckend(page)).toBe(0);
+  expect(await viewOf(page)).toEqual(ansicht);
+  await page.mouse.up();
+  expect(await auswahl(page)).toBeNull();
+  await expect(menue(page)).toHaveCount(0);
+  expect(await viewOf(page)).toEqual(ansicht);
+  expect(await hash(page)).toBe(DAY);
+  expect(await strokeIds(page)).toEqual(['a', 'b']);
+});
+
+test("the iPad's second window still moves the page with the mouse", async ({ context, page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: tagSeite } });
+  await expect.poll(() => strokeIds(page)).toEqual(['a', 'b']);
+  // Das zweite Fenster des Geräts darf nicht schreiben, es zeigt nur. Die Maus ist dort trotzdem die Hand: Der Rahmen gehört dem Firmen-PC.
+  const zweites = await context.newPage();
+  await shareRepos(page, zweites);
+  await zweites.goto(`/notizbuch/${DAY}`);
+  await expect(zweites.getByText('Das Notizbuch ist schon in einem anderen Fenster offen.', { exact: true })).toBeVisible();
+  await expect.poll(() => strokeIds(zweites)).toEqual(['a', 'b']);
+  expect(await zeigerUeber(zweites, LEER)).toBe('grab');
+  const vorher = await viewOf(zweites);
+  await ziehen(zweites, ...UM_A);
+  const nachher = await viewOf(zweites);
+  expect(nachher.y - vorher.y).toBeCloseTo(50 * vorher.scale, 0);
+  expect(await auswahl(zweites)).toBeNull();
+  await expect(menue(zweites)).toHaveCount(0);
 });
