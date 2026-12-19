@@ -933,7 +933,11 @@ test('a change from another device in the middle of a drag loses no stroke', asy
   expect(striche.filter((s) => s.id !== 'c' && s.id !== 'd').map((s) => s.pts.length)).toEqual([2, 2]);
 });
 
-test('paging with the arrow closes the Einfügen menu', async ({ page }) => {
+// Dieser Test hält nur das sichtbare Verhalten fest: Nach dem Blättern ist kein Menü „Einfügen“ offen, auch nach dem Zurückblättern nicht.
+// Das ausdrückliche Schließen in der Fläche (`einfuegenSchliessen` beim Seitenwechsel) fängt er nicht: Beim Blättern, auch beim Weiterscrollen
+// mit dem Mausrad, entsteht die Ansicht der Seite neu und mit ihr der Ort des Menüs, es gibt keinen Weg, auf dem das Menü ohne das Schließen
+// stehen bliebe. Das Schließen selbst prüft der Test mit dem anderen Werkzeug (`the Einfügen menu goes away ...`).
+test('after paging with the arrow no Einfügen menu is open, also not after paging back', async ({ page }) => {
   await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
   await lasso(page);
   await pen(page).stroke(SCHLINGE);

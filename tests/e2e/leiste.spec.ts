@@ -485,9 +485,11 @@ test('the strip keeps at most 256 moves, the newest ones', async ({ page }) => {
           new PointerEvent(type, { pointerId: id, pointerType: 'pen', isPrimary: true, clientX: cx, clientY: cy, buttons, button: type === 'pointermove' ? -1 : 0, pressure: buttons ? 0.5 : 0, bubbles: true, cancelable: true, composed: true }),
         );
       senden('pointerdown', x, y, 1);
-      for (let i = 0; i < 300; i++) senden('pointermove', x + (i % 2 ? 5 : -5), y + 1 + (i % 3), 1);
+      // Die letzten zehn Bewegungen liegen 8 Punkte rechts vom Aufsetzpunkt (noch unter dem Tipp), die davor springen um ±5: So sind
+      // die neuesten von den ältesten zu unterscheiden. Abheben und weite Bewegung liegen an verschiedenen Orten.
+      for (let i = 0; i < 300; i++) senden('pointermove', x + (i >= 290 ? 8 : i % 2 ? 5 : -5), y + 1 + (i % 3), 1);
       senden('pointermove', x, y + 30, 1);
-      senden('pointerup', x, y + 30, 0);
+      senden('pointerup', x + 2, y + 34, 0);
     },
     { sel: SURFACE, x: start.x, y: start.y, id: penId() },
   );
@@ -498,9 +500,11 @@ test('the strip keeps at most 256 moves, the newest ones', async ({ page }) => {
   // Aufsetzpunkt plus höchstens 256 nachgespielte Bewegungen.
   expect(strich.pts.length).toBeLessThanOrEqual(257);
   expect(strich.pts.length).toBeGreaterThan(100);
-  // Die neuesten bleiben: Der Strich endet bei der weiten Bewegung, die als letzte kam (die ältesten fielen weg, nicht die neuesten).
+  // Die neuesten bleiben: Der Block der letzten zehn Bewegungen (8 Punkte rechts) ist im Strich, die ältesten (nur ±5) sind es nicht allein.
+  expect(Math.max(...orte.map((o) => o.x - start.x))).toBeGreaterThanOrEqual(7);
+  // Und er reicht bis zur weiten Bewegung und dem Abheben (30 bis 34 Punkte unter dem Aufsetzpunkt).
   const letzter = orte[orte.length - 1];
-  expect(Math.hypot(letzter.x - start.x, letzter.y - (start.y + 30))).toBeLessThanOrEqual(1);
+  expect(letzter.y - start.y).toBeGreaterThanOrEqual(28);
 });
 
 // ---------- Was im Schutzstreifen beginnt, wirkt wie außerhalb ----------
