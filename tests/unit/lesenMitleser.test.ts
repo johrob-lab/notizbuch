@@ -1368,7 +1368,7 @@ const alterStrich = () => strich('alt', 0, 10, START.getTime() - 60_000);
 function insFeldZiele(m: Mitleser, s: ReturnType<typeof seite>, alt: Stroke, id: string): Stroke {
   const neu = strich(id, 0, 710, Date.now());
   s.striche.splice(s.striche.indexOf(alt), 1, neu);
-  m.umziehen(PFAD, { ids: new Map([[alt.id, id]]), umbau: { ...KEIN_UMBAU, dx: 700 }, herkunft: new Map([[id, { id: alt.id, t: alt.t, pfad: PFAD }]]) });
+  m.umziehen(PFAD, { ids: new Map([[alt.id, id]]), umbau: { ...KEIN_UMBAU, dx: 700 }, herkunft: new Map([[id, { id: alt.id, t: alt.t, pfad: PFAD, neuT: neu.t }]]) });
   return neu;
 }
 
@@ -1417,9 +1417,9 @@ test('(c) pasted strokes lock their time when the old one was not released or is
     ids: new Map(),
     umbau: KEIN_UMBAU,
     herkunft: new Map([
-      ['x', { id: 'alt', t: START.getTime() - 60_000, pfad: QUELLE }], // nie freigegeben
-      ['y', { id: 'gesperrt', t: FRUEHER, pfad: QUELLE }], // freigegeben, aber dort gesperrt
-      ['z', { id: 'frei', t: FRUEHER + 500, pfad: QUELLE }], // freigegeben
+      ['x', { id: 'alt', t: START.getTime() - 60_000, pfad: QUELLE, neuT: jetzt }], // nie freigegeben
+      ['y', { id: 'gesperrt', t: FRUEHER, pfad: QUELLE, neuT: jetzt + 1 }], // freigegeben, aber dort gesperrt
+      ['z', { id: 'frei', t: FRUEHER + 500, pfad: QUELLE, neuT: jetzt + 2 }], // freigegeben
     ]),
   });
   await vi.advanceTimersByTimeAsync(1000);
@@ -1487,8 +1487,9 @@ test('a line with a pasted stroke waits until the source page tells whether the 
   });
   const { m, aufrufe } = await mitleser();
   const s = seite(m);
-  s.striche.push(strich('x', 0, 10, Date.now()));
-  m.umziehen(PFAD, { ids: new Map(), umbau: KEIN_UMBAU, herkunft: new Map([['x', { id: 'q', t: FRUEHER, pfad: QUELLE }]]) });
+  const x = strich('x', 0, 10, Date.now());
+  s.striche.push(x);
+  m.umziehen(PFAD, { ids: new Map(), umbau: KEIN_UMBAU, herkunft: new Map([['x', { id: 'q', t: FRUEHER, pfad: QUELLE, neuT: x.t }]]) });
   await vi.advanceTimersByTimeAsync(1000);
   s.schreibe(strich('b', 0, 60));
   await vi.advanceTimersByTimeAsync(LESEN.ruheMs + 1000);
@@ -1518,4 +1519,66 @@ test('a lock that could not be stored holds anyway and comes into the entry once
   expect(aufrufe).toHaveLength(0);
   await bis(async () => (await laden(PFAD)).gesperrt !== undefined);
   expect((await laden(PFAD)).gesperrt).toEqual([x.t]);
+});
+
+// Seiten ohne Mitlesen (Sperren- und Tabellenseiten) melden sich nie beim Mitleser an. Ein Schritt des Lassos dort kommt trotzdem bei
+// ihm an, mit der neuen Zeit jedes Strichs in der Herkunft: So bleibt alte Schrift auch über zwei Schritte gesperrt.
+
+/** Die Sperrenseite IB für Jänner und Februar 2027. */
+const SPERREN = '07 Anhänge/Notizbuch/2027/2027-01 Sperren IB.svg';
+
+test('a move locks old writing on a page that never registered', async () => {
+  const { m } = await mitleser();
+  // Auf der Sperrenseite zieht das Lasso alte Schrift in ein anderes Feld: Der Strich heißt jetzt x und hat die Zeit der Aktion.
+  const jetzt = Date.now();
+  m.umziehen(SPERREN, {
+    ids: new Map([['alt', 'x']]),
+    umbau: { ...KEIN_UMBAU, dx: 300 },
+    herkunft: new Map([['x', { id: 'alt', t: START.getTime() - 60_000, pfad: SPERREN, neuT: jetzt }]]),
+  });
+  await bis(async () => (await speicher.seite(SPERREN)).gesperrt !== undefined);
+  expect((await speicher.seite(SPERREN)).gesperrt).toEqual([jetzt]);
+});
+
+test('locks that could not be saved are saved on the next load', async () => {
+  // Der Eintrag der Sperrenseite lässt sich beim ersten Mal nicht laden, danach schon.
+  let kaputt = true;
+  const laden = speicher.seite.bind(speicher);
+  vi.spyOn(speicher, 'seite').mockImplementation(async (path) => {
+    if (path === SPERREN && kaputt) {
+      kaputt = false;
+      throw new Error('kaputt');
+    }
+    return laden(path);
+  });
+  const { m } = await mitleser();
+  // Alte Schrift vom Tag, auf der Sperrenseite eingefügt.
+  const jetzt = Date.now();
+  m.umziehen(SPERREN, { ids: new Map(), umbau: KEIN_UMBAU, herkunft: new Map([['x', { id: 'alt', t: START.getTime() - 60_000, pfad: PFAD, neuT: jetzt }]]) });
+  await ruhig();
+  expect(kaputt).toBe(false);
+  expect((await laden(SPERREN)).gesperrt).toBeUndefined();
+
+  // Niemand öffnet die Seite: Der Mitleser lädt ihren Eintrag später noch einmal, die Sperre kommt hinein und wird gespeichert.
+  await vi.advanceTimersByTimeAsync(LESEN.nochmalMs);
+  await bis(async () => (await laden(SPERREN)).gesperrt !== undefined);
+  expect((await laden(SPERREN)).gesperrt).toEqual([jetzt]);
+});
+
+test('switching Prüfen off ends the running period now', async () => {
+  const { m, aufrufe } = await mitleser();
+  const s = seite(m);
+  const jetzt = Date.now();
+  // Das Lasso hat drei Striche in ein anderes Feld gezogen, sie haben die Zeiten jetzt bis jetzt + 2. Gleich danach „Prüfen“ aus.
+  m.umziehen(PFAD, { ids: new Map([['a', 'x'], ['b', 'y'], ['c', 'z']]), umbau: KEIN_UMBAU });
+  m.setzeAn(false);
+  // Ein Strich, der 2 ms danach beginnt, ist bei „Prüfen“ aus geschrieben: Wird wieder eingeschaltet, geht er nicht an Claude.
+  s.striche.push(strich('aus', 0, 10, jetzt + 2));
+  await vi.advanceTimersByTimeAsync(1000);
+  m.setzeAn(true);
+  s.schreibe(strich('neu', 0, 60));
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => wartendIst([]));
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
 });

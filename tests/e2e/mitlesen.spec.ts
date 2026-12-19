@@ -783,6 +783,53 @@ test('old writing pasted on another day is not read there either', async ({ page
   expect(claude.requests).toHaveLength(anfragen);
 });
 
+test('old writing stays locked when it travels over a Sperren page', async ({ page }) => {
+  // „Termin“ ist vom Vortag, von vor dem Zeitraum, in dem „Prüfen“ an ist.
+  const { claude } = await oeffne(page, DAY, { [TAG]: tagMit(alterStrich('alt-1', TERMIN)) });
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(1);
+  const kopieren = () => page.getByRole('toolbar', { name: 'Auswahl' }).getByRole('button', { name: 'Kopieren', exact: true }).click();
+  /** Ein Stifttipp öffnet das Menü „Einfügen“ an dieser Stelle, dann wird eingefügt. Die Kopie ist danach ausgewählt. */
+  const einfuegen = async (x: number, y: number) => {
+    await pen(page).tap(x, y);
+    await page.getByRole('toolbar', { name: 'Einfügen' }).getByRole('button', { name: 'Einfügen', exact: true }).click();
+    await expect.poll(async () => (await currentStrokes(page)).length).toBe(1);
+  };
+  const geoeffnet = async (hash: string, key: string) => {
+    await go(page, hash);
+    await page.waitForFunction((k) => window.__notizbuch?.currentPage?.().key === k, key);
+    await page.clock.runFor(100); // die Seite ist gelesen, ein Tag meldet sich beim Mitleser an
+  };
+
+  // Kopieren und auf der Sperrenseite einfügen: Dort wird nicht mitgelesen, die Kopie hat die Zeit des Einfügens.
+  await lasso(page);
+  await pen(page).stroke(UM_TERMIN);
+  await expect.poll(async () => (await auswahl(page))?.ids.length).toBe(1);
+  await kopieren();
+  await geoeffnet('#/sperren/IB-2027-01', 'IB-2027-01');
+  await einfuegen(600, 700);
+  await page.clock.runFor(1_000);
+
+  // Dort wieder kopieren und auf dem nächsten Tag einfügen.
+  await kopieren();
+  await geoeffnet(NEXT_DAY, '2026-10-30');
+  await einfuegen(130, ZEILE + 12);
+  await page.clock.runFor(1_000);
+
+  // Daneben schreiben: Die Zeile geht nicht an Claude.
+  await kugelschreiber(page);
+  await pen(page).stroke(wort(220, 300, ZEILE));
+  await expect.poll(async () => (await currentStrokes(page)).length).toBe(2);
+  await page.clock.runFor(5_000);
+  await nachRuhe(page);
+  expect(lesungen(claude)).toHaveLength(0);
+
+  // Eine Zeile nur aus neuen Strichen geht wie sonst.
+  await pen(page).stroke(wort(100, 200, ZEILE_9));
+  await page.clock.runFor(4_000);
+  await expect.poll(() => lesungen(claude).length).toBe(1);
+  expect(kontextOf(lesungen(claude)[0].body)).toContain('mit 1 Kästchen');
+});
+
 test('ohne Netz geht die Zeile, sobald das Netz zurück ist oder die App wieder zu sehen ist', async ({ page }) => {
   const { claude } = await oeffne(page, DAY);
   claude.queue.push('offline', lesung('Dienstag', [{ nr: 1, text: 'Dienstag', sicher: false }]), 'offline', lesung('Termin', [{ nr: 1, text: 'Termin', sicher: false }]));

@@ -23,8 +23,11 @@ export const LASSO_HINWEIS = {
 
 export type Felder = readonly Pick<FieldBox, 'id' | 'rect'>[];
 export type AblageInhalt = { pfad: string; striche: Stroke[]; felder: string[]; bestaetigt: Bestaetigung[] };
-/** Der Strich, aus dem ein neuer Strich entstand: seine Id, seine Zeit und der Pfad seiner Seite. */
-export type Herkunft = { id: string; t: number; pfad: string };
+/**
+ * Der Strich, aus dem ein neuer Strich entstand: seine Id, seine Zeit und der Pfad seiner Seite. `neuT` ist die Zeit des neuen Strichs:
+ * Mit ihr sperrt der Mitleser alte Schrift auch auf einer Seite, die nie bei ihm angemeldet war (Sperren- und Tabellenseiten).
+ */
+export type Herkunft = { id: string; t: number; pfad: string; neuT: number };
 /**
  * Was das Lasso dem Mitlesen meldet: `ids` ordnet alten Strichen ihre neuen zu (beim Einfügen leer: Kopien bekommen keine Lesungen),
  * `umbau` sagt, wohin sie kamen. `herkunft` nennt für jeden neuen Strich, dessen Zeit sich gegenüber seinem Quellstrich geändert hat
@@ -203,12 +206,12 @@ export function kopienAus(a: AblageInhalt, o: { umbau: Umbau; pfad: string; feld
 
 /**
  * Die Herkunft der neuen Striche (`Umzug.herkunft`): Für jeden Strich aus `neu`, dessen Zeit nicht mehr die seines Quellstrichs `alt[i]`
- * ist, dessen Id, Zeit und den Pfad `pfad` seiner Seite. Wer die Zeit behielt, fehlt.
+ * ist, dessen Id, Zeit und den Pfad `pfad` seiner Seite, dazu die neue Zeit. Wer die Zeit behielt, fehlt.
  */
 export function herkunftVon(alt: readonly Stroke[], neu: readonly Stroke[], pfad: string): Map<string, Herkunft> {
   const m = new Map<string, Herkunft>();
   neu.forEach((s, i) => {
-    if (s.t !== alt[i].t) m.set(s.id, { id: alt[i].id, t: alt[i].t, pfad });
+    if (s.t !== alt[i].t) m.set(s.id, { id: alt[i].id, t: alt[i].t, pfad, neuT: s.t });
   });
   return m;
 }

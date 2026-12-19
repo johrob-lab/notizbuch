@@ -181,9 +181,12 @@ export class Mitleser {
   readonly #laden = new Map<string, Promise<SeitenEintrag>>();
   /**
    * Gesperrte Zeiten je Seite, die nicht in ihren Eintrag kamen, weil er sich nicht laden ließ (siehe `#sperre`). Sie gelten schon, und
-   * `#eintrag` nimmt sie beim nächsten Laden in den Eintrag auf.
+   * `#eintrag` nimmt sie beim nächsten Laden in den Eintrag auf und speichert ihn. Dieses Laden stößt `#ladeSpaeter` an, auch für eine
+   * Seite, die niemand öffnet.
    */
   readonly #ungespeichert = new Map<string, Set<number>>();
+  /** Lädt die Einträge der Seiten mit Sperren aus `#ungespeichert` noch einmal (`#ladeSpaeter`). */
+  #ladeTimer?: ReturnType<typeof setTimeout>;
   /** Die Sperren nach den Umzügen, eine nach der anderen (`#sperreUm`), solange eine noch nicht fertig ist. Bis dahin entstehen keine Zeilen. */
   #sperren: Promise<void> | null = null;
   readonly #zeilenSignale = new Map<string, Signal<GeleseneZeile[]>>();
@@ -254,6 +257,7 @@ export class Mitleser {
     for (const plaene of this.#plaene.values()) for (const p of plaene.values()) clearTimeout(p.timer);
     clearTimeout(this.#warten?.timer);
     clearTimeout(this.#wandelTimer);
+    clearTimeout(this.#ladeTimer);
     clearTimeout(this.#stundenTimer);
     this.#imFlug?.abbruch.abort();
   }
@@ -352,8 +356,8 @@ export class Mitleser {
    * - Eine Zeile in der Warteschlange mit einem neuen Strich wird mit den neuen Ids wieder fällig und am neuen Ort gebaut. Eine
    *   Anfrage, die schon unterwegs ist, geht mit den alten Strichen.
    * - Alte Schrift bleibt gesperrt: Jeder neue Strich aus `u.herkunft` sperrt seine neue Zeit auf dieser Seite, wenn die Zeit seines
-   *   Quellstrichs nicht freigegeben oder auf dessen Seite gesperrt ist (`#sperreUm`). Beim Einfügen ist `u.ids` leer, dann geschieht nur
-   *   das.
+   *   Quellstrichs nicht freigegeben oder auf dessen Seite gesperrt ist (`#sperreUm`), auch auf einer Seite, die nie angemeldet war
+   *   (Sperren- und Tabellenseiten lesen nicht mit). Beim Einfügen ist `u.ids` leer, dann geschieht nur das.
    * Dann kommt im geladenen Eintrag der Seite jede gelesene Zeile, deren Striche alle umgezogen sind, als Kopie dazu (`#ziehUm`). Die
    * alten bleiben, bis das nächste Lesen der Seite sie wegräumt. Gilt auch bei „Prüfen“ aus. Gefragt wird nur nach Zeilen, die ohnehin
    * aufs Lesen warteten.
@@ -407,7 +411,10 @@ export class Mitleser {
     await schreibeWort(this.#engine, wort, todayVienna(new Date(this.#jetzt())));
   }
 
-  /** „Prüfen“ an oder aus. Aus vergisst Wartendes und Warteschlange (auch im Speicher), eine laufende Anfrage darf fertig werden. */
+  /**
+   * „Prüfen“ an oder aus. Aus beendet den laufenden Zeitraum jetzt und vergisst Wartendes und Warteschlange (auch im Speicher), eine
+   * laufende Anfrage darf fertig werden.
+   */
   setzeAn(an: boolean): void {
     if (this.#gestoppt || an === this.zustand.value.an) return;
     this.zustand.value = { ...this.zustand.value, an };
@@ -419,6 +426,13 @@ export class Mitleser {
       return;
     }
     this.#epoche++;
+    // Nach einem Schritt des Lassos reicht der Zeitraum einige Millisekunden über jetzt hinaus (siehe `umziehen`). Ein Strich, der in
+    // dieser Zeit bei „Prüfen“ aus beginnt, gälte sonst als freigegeben.
+    const jetzt = this.#jetzt();
+    if (this.#laufend && this.#laufend.bis > jetzt) {
+      this.#laufend.bis = jetzt;
+      this.#merkeZeitraeume();
+    }
     this.#laufend = null;
     const pfade = new Set([...this.#plaene.keys(), ...this.#faellig.map((f) => f.path), ...this.#schlange.map((a) => a.path)]);
     if (this.#imFlug) pfade.add(this.#imFlug.auftrag.path);
@@ -451,8 +465,10 @@ export class Mitleser {
   }
 
   /**
-   * Freigegeben ist ein Strich, dessen Beginn in einem Zeitraum liegt, in dem „Prüfen“ an war. Der bleibt auch beim Teil-Radieren gleich.
-   * Dazu darf diese Zeit auf seiner Seite nicht gesperrt sein (`#gesperrt`).
+   * Ob die Zeit `t` in einem Zeitraum liegt, in dem „Prüfen“ an war. Gemeint ist der Beginn eines Strichs, der bleibt auch beim
+   * Teil-Radieren gleich. Nur das prüft sie. Ob die Zeit auf ihrer Seite gesperrt ist (`#gesperrt`), prüfen die Aufrufer: `#auftraegeVon`
+   * für jeden Strich einer Zeile, `#sperre` für den Quellstrich eines Umzugs. An Claude geht ein Strich nur, wenn seine Zeit freigegeben
+   * und nicht gesperrt ist.
    */
   #freigegeben(t: number): boolean {
     return this.#zeitraeume.some((z) => z.von <= t && t <= z.bis);
@@ -472,19 +488,13 @@ export class Mitleser {
 
   /**
    * Alte Schrift bleibt gesperrt, wo das Lasso sie hinbringt (siehe `umziehen`): Ein neuer Strich aus `herkunft` sperrt seine neue Zeit
-   * auf der Seite `path`, wenn die Zeit seines Quellstrichs nicht freigegeben ist oder auf dessen Seite gesperrt ist. Die neue Zeit liest
-   * er am Strich der Seite ab, die angemeldet ist, solange das Lasso auf ihr arbeitet. Die Sperren entstehen eine nach der anderen
-   * (`#sperren`), so sieht eine Sperre die vorige, und `#auftraegeVon` wartet auf sie: Lädt der Eintrag der Quellseite erst, geht in der
-   * Zwischenzeit keine Zeile mit dem neuen Strich hinaus.
+   * (`Herkunft.neuT`) auf der Seite `path`, wenn die Zeit seines Quellstrichs nicht freigegeben ist oder auf dessen Seite gesperrt ist.
+   * Die Seite muss dafür nicht angemeldet sein. Die Sperren entstehen eine nach der anderen (`#sperren`), so sieht eine Sperre die vorige,
+   * und `#auftraegeVon` wartet auf sie: Lädt der Eintrag der Quellseite erst, geht in der Zwischenzeit keine Zeile mit dem neuen Strich
+   * hinaus.
    */
   #sperreUm(path: string, herkunft: ReadonlyMap<string, Herkunft>): void {
-    const zeit = new Map((this.#quellen.get(path)?.page().strokes ?? []).map((s) => [s.id, s.t]));
-    const liste: Sperre[] = [];
-    for (const [id, h] of herkunft) {
-      const t = zeit.get(id);
-      if (t !== undefined) liste.push({ t, alt: h.t, frei: this.#freigegeben(h.t), pfad: h.pfad });
-    }
-    if (!liste.length) return;
+    const liste: Sperre[] = [...herkunft.values()].map((h) => ({ t: h.neuT, alt: h.t, frei: this.#freigegeben(h.t), pfad: h.pfad }));
     const kette = (this.#sperren ?? Promise.resolve()).then(() => this.#sperre(path, liste)).catch(() => undefined);
     this.#sperren = kette;
     void kette.then(() => {
@@ -495,8 +505,8 @@ export class Mitleser {
   /**
    * Sperrt die neuen Zeiten aus `liste`, die es brauchen (siehe `#sperreUm`), im Eintrag der Seite `path` und speichert ihn. Lässt sich
    * der Eintrag einer Quellseite nicht laden, wird gesperrt: Nichts geht an Claude, was nicht sicher freigegeben ist. Lässt sich der
-   * Eintrag der Seite nicht laden, gilt die Sperre trotzdem (`#ungespeichert`). Gespeichert wird auch nach `stop()`: Eine Sperre bleibt
-   * für den nächsten Mitleser.
+   * Eintrag der Seite nicht laden, gilt die Sperre trotzdem (`#ungespeichert`), und `#ladeSpaeter` versucht es noch einmal. Gespeichert
+   * wird auch nach `stop()`: Eine Sperre bleibt für den nächsten Mitleser.
    */
   async #sperre(path: string, liste: readonly Sperre[]): Promise<void> {
     const zu = new Set<number>();
@@ -519,9 +529,23 @@ export class Mitleser {
       let offen = this.#ungespeichert.get(path);
       if (!offen) this.#ungespeichert.set(path, (offen = new Set()));
       for (const t of zu) offen.add(t);
+      this.#ladeSpaeter();
       return;
     }
     if (this.#nimmSperren(e, zu)) void this.#merkeSeite(path, e);
+  }
+
+  /**
+   * Lädt nach `nochmalMs` die Einträge der Seiten, deren Sperren noch nicht gespeichert sind (`#ungespeichert`), und wieder, bis es
+   * klappt: Dann nimmt `#eintrag` die Sperren auf und speichert sie, auch für eine Seite, die nie offen ist. So überstehen sie einen
+   * Neustart. Es läuft höchstens ein Zeitgeber, `stop()` hält ihn an.
+   */
+  #ladeSpaeter(): void {
+    if (this.#gestoppt || this.#ladeTimer !== undefined) return;
+    this.#ladeTimer = setTimeout(() => {
+      this.#ladeTimer = undefined;
+      for (const path of this.#ungespeichert.keys()) this.#eintrag(path).catch(() => this.#ladeSpaeter());
+    }, LESEN.nochmalMs);
   }
 
   /** Nimmt die Zeiten `zu` in die gesperrten Zeiten des Eintrags auf. `true`, wenn eine neu dazukam. */

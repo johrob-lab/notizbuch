@@ -9,8 +9,8 @@ import type { Bestaetigung, Page, Stroke } from '../../src/ink/types';
 import type { Mitleser, SeitenQuelle } from '../../src/lesen/mitleser';
 import type { GeleseneZeile } from '../../src/lesen/speicher';
 import type { LeseFeld } from '../../src/lesen/zeilen';
-import { tagLayout, type Rect } from '../../src/pages/layouts';
-import { geaenderteWoerter, kartenOrt, KARTE_FEHLER, laufendeAktionen, markeBei, MARKEN, seitenKontext, useMitlesen, wellenPfad, WortKarte } from '../../src/ui/Lesemarken';
+import { meetingLayout, sperrenLayout, tagLayout, type Layout, type Rect } from '../../src/pages/layouts';
+import { geaenderteWoerter, kartenOrt, KARTE_FEHLER, lassoSchritte, laufendeAktionen, markeBei, MARKEN, seitenKontext, useMitlesen, wellenPfad, WortKarte } from '../../src/ui/Lesemarken';
 
 // Die reinen Rechnungen hinter den Markierungen: wo mitgelesen wird und mit welchen Angaben, welche Marke ein Tipp trifft, wo die
 // Karte steht und wie die Wellenlinie läuft. Alle Wörter sind erfunden.
@@ -259,7 +259,7 @@ async function oeffne(leser: { insWoerterbuch: () => Promise<void>; ignorieren: 
     strich: () => undefined,
     ...leser,
   } as unknown as Mitleser;
-  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined };
+  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined, umziehen: () => undefined };
   let griffe!: Griffe;
   function Probe() {
     const l = useMitlesen({ pruefen, path: 'p', layout: LAYOUT, meta: {}, bereit: true });
@@ -375,7 +375,7 @@ function zweiWoerter(insWoerterbuch: () => Promise<void>): Griffe {
     insWoerterbuch: vi.fn(insWoerterbuch),
     ignorieren: vi.fn(async () => undefined),
   } as unknown as Mitleser;
-  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined };
+  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined, umziehen: () => undefined };
   let griffe!: Griffe;
   function Probe() {
     const l = useMitlesen({ pruefen, path: 'p', layout: LAYOUT, meta: {}, bereit: true });
@@ -452,7 +452,7 @@ test('nach dem Blättern meldet sich die neue Seite nur mit ihrer eigenen Fläch
     },
     strich: () => undefined,
   } as unknown as Mitleser;
-  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined };
+  const pruefen = { mitleser: fake, an: true, pause: null, umschalten: () => undefined, umziehen: () => undefined };
   const flaecheMit = (id: string) =>
     ({ getPage: () => ({ strokes: [{ id, pts: [] }], bestaetigt: [] }), setBestaetigt: () => undefined, strichImGang: false }) as unknown as InkSurface;
   // Wie PageView: Die Fläche entsteht im Layout-Effekt, nachdem mit dem neuen Pfad gezeichnet wurde.
@@ -475,11 +475,11 @@ test('umzug schließt eine offene Karte und zieht die Lesungen über den Mitlese
     woerterbuch: { value: [] as string[] },
     anmelden: () => () => undefined,
     strich: () => undefined,
-    umziehen,
   } as unknown as Mitleser;
   let griffe!: Griffe;
   function Probe({ an }: { an: boolean }) {
-    const pruefen = { mitleser: fake, an, pause: null, umschalten: () => undefined };
+    // `umziehen` reicht die App an den Mitleser des Geräts weiter (`lassoSchritte`).
+    const pruefen = { mitleser: fake, an, pause: null, umschalten: () => undefined, umziehen };
     const l = useMitlesen({ pruefen, path: 'p', layout: LAYOUT, meta: {}, bereit: true });
     griffe = l.griffe;
     return h('div', null, l.karte);
@@ -507,4 +507,87 @@ test('umzug schließt eine offene Karte und zieht die Lesungen über den Mitlese
   act(() => griffe.umzug(blau));
   expect(umziehen).toHaveBeenCalledTimes(2);
   expect(umziehen).toHaveBeenLastCalledWith('p', blau);
+});
+
+// Ein Schritt des Lassos geht an den Mitleser des Geräts, von jeder Seite: auch von einer, auf der nicht mitgelesen wird, und auch
+// während der Mitleser noch startet. So bleibt alte Schrift gesperrt, wohin das Lasso sie auch bringt.
+
+/** Ein erfundener Mitleser, dessen `start()` erst fertig ist, wenn der Test `fertig` ruft. */
+function startender() {
+  let fertig!: () => void;
+  const umziehen = vi.fn();
+  const leser = { start: () => new Promise<void>((resolve) => (fertig = resolve)), umziehen };
+  return { leser, umziehen, fertig: () => fertig() };
+}
+
+/** Ein Einfügen alter Schrift: Der neue Strich n1 hat die Zeit 2000, sein Quellstrich m1 auf dem Tag die Zeit 1000. */
+const EINGEFUEGT = { ids: new Map<string, string>(), umbau: KEIN_UMBAU, herkunft: new Map([['n1', { id: 'm1', t: 1000, pfad: 'tag', neuT: 2000 }]]) };
+
+test('a lasso step reaches the device Mitleser on a page without reading context', async () => {
+  const m = startender();
+  const schritte = lassoSchritte();
+  const start = schritte.starte(m.leser);
+  m.fertig();
+  await start;
+  const pruefen = { mitleser: m.leser as unknown as Mitleser, an: true, pause: null, umschalten: () => undefined, umziehen: schritte.umziehen };
+  let griffe!: Griffe;
+  function Probe({ path, layout, meta, bereit }: { path: string; layout: Layout; meta: Record<string, string>; bereit: boolean }) {
+    griffe = useMitlesen({ pruefen, path, layout, meta, bereit }).griffe;
+    return null;
+  }
+  // Die Sperrenseite liest nie mit.
+  act(() => render(h(Probe, { path: 'sperren', layout: sperrenLayout('IB-2027-01'), meta: {}, bereit: true }), host));
+  act(() => griffe.umzug(EINGEFUEGT));
+  expect(m.umziehen).toHaveBeenCalledTimes(1);
+  expect(m.umziehen).toHaveBeenLastCalledWith('sperren', EINGEFUEGT);
+
+  // Die Tabelle einer Besprechung auch nicht, und sie ist noch nicht gelesen.
+  act(() => render(null, host));
+  const tabelle = { thema: 'Abstimmung Beispiel', datum: '2026-10-29', zeit: '09:00', art: 'tabelle' };
+  act(() => render(h(Probe, { path: 'tabelle', layout: meetingLayout(tabelle), meta: tabelle, bereit: false }), host));
+  act(() => griffe.umzug(EINGEFUEGT));
+  expect(m.umziehen).toHaveBeenCalledTimes(2);
+  expect(m.umziehen).toHaveBeenLastCalledWith('tabelle', EINGEFUEGT);
+});
+
+test('lasso steps before the Mitleser has started are handed over', async () => {
+  const m = startender();
+  const schritte = lassoSchritte();
+  const start = schritte.starte(m.leser);
+  // Zwei Schritte, während er startet: Er bekommt sie erst, wenn er seine Zeiträume kennt, dann in ihrer Reihenfolge.
+  const gezogen = { ids: new Map([['m2', 'n2']]), umbau: { ...KEIN_UMBAU, dy: 50 } };
+  schritte.umziehen('tag', gezogen);
+  schritte.umziehen('sperren', EINGEFUEGT);
+  await Promise.resolve();
+  expect(m.umziehen).not.toHaveBeenCalled();
+  m.fertig();
+  await start;
+  expect(m.umziehen.mock.calls).toEqual([
+    ['tag', gezogen],
+    ['sperren', EINGEFUEGT],
+  ]);
+  // Danach geht jeder Schritt gleich an ihn.
+  const blau = { ids: new Map([['n2', 'n3']]), umbau: KEIN_UMBAU };
+  schritte.umziehen('tag', blau);
+  expect(m.umziehen).toHaveBeenCalledTimes(3);
+  expect(m.umziehen).toHaveBeenLastCalledWith('tag', blau);
+});
+
+test('a Mitleser replaced while it starts gets no steps, the next one gets those from its own start on', async () => {
+  const erster = startender();
+  const zweiter = startender();
+  const schritte = lassoSchritte();
+  const ersterStart = schritte.starte(erster.leser);
+  // Die App räumt den ersten ab (zum Beispiel ein neuer Schlüssel): Bis der nächste startet, geht ein Schritt ins Leere.
+  schritte.ende();
+  schritte.umziehen('tag', { ids: new Map([['m2', 'n2']]), umbau: KEIN_UMBAU });
+  const zweiterStart = schritte.starte(zweiter.leser);
+  schritte.umziehen('sperren', EINGEFUEGT);
+  // Der erste wird erst jetzt fertig, nach dem Start des zweiten.
+  erster.fertig();
+  await ersterStart;
+  zweiter.fertig();
+  await zweiterStart;
+  expect(erster.umziehen).not.toHaveBeenCalled();
+  expect(zweiter.umziehen.mock.calls).toEqual([['sperren', EINGEFUEGT]]);
 });

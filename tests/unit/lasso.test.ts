@@ -170,7 +170,14 @@ test('herkunftVon names id, time and page of the source for every new stroke who
   const c = strich('c', [[10, 450], [20, 460]], { t: 50 }); // kommt ins Feld „unten“
   const { striche } = umbauen([a, c], { umbau: { ...KEIN_UMBAU, dy: 200 }, felder: FELDER, jetzt: 9000, neueId });
   expect(striche.map((s) => s.t)).toEqual([100, 9000]);
-  expect([...herkunftVon([a, c], striche, 'P')]).toEqual([['neu2', { id: 'c', t: 50, pfad: 'P' }]]);
+  expect([...herkunftVon([a, c], striche, 'P')]).toEqual([['neu2', { id: 'c', t: 50, pfad: 'P', neuT: 9000 }]]);
+});
+
+test('herkunftVon keeps the new time', () => {
+  // Der Mitleser sperrt die neue Zeit auch auf einer Seite, die nie bei ihm angemeldet war: Er liest sie aus der Herkunft.
+  const alt = strich('alt', [[10, 10], [20, 20]], { t: 50 });
+  const neu = strich('neu', [[10, 610], [20, 620]], { t: 9004 });
+  expect([...herkunftVon([alt], [neu], 'P')]).toEqual([['neu', { id: 'alt', t: 50, pfad: 'P', neuT: 9004 }]]);
 });
 
 test('bestaetigungenUmziehen moves only words whose strokes all moved', () => {
