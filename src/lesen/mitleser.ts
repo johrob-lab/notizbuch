@@ -1,6 +1,6 @@
 import { signal, type Signal } from '@preact/signals';
 import { schluesselUmziehen, umbauRect, type Herkunft, type Umzug } from '../ink/lasso';
-import { parsePage } from '../ink/svg';
+import { fieldIndex, parsePage } from '../ink/svg';
 import type { Page, Stroke } from '../ink/types';
 import { FAILURE_TEXT, type KiFailure, type Usage } from '../ki/claude';
 import { costCents } from '../ki/cost';
@@ -16,7 +16,7 @@ import { kontextText } from './regeln';
 import { strichSchluessel } from './schluessel';
 import type { GeleseneZeile, LeseSpeicher, SeitenEintrag, SeitenKontext, WarteEintrag, Zeitraum } from './speicher';
 import { schreibeWort, WOERTERBUCH_PFAD, woerterAus } from './woerterbuch';
-import { zeilenVon, zeitplanSchluessel, type LeseFeld, type Zeile } from './zeilen';
+import { strichBox, vereinigt, zeilenVon, zeitplanSchluessel, type LeseFeld, type Zeile } from './zeilen';
 
 // Der Mitleser entscheidet, wann eine Zeile an Claude geht, schickt eine Anfrage nach der anderen, behält Wartendes über einen
 // Neustart, legt die Lesungen je Seite ab und zählt die Kosten. Er hat keine Oberfläche: Eine offene Seite meldet sich an und gibt ihm
@@ -68,6 +68,8 @@ export function stiftRuht(imGang: boolean, zuletzt: number | null, jetzt: number
 
 /** Eine Seite, aus der Zeilen werden: ihre Striche, Felder und Angaben. */
 type Stand = { strokes: readonly Stroke[]; felder: readonly LeseFeld[]; kontext: SeitenKontext };
+/** Die Ids der Striche, die beim Senden auf der Seite einer Zeile sind, und ob sie von der offenen Seite kommen (`#stricheDa`). */
+type StricheDa = { ids: ReadonlySet<string>; offen: boolean };
 /** Wartende Striche einer Zeile (eines Zeitplan-Schlüssels), wann sie fällig sind und der Zeitgeber dafür. */
 type Plan = { ids: Set<string>; faellig: number; timer?: ReturnType<typeof setTimeout> };
 /** Fällig gewordene Striche einer Seite, die noch zu Zeilen werden. `stand` hat nur, was beim Abmelden fällig wurde. */
@@ -78,16 +80,18 @@ type Faellig = { path: string; ids: Set<string>; stand?: Stand };
  */
 type Sperre = { t: number; alt: number; frei: boolean; pfad: string };
 /**
- * Eine Zeile in der Warteschlange mit allem für die Anfrage, `label` ist der Name ihres Feldes. `eintrag` ist der geladene Eintrag ihrer
- * Seite: Eine Zeile kommt erst in die Schlange, wenn er sich laden ließ, so beruhen Text darüber und Speichern nie auf einem leeren
- * Ersatz. `epoche` zählt das Ausschalten: Was davor kam, gilt danach nicht mehr. `stoerungen` zählt, wie oft Claude bei ihr gestört
- * oder überlastet war (`unavailable`), nur im Programm.
+ * Eine Zeile in der Warteschlange mit allem für die Anfrage, `label` ist der Name ihres Feldes. `seite` sind die Ids der Striche, die
+ * auf der Seite waren, als die Zeile entstand: Beim Senden zählt dieser Stand nur, wenn sich die Seite nicht finden lässt (`#stricheDa`).
+ * `eintrag` ist der geladene Eintrag ihrer Seite: Eine Zeile kommt erst in die Schlange, wenn er sich laden ließ, so beruhen Text
+ * darüber und Speichern nie auf einem leeren Ersatz. `epoche` zählt das Ausschalten: Was davor kam, gilt danach nicht mehr.
+ * `stoerungen` zählt, wie oft Claude bei ihr gestört oder überlastet war (`unavailable`), nur im Programm.
  */
 type Auftrag = {
   path: string;
   zeile: Zeile;
   schluessel: string;
   striche: Stroke[];
+  seite: ReadonlySet<string>;
   label: string;
   kontext: SeitenKontext;
   eintrag: SeitenEintrag;
@@ -126,6 +130,23 @@ const ohneLesung = (a: Auftrag): GeleseneZeile => ({
   marken: [],
 });
 
+/**
+ * Die Zeile des Auftrags, gekürzt auf die Striche, deren Ids in `da` sind (siehe `#gehtNoch`, nur für eine Seite, die nicht offen ist):
+ * Ein Wort ohne Strich fällt weg, die Rahmen der übrigen Wörter und der Zeile umfassen nur noch, was bleibt. `null`, wenn kein Strich
+ * bleibt.
+ */
+function gekuerzt(a: Auftrag, da: ReadonlySet<string>): Pick<Auftrag, 'zeile' | 'striche' | 'schluessel'> | null {
+  const striche = a.striche.filter((s) => da.has(s.id));
+  if (!striche.length) return null;
+  const rahmen = new Map(striche.map((s) => [s.id, strichBox(s)]));
+  const woerter = a.zeile.woerter.flatMap((w) => {
+    const ids = w.striche.filter((id) => rahmen.has(id));
+    return ids.length ? [{ striche: ids, box: vereinigt(ids.map((id) => rahmen.get(id)!)) }] : [];
+  });
+  const ids = striche.map((s) => s.id);
+  return { zeile: { ...a.zeile, striche: ids, box: vereinigt([...rahmen.values()]), woerter }, striche, schluessel: strichSchluessel(ids) };
+}
+
 export class Mitleser {
   readonly zustand: Signal<PruefenZustand>;
   readonly woerterbuch = signal<string[]>([]);
@@ -151,6 +172,11 @@ export class Mitleser {
   #zeitraeumeGeladen = false;
 
   readonly #quellen = new Map<string, SeitenQuelle>();
+  /**
+   * Die Ids der Striche einer Seite beim Abmelden, bis sie sich wieder anmeldet und solange von ihr noch etwas vorgemerkt ist. Die Engine
+   * hat die neuesten Striche vielleicht noch nicht: Beim Kürzen vor dem Senden zählen auch diese (`#stricheDa`).
+   */
+  readonly #abgemeldet = new Map<string, ReadonlySet<string>>();
   /** Felder und Angaben je Seite, für den Wartestand im Speicher und zum Lesen einer Seite, die nicht offen ist. */
   readonly #seitenInfo = new Map<string, { felder: LeseFeld[]; kontext: SeitenKontext }>();
   readonly #plaene = new Map<string, Map<string, Plan>>();
@@ -181,9 +207,12 @@ export class Mitleser {
   readonly #laden = new Map<string, Promise<SeitenEintrag>>();
   /**
    * Gesperrte Zeiten je Seite, die nicht in ihren Eintrag kamen, weil er sich nicht laden ließ (siehe `#sperre`). Sie gelten schon, und
-   * `#eintrag` nimmt sie beim nächsten Laden in den Eintrag auf.
+   * `#eintrag` nimmt sie beim nächsten Laden in den Eintrag auf und speichert ihn. Dieses Laden stößt `#ladeSpaeter` an, auch für eine
+   * Seite, die niemand öffnet.
    */
   readonly #ungespeichert = new Map<string, Set<number>>();
+  /** Lädt die Einträge der Seiten mit Sperren aus `#ungespeichert` noch einmal (`#ladeSpaeter`). */
+  #ladeTimer?: ReturnType<typeof setTimeout>;
   /** Die Sperren nach den Umzügen, eine nach der anderen (`#sperreUm`), solange eine noch nicht fertig ist. Bis dahin entstehen keine Zeilen. */
   #sperren: Promise<void> | null = null;
   readonly #zeilenSignale = new Map<string, Signal<GeleseneZeile[]>>();
@@ -254,16 +283,19 @@ export class Mitleser {
     for (const plaene of this.#plaene.values()) for (const p of plaene.values()) clearTimeout(p.timer);
     clearTimeout(this.#warten?.timer);
     clearTimeout(this.#wandelTimer);
+    clearTimeout(this.#ladeTimer);
     clearTimeout(this.#stundenTimer);
     this.#imFlug?.abbruch.abort();
   }
 
   /**
    * Meldet eine offene Seite an. Die Abmeldung macht alle wartenden Zeilen der Seite sofort fällig, mit den Strichen, die sie in diesem
-   * Moment hat: Die Engine hat die letzten vielleicht noch nicht.
+   * Moment hat: Die Engine hat die letzten vielleicht noch nicht. Aus demselben Grund bleiben diese Striche zum Kürzen vor dem Senden
+   * stehen (`#abgemeldet`), solange von der Seite noch etwas vorgemerkt ist.
    */
   anmelden(path: string, quelle: SeitenQuelle): () => void {
     this.#quellen.set(path, quelle);
+    this.#abgemeldet.delete(path);
     return () => {
       if (this.#quellen.get(path) !== quelle) return;
       this.#quellen.delete(path);
@@ -277,6 +309,7 @@ export class Mitleser {
       }
       this.#plaene.delete(path);
       if (ids.size) this.#faellig.push({ path, ids, stand });
+      if (this.#vorgemerkt(path).size) this.#abgemeldet.set(path, new Set(stand.strokes.map((s) => s.id)));
       void this.#wandle();
     };
   }
@@ -352,8 +385,8 @@ export class Mitleser {
    * - Eine Zeile in der Warteschlange mit einem neuen Strich wird mit den neuen Ids wieder fällig und am neuen Ort gebaut. Eine
    *   Anfrage, die schon unterwegs ist, geht mit den alten Strichen.
    * - Alte Schrift bleibt gesperrt: Jeder neue Strich aus `u.herkunft` sperrt seine neue Zeit auf dieser Seite, wenn die Zeit seines
-   *   Quellstrichs nicht freigegeben oder auf dessen Seite gesperrt ist (`#sperreUm`). Beim Einfügen ist `u.ids` leer, dann geschieht nur
-   *   das.
+   *   Quellstrichs nicht freigegeben oder auf dessen Seite gesperrt ist (`#sperreUm`), auch auf einer Seite, die nie angemeldet war
+   *   (Sperren- und Tabellenseiten lesen nicht mit). Beim Einfügen ist `u.ids` leer, dann geschieht nur das.
    * Dann kommt im geladenen Eintrag der Seite jede gelesene Zeile, deren Striche alle umgezogen sind, als Kopie dazu (`#ziehUm`). Die
    * alten bleiben, bis das nächste Lesen der Seite sie wegräumt. Gilt auch bei „Prüfen“ aus. Gefragt wird nur nach Zeilen, die ohnehin
    * aufs Lesen warteten.
@@ -407,7 +440,10 @@ export class Mitleser {
     await schreibeWort(this.#engine, wort, todayVienna(new Date(this.#jetzt())));
   }
 
-  /** „Prüfen“ an oder aus. Aus vergisst Wartendes und Warteschlange (auch im Speicher), eine laufende Anfrage darf fertig werden. */
+  /**
+   * „Prüfen“ an oder aus. Aus beendet den laufenden Zeitraum jetzt und vergisst Wartendes und Warteschlange (auch im Speicher), eine
+   * laufende Anfrage darf fertig werden.
+   */
   setzeAn(an: boolean): void {
     if (this.#gestoppt || an === this.zustand.value.an) return;
     this.zustand.value = { ...this.zustand.value, an };
@@ -419,6 +455,13 @@ export class Mitleser {
       return;
     }
     this.#epoche++;
+    // Nach einem Schritt des Lassos reicht der Zeitraum einige Millisekunden über jetzt hinaus (siehe `umziehen`). Ein Strich, der in
+    // dieser Zeit bei „Prüfen“ aus beginnt, gälte sonst als freigegeben.
+    const jetzt = this.#jetzt();
+    if (this.#laufend && this.#laufend.bis > jetzt) {
+      this.#laufend.bis = jetzt;
+      this.#merkeZeitraeume();
+    }
     this.#laufend = null;
     const pfade = new Set([...this.#plaene.keys(), ...this.#faellig.map((f) => f.path), ...this.#schlange.map((a) => a.path)]);
     if (this.#imFlug) pfade.add(this.#imFlug.auftrag.path);
@@ -451,8 +494,10 @@ export class Mitleser {
   }
 
   /**
-   * Freigegeben ist ein Strich, dessen Beginn in einem Zeitraum liegt, in dem „Prüfen“ an war. Der bleibt auch beim Teil-Radieren gleich.
-   * Dazu darf diese Zeit auf seiner Seite nicht gesperrt sein (`#gesperrt`).
+   * Ob die Zeit `t` in einem Zeitraum liegt, in dem „Prüfen“ an war. Gemeint ist der Beginn eines Strichs, der bleibt auch beim
+   * Teil-Radieren gleich. Nur das prüft sie. Ob die Zeit auf ihrer Seite gesperrt ist (`#gesperrt`), prüft der Weg, der fragt: Für jeden
+   * Strich einer Zeile prüft `#auftraegeVon` beides. Für den Quellstrich eines Umzugs fragt `#sperreUm` hier, und `#sperre` prüft danach
+   * die Sperre auf seiner Seite. An Claude geht ein Strich nur, wenn seine Zeit freigegeben und nicht gesperrt ist.
    */
   #freigegeben(t: number): boolean {
     return this.#zeitraeume.some((z) => z.von <= t && t <= z.bis);
@@ -472,19 +517,13 @@ export class Mitleser {
 
   /**
    * Alte Schrift bleibt gesperrt, wo das Lasso sie hinbringt (siehe `umziehen`): Ein neuer Strich aus `herkunft` sperrt seine neue Zeit
-   * auf der Seite `path`, wenn die Zeit seines Quellstrichs nicht freigegeben ist oder auf dessen Seite gesperrt ist. Die neue Zeit liest
-   * er am Strich der Seite ab, die angemeldet ist, solange das Lasso auf ihr arbeitet. Die Sperren entstehen eine nach der anderen
-   * (`#sperren`), so sieht eine Sperre die vorige, und `#auftraegeVon` wartet auf sie: Lädt der Eintrag der Quellseite erst, geht in der
-   * Zwischenzeit keine Zeile mit dem neuen Strich hinaus.
+   * (`Herkunft.neuT`) auf der Seite `path`, wenn die Zeit seines Quellstrichs nicht freigegeben ist oder auf dessen Seite gesperrt ist.
+   * Die Seite muss dafür nicht angemeldet sein. Die Sperren entstehen eine nach der anderen (`#sperren`), so sieht eine Sperre die vorige,
+   * und `#auftraegeVon` wartet auf sie: Lädt der Eintrag der Quellseite erst, geht in der Zwischenzeit keine Zeile mit dem neuen Strich
+   * hinaus.
    */
   #sperreUm(path: string, herkunft: ReadonlyMap<string, Herkunft>): void {
-    const zeit = new Map((this.#quellen.get(path)?.page().strokes ?? []).map((s) => [s.id, s.t]));
-    const liste: Sperre[] = [];
-    for (const [id, h] of herkunft) {
-      const t = zeit.get(id);
-      if (t !== undefined) liste.push({ t, alt: h.t, frei: this.#freigegeben(h.t), pfad: h.pfad });
-    }
-    if (!liste.length) return;
+    const liste: Sperre[] = [...herkunft.values()].map((h) => ({ t: h.neuT, alt: h.t, frei: this.#freigegeben(h.t), pfad: h.pfad }));
     const kette = (this.#sperren ?? Promise.resolve()).then(() => this.#sperre(path, liste)).catch(() => undefined);
     this.#sperren = kette;
     void kette.then(() => {
@@ -495,8 +534,8 @@ export class Mitleser {
   /**
    * Sperrt die neuen Zeiten aus `liste`, die es brauchen (siehe `#sperreUm`), im Eintrag der Seite `path` und speichert ihn. Lässt sich
    * der Eintrag einer Quellseite nicht laden, wird gesperrt: Nichts geht an Claude, was nicht sicher freigegeben ist. Lässt sich der
-   * Eintrag der Seite nicht laden, gilt die Sperre trotzdem (`#ungespeichert`). Gespeichert wird auch nach `stop()`: Eine Sperre bleibt
-   * für den nächsten Mitleser.
+   * Eintrag der Seite nicht laden, gilt die Sperre trotzdem (`#ungespeichert`), und `#ladeSpaeter` versucht es noch einmal. Gespeichert
+   * wird auch nach `stop()`: Eine Sperre bleibt für den nächsten Mitleser.
    */
   async #sperre(path: string, liste: readonly Sperre[]): Promise<void> {
     const zu = new Set<number>();
@@ -519,9 +558,23 @@ export class Mitleser {
       let offen = this.#ungespeichert.get(path);
       if (!offen) this.#ungespeichert.set(path, (offen = new Set()));
       for (const t of zu) offen.add(t);
+      this.#ladeSpaeter();
       return;
     }
     if (this.#nimmSperren(e, zu)) void this.#merkeSeite(path, e);
+  }
+
+  /**
+   * Lädt nach `nochmalMs` die Einträge der Seiten, deren Sperren noch nicht gespeichert sind (`#ungespeichert`), und wieder, bis es
+   * klappt: Dann nimmt `#eintrag` die Sperren auf und speichert sie, auch für eine Seite, die nie offen ist. So überstehen sie einen
+   * Neustart. Es läuft höchstens ein Zeitgeber, `stop()` hält ihn an.
+   */
+  #ladeSpaeter(): void {
+    if (this.#gestoppt || this.#ladeTimer !== undefined) return;
+    this.#ladeTimer = setTimeout(() => {
+      this.#ladeTimer = undefined;
+      for (const path of this.#ungespeichert.keys()) this.#eintrag(path).catch(() => this.#ladeSpaeter());
+    }, LESEN.nochmalMs);
   }
 
   /** Nimmt die Zeiten `zu` in die gesperrten Zeiten des Eintrags auf. `true`, wenn eine neu dazukam. */
@@ -602,6 +655,8 @@ export class Mitleser {
 
   #merkeWartend(path: string): void {
     const ids = this.#vorgemerkt(path);
+    // Wartet von der Seite nichts mehr, braucht es ihre Striche vom Abmelden nicht mehr.
+    if (!ids.size) this.#abgemeldet.delete(path);
     const info = this.#seitenInfo.get(path);
     const eintrag: WarteEintrag | null = ids.size && info ? { striche: [...ids], felder: info.felder, kontext: info.kontext } : null;
     void this.#schreibe(() => this.#speicher.setzeWartend(path, eintrag));
@@ -666,10 +721,12 @@ export class Mitleser {
 
   /**
    * Die Lesungen ziehen mit (siehe `umziehen`), sobald der Eintrag der Seite geladen ist. Eine gelesene Zeile, deren Striche alle
-   * umgezogen sind, kommt als Kopie dazu: mit den neuen Ids, Rahmen und Marken nach dem Umbau. Ein ignoriertes Wort, dessen Striche alle
-   * umgezogen sind, kommt mit den neuen Ids dazu, auch wenn seine Zeile nur zum Teil mitging. Eine Zeile oder ein Wort, dessen Striche
-   * alle auf sich selbst zeigen, steht schon da. Lässt sich der Eintrag nicht laden, ziehen die Lesungen nicht mit: Am neuen Ort fehlen
-   * dann nur die Marken, bis Claude die Zeile neu liest.
+   * umgezogen sind, kommt als Kopie dazu: mit den neuen Ids, Rahmen und Marken nach dem Umbau und dem Feld ihres neuen Orts. Das ist das
+   * Feld der Seite, in dem die Mitte ihres neuen Rahmens liegt (dieselbe Regel wie für einen Strich), liegt sie in keinem, bleibt das
+   * alte. So geht sie dort als Zeile darüber mit. Ein ignoriertes Wort, dessen Striche alle umgezogen sind, kommt mit den neuen Ids
+   * dazu, auch wenn seine Zeile nur zum Teil mitging. Eine Zeile oder ein Wort, dessen Striche alle auf sich selbst zeigen, steht schon
+   * da. Lässt sich der Eintrag nicht laden, ziehen die Lesungen nicht mit: Am neuen Ort fehlen dann nur die Marken, bis Claude die Zeile
+   * neu liest.
    */
   async #ziehUm(path: string, u: Umzug): Promise<void> {
     let e: SeitenEintrag;
@@ -680,15 +737,24 @@ export class Mitleser {
     }
     if (this.#gestoppt) return;
     const neu = (id: string) => u.ids.get(id) ?? id;
+    const felder = this.#quellen.get(path)?.felder ?? this.#seitenInfo.get(path)?.felder ?? [];
     const zeilen = e.zeilen
       .filter((z) => z.striche.every((id) => u.ids.has(id)) && z.striche.some((id) => neu(id) !== id))
       .map((z): GeleseneZeile => {
         const striche = z.striche.map(neu);
+        const box = umbauRect(z.box, u.umbau);
+        // Die Ecken des Rahmens als Punkte: Ihre Mitte ist die Mitte des Rahmens.
+        const [x, y, w, h] = box;
+        const i = fieldIndex(felder, [
+          { x, y, w: 0 },
+          { x: x + w, y: y + h, w: 0 },
+        ]);
         return {
           ...z,
           schluessel: strichSchluessel(striche),
+          feld: i < 0 ? z.feld : felder[i].id,
           striche,
-          box: umbauRect(z.box, u.umbau),
+          box,
           woerter: z.woerter.map((w) => schluesselUmziehen(w, u.ids) ?? w),
           marken: z.marken.map((m) => ({ ...m, striche: m.striche.map(neu), box: umbauRect(m.box, u.umbau) })),
         };
@@ -765,12 +831,14 @@ export class Mitleser {
   /**
    * Die Zeilen, die einen der fälligen Striche enthalten. Die Seite kommt von der angemeldeten Quelle, sonst aus der Abmeldung, sonst aus
    * der Engine. Weg fällt eine Zeile, die schon gelesen ist oder schon wartet, und eine mit einem Strich, der nicht freigegeben ist oder
-   * dessen Zeit gesperrt ist. Das steht erst fest, wenn die Sperren der Umzüge fertig sind (`#sperren`). `eintrag` ist der geladene Eintrag
-   * der Seite.
+   * dessen Zeit gesperrt ist. Das steht erst fest, wenn die Sperren der Umzüge fertig sind (`#sperren`): Gewartet wird auch nach dem Holen
+   * der Seite, und bis zur Prüfung kommt kein `await` mehr. `eintrag` ist der geladene Eintrag der Seite.
    */
   async #auftraegeVon(f: Faellig, eintrag: SeitenEintrag): Promise<Auftrag[]> {
     while (this.#sperren) await this.#sperren;
     const stand = this.#offeneSeite(f.path) ?? f.stand ?? (await this.#gespeicherteSeite(f.path));
+    // Während die Engine las, kann ein Schritt des Lassos eine Sperre angestoßen haben. Von hier bis zur Prüfung steht kein `await` mehr.
+    while (this.#sperren) await this.#sperren;
     if (!stand) return [];
     const nachId = new Map(stand.strokes.map((s) => [s.id, s]));
     // Eine Lesung, von deren Strichen keiner mehr auf der Seite ist (ganz radiert), gibt es nicht mehr: Sie geht nicht als Zeile darüber mit.
@@ -786,6 +854,7 @@ export class Mitleser {
     }
     const gelesen = new Set(eintrag.zeilen.map((z) => z.schluessel));
     const gesperrt = this.#gesperrt(f.path, eintrag);
+    const seite = new Set(nachId.keys());
     const auftraege: Auftrag[] = [];
     for (const zeile of zeilenVon(stand.strokes, stand.felder)) {
       if (!zeile.striche.some((id) => f.ids.has(id))) continue;
@@ -796,7 +865,7 @@ export class Mitleser {
       // Lasso aus solcher Schrift hierher brachte (gesperrte Zeit).
       if (!striche.every((s) => this.#freigegeben(s.t) && !gesperrt.has(s.t))) continue;
       const label = stand.felder.find((x) => x.id === zeile.feld)?.label ?? '';
-      auftraege.push({ path: f.path, zeile, schluessel, striche, label, kontext: stand.kontext, eintrag, epoche: this.#epoche, stoerungen: 0 });
+      auftraege.push({ path: f.path, zeile, schluessel, striche, seite, label, kontext: stand.kontext, eintrag, epoche: this.#epoche, stoerungen: 0 });
     }
     return auftraege;
   }
@@ -814,6 +883,58 @@ export class Mitleser {
     const info = this.#seitenInfo.get(path);
     const text = info ? await this.#engine.peek(path) : null;
     return info && text !== null ? { strokes: parsePage(text).strokes, felder: info.felder, kontext: info.kontext } : null;
+  }
+
+  /**
+   * Die Ids der Striche, die jetzt auf der Seite der Zeile sind (siehe `#gehtNoch`): von der angemeldeten Seite (`offen`), aus der auch
+   * `#auftraegeVon` baut. Sonst die aus der Engine und die vom Abmelden der Seite (`#abgemeldet`) zusammen: Die Engine hat die neuesten
+   * vielleicht noch nicht, und was die Seite beim Abmelden hatte, nimmt sie der Zeile nicht weg. Ohne beides (die Engine hat die Seite
+   * nicht oder kann sie nicht lesen, und Striche vom Abmelden gibt es nicht, etwa nach einem Neustart) gilt der Stand vom Bau der Zeile
+   * (`Auftrag.seite`).
+   */
+  async #stricheDa(a: Auftrag): Promise<StricheDa> {
+    const offen = this.#offeneSeite(a.path);
+    if (offen) return { ids: new Set(offen.strokes.map((s) => s.id)), offen: true };
+    const abgemeldet = this.#abgemeldet.get(a.path);
+    let gespeichert: Stand | null = null;
+    try {
+      gespeichert = await this.#gespeicherteSeite(a.path);
+    } catch {
+      // Die Seite lässt sich nicht lesen.
+    }
+    if (!gespeichert && !abgemeldet) return { ids: a.seite, offen: false };
+    return { ids: new Set([...(gespeichert?.strokes.map((s) => s.id) ?? []), ...(abgemeldet ?? [])]), offen: false };
+  }
+
+  /**
+   * Ob die Zeile `a` vorn in der Schlange jetzt geht, mit den Strichen, die auf ihrer Seite sind (`da`). Seit sie gebaut wurde, kann
+   * einer weg sein: radiert, nach dem Ziehen zurückgenommen oder beim Teil-Radieren in Stücke mit neuen Ids zerfallen. Dann geht sie
+   * nicht, wie sie gebaut wurde:
+   * - Von einer offenen Seite auch nicht gekürzt: An der Stelle des Strichs können jetzt seine Stücke stehen, ohne sie läse Claude ein
+   *   Wort mit einer Lücke. Ihre übrigen Striche werden wieder fällig, und `#auftraegeVon` baut die Zeile von der Seite neu, mit allen
+   *   Prüfungen von Freigabe und Sperren, aus derselben Seite wie `#stricheDa` (`#offeneSeite`), nie aus der Engine: Die neue Zeile hat
+   *   beim Senden alle Striche da, wenn sich die Seite nicht inzwischen wieder ändert. So wird keine Zeile ohne Ende neu gebaut.
+   * - Sonst (die Seite ist nicht offen, aus ihr lässt sich nichts neu bauen) wird sie auf die Striche gekürzt, die da sind (`gekuerzt`).
+   *   Bleibt keiner, oder ist der Rest eine Zeile, die schon gelesen ist, geht sie nicht.
+   * Geht sie nicht, nimmt `#weiter` sie ohne Anfrage und ohne Kosten aus der Schlange.
+   */
+  #gehtNoch(a: Auftrag, da: StricheDa): boolean {
+    if (a.zeile.striche.every((id) => da.ids.has(id))) return true;
+    if (da.offen) {
+      const ids = new Set(a.zeile.striche.filter((id) => da.ids.has(id)));
+      if (ids.size) {
+        this.#faellig.push({ path: a.path, ids });
+        // Gebaut wird erst nach einem `await`: Dann ist diese Zeile schon aus der Schlange.
+        void this.#wandle();
+      }
+      return false;
+    }
+    const rest = gekuerzt(a, da.ids);
+    if (!rest || a.eintrag.zeilen.some((z) => z.schluessel === rest.schluessel)) return false;
+    a.zeile = rest.zeile;
+    a.striche = rest.striche;
+    a.schluessel = rest.schluessel;
+    return true;
   }
 
   /** Ob diese Zeile (gleiche Striche) schon in der Warteschlange steht oder gerade gefragt wird. */
@@ -835,7 +956,10 @@ export class Mitleser {
     return !this.#gestoppt && z.an && z.pause === null && this.#warten === null;
   }
 
-  /** Schickt die Zeilen der Warteschlange nacheinander, höchstens eine Anfrage zur selben Zeit. Ein Bild entsteht erst, wenn der Stift ruht. */
+  /**
+   * Schickt die Zeilen der Warteschlange nacheinander, höchstens eine Anfrage zur selben Zeit. Ein Bild entsteht erst, wenn der Stift ruht
+   * und die Striche der Zeile noch auf ihrer Seite sind (`#gehtNoch`).
+   */
   async #weiter(): Promise<void> {
     if (this.#laeuft) return;
     this.#laeuft = true;
@@ -847,7 +971,10 @@ export class Mitleser {
         if (this.#stundeVoll()) return;
         let body: Record<string, unknown> | null = null;
         try {
-          body = await this.#anfrage(a);
+          const da = await this.#stricheDa(a);
+          // Ebenso, während die Engine las. Dann ändert `#gehtNoch` nichts: Nach dem Ausschalten würde sonst Altes wieder fällig.
+          if (this.#schlange[0] !== a || !this.#darfSenden()) continue;
+          if (this.#gehtNoch(a, da)) body = await this.#anfrage(a, da.ids);
         } catch {
           // Ohne Bild oder Text keine Anfrage: Die Zeile fällt weg.
         }
@@ -896,17 +1023,30 @@ export class Mitleser {
     return true;
   }
 
-  /** Der Körper der Anfrage, `null` ohne Bild. Wörterbuch und Zeilen darüber kommen erst jetzt, so sind sie so neu wie möglich. */
-  async #anfrage(a: Auftrag): Promise<Record<string, unknown> | null> {
+  /**
+   * Der Körper der Anfrage, `null` ohne Bild. `da` sind die Ids der Striche, die jetzt auf der Seite sind (`#stricheDa`). Wörterbuch und
+   * Zeilen darüber kommen erst jetzt, so sind sie so neu wie möglich.
+   */
+  async #anfrage(a: Auftrag, da: ReadonlySet<string>): Promise<Record<string, unknown> | null> {
     const bild = await this.#bild(a.zeile, a.striche);
     if (bild === null) return null;
     const woerterbuch = await this.#frischesWoerterbuch();
-    // Die Zeilen darüber im selben Feld, von oben nach unten. Eine ältere Lesung derselben Zeile gehört nicht dazu.
+    // Die Zeilen darüber im selben Feld, von oben nach unten. Eine ältere Lesung derselben Zeile gehört nicht dazu, ebenso eine, von
+    // deren Strichen einer jetzt nicht auf der Seite ist (`da`): Ihr Text stimmt nicht mehr, oder sie ist das Original einer umgefärbten
+    // Zeile, das für Rückgängig bleibt (siehe `umziehen`). Derselbe Text geht nur einmal mit, an seiner untersten Stelle.
     const darueber = a.eintrag.zeilen
-      .filter((z) => z.feld === a.zeile.feld && z.box[1] < a.zeile.box[1] && z.text.trim() !== '' && !z.striche.some((id) => a.zeile.striche.includes(id)))
+      .filter(
+        (z) =>
+          z.feld === a.zeile.feld &&
+          z.box[1] < a.zeile.box[1] &&
+          z.text.trim() !== '' &&
+          z.striche.every((id) => da.has(id)) &&
+          !z.striche.some((id) => a.zeile.striche.includes(id)),
+      )
       .sort((x, y) => x.box[1] - y.box[1])
-      .map((z) => z.text);
-    const kontext = kontextText({ ...a.kontext, feld: a.label }, darueber, a.zeile.woerter.length);
+      .map((z) => z.text.trim());
+    const einmal = darueber.filter((text, i) => darueber.lastIndexOf(text) === i);
+    const kontext = kontextText({ ...a.kontext, feld: a.label }, einmal, a.zeile.woerter.length);
     return leseAnfrage({ model: this.#model, woerterbuch, kontext, bild });
   }
 

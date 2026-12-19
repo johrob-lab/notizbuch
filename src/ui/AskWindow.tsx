@@ -13,27 +13,31 @@ import { todayVienna } from '../lib/dates';
 import type { KiModel } from '../lib/settings';
 import type { SyncEngine } from '../sync/engine';
 import type { CopyClient } from '../sync/github';
-import type { AskPage } from './ask';
+import type { AskAuswahl, AskPage } from './ask';
 import { Round, type Turn } from './askRound';
 import { useRoundActions } from './askTakeover';
 import { routeHash } from './router';
 import { keepFocusAfterTap, watchHand } from './palmGuard';
 import { LeseText } from './LeseText';
 import { useActivation, type Pressable } from './pointerBits';
+import { AUSWAHL_OHNE_BILD } from './texts';
+import { unterDieLeiste } from './unterDerLeiste';
 import { KOPIE_WARTEN_MS, useKopie } from './useKopie';
 
 // Das Fenster „Frag Claude“: eine Frage tippen oder diktieren, die offene Seite mitschicken, die Antwort lesen. Es gehört der App,
 // nicht der Seite, und bleibt beim Blättern offen (in Einstellungen und Liste der Besprechungen versteckt, `away`). Es liegt außerhalb
 // der Bühne: Ein Stiftstrich darauf wird nie Tinte, vor der aufliegenden Hand schützt dasselbe Tor wie die Seite (`watchHand`).
 // Gefragt wird nur mit „Fragen“ oder Enter. Öffnen und Fragen frischen nur die Kopie des Vaults bei GitHub auf (useKopie.ts).
+// „Claude fragen“ an der Auswahl des Lassos öffnet es mit dem Bild der Auswahl: Das geht dann statt der Seite mit der nächsten Frage.
 
 /** Was die App mit dem Fenster tun kann. */
 export type AskControl = {
   /**
    * Öffnet das Fenster und setzt den Fokus ins Feld, beides sofort im selben Aufruf: Das iPad öffnet die Tastatur nur, solange der
-   * Tipp auf den Knopf noch läuft.
+   * Tipp auf den Knopf noch läuft. Mit `auswahl` („Claude fragen“) beginnt das Gespräch von vorn wie nach „Neue Frage“, „Seite
+   * mitschicken“ geht aus, und die nächste Frage nimmt das Bild der Auswahl mit.
    */
-  open(): void;
+  open(auswahl?: AskAuswahl): void;
 };
 
 type Props = {
@@ -70,6 +74,15 @@ const OHNE_KOPIE: KopieStand = {
 async function questionWithPage(page: AskPage, question: string): Promise<SentTurn> {
   const [text, image] = await Promise.all([page.describe(), pageImage(page.svg())]);
   return { question, page: { text, image, hadImage: image !== null } };
+}
+
+/** Die Auswahl, mit der „Claude fragen“ das Fenster geöffnet hat: ihr Bild und ihr Name („Auswahl auf <Seite>“) für Runde und Claude. */
+type Auswahl = { bild: Promise<string | null>; name: string };
+
+/** Die Frage mit der Auswahl statt der Seite: ihr Name als Text und ihr Bild, sobald es fertig ist. Ohne Bild `null`. */
+async function questionWithSelection(auswahl: Auswahl, question: string): Promise<SentTurn | null> {
+  const image = await auswahl.bild.catch(() => null);
+  return image === null ? null : { question, page: { text: auswahl.name, image, hadImage: true, selection: true } };
 }
 
 /** Wartet auf `promise`, bis das Signal abbricht. Dann gibt es sofort `null`, was danach noch kommt, zählt nicht. */
@@ -149,6 +162,11 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
   // Die Runden, wie sie zuletzt gezeichnet wurden: Eine Nachfrage schickt die früheren mit.
   const turnsNow = useRef(turns);
   turnsNow.current = turns;
+  // Die offene Seite auch außerhalb des Zeichnens: Öffnen mit einer Auswahl hält ihren Namen fest.
+  const pageNow = useRef(page);
+  pageNow.current = page;
+  // Die Auswahl von „Claude fragen“, bis eine Frage sie mitnimmt. Sie gehört nur der nächsten Frage, „Schließen“ vergisst sie.
+  const auswahl = useRef<Auswahl | null>(null);
   const lastId = useRef(0);
   // Die laufende Anfrage, `null` ohne. „Neue Frage“, „Schließen“ und der Abbau des Fensters beenden das Gespräch (`endTalk`): Die
   // Anfrage bricht ab, und `talk` zählt weiter. Was danach noch von ihr kommt, gehört zu einem Gespräch, das es nicht mehr gibt.
@@ -167,35 +185,17 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
     return watchHand(el, () => gateNow.current);
   }, []);
 
-  // Die Oberkante liegt unter der letzten Zeile der Werkzeugleiste. Unter 744 Punkten Breite bricht sie um und ist höher als eine
-  // Zeile. Gemessen wird beim Öffnen, bei jeder Größenänderung der Leiste oder des Fensters und nach jedem Zeichnen (die Leiste
-  // gehört der Seite und wird beim Blättern neu gebaut).
-  const barWatch = useRef<{ bar: Element; observer: ResizeObserver } | null>(null);
-  const placeBelowBar = () => {
-    const el = root.current;
-    const bar = el?.parentElement?.querySelector('.leiste');
-    if (!el) return;
-    if (!bar) {
-      el.style.removeProperty('--frag-oben');
-      return;
-    }
-    const gap = 8;
-    el.style.setProperty('--frag-oben', `${Math.ceil(bar.getBoundingClientRect().bottom - el.parentElement!.getBoundingClientRect().top + gap)}px`);
-    if (typeof ResizeObserver === 'undefined' || barWatch.current?.bar === bar) return;
-    barWatch.current?.observer.disconnect();
-    const observer = new ResizeObserver(placeBelowBar);
-    observer.observe(bar);
-    barWatch.current = { bar, observer };
-  };
+  // Die Oberkante liegt unter der letzten Zeile der Werkzeugleiste (`unterDieLeiste`). Gemessen wird beim Öffnen, bei jeder
+  // Größenänderung der Leiste oder des Fensters und nach jedem Zeichnen (die Leiste gehört der Seite und wird beim Blättern neu gebaut).
+  const unterLeiste = useRef<ReturnType<typeof unterDieLeiste> | null>(null);
   useLayoutEffect(() => {
-    window.addEventListener('resize', placeBelowBar);
+    unterLeiste.current = unterDieLeiste(root.current!);
     return () => {
-      window.removeEventListener('resize', placeBelowBar);
-      barWatch.current?.observer.disconnect();
-      barWatch.current = null;
+      unterLeiste.current?.();
+      unterLeiste.current = null;
     };
   }, []);
-  useLayoutEffect(placeBelowBar);
+  useLayoutEffect(() => unterLeiste.current?.messen());
 
   // Den Fokus ins Feld, und er bleibt dort, auch wenn der Browser nach dem Tipp noch die Maustaste auf dem Knopf meldet.
   const keeping = useRef<(() => void) | null>(null);
@@ -210,12 +210,21 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
   // dabei auf, ohne dass das Öffnen darauf wartet (`auffrischen` bleibt dieselbe Funktion).
   useLayoutEffect(() => {
     const mine: AskControl = {
-      open: () => {
+      open: (mitAuswahl) => {
         const el = root.current;
         if (el) el.hidden = false;
-        placeBelowBar();
+        unterLeiste.current?.messen();
         focusField();
         setOpen(true);
+        if (mitAuswahl) {
+          // „Claude fragen“: ein neues Gespräch wie nach „Neue Frage“, was im Feld steht, bleibt. Statt der Seite geht das Bild der
+          // Auswahl mit, ihr Name steht jetzt fest: Die Seite, die gerade offen ist, hat die Auswahl gemacht.
+          endTalk();
+          clearView();
+          setWithPage(false);
+          const seite = pageNow.current;
+          auswahl.current = { bild: mitAuswahl.bild, name: seite ? `Auswahl auf ${seite.label}` : 'Auswahl' };
+        }
         void gehirn.auffrischen();
       },
     };
@@ -235,7 +244,8 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
   useEffect(() => () => endTalk(), []);
 
   /**
-   * Stellt die Frage im Feld, mit der Seite, die jetzt offen ist, wenn der Schalter an ist. Die Frage steht sofort oben als neue Runde.
+   * Stellt die Frage im Feld, mit der Seite, die jetzt offen ist, wenn der Schalter an ist. Ist er aus und wartet eine Auswahl, geht
+   * stattdessen ihr Bild mit (die Frage wartet darauf, ohne Bild geht sie nicht hinaus). Die Frage steht sofort oben als neue Runde.
    * Während die Seite gelesen wird, frischt die Kopie auf (höchstens `KOPIE_WARTEN_MS`). Dann sucht Claude in der Kopie: je
    * Werkzeugaufruf eine graue Zeile, die Antwort kommt Wort für Wort dazu. Endet sie mit „Stopp“, bevor etwas zu sehen war, oder
    * scheitert sie vor dem ersten Text, verschwindet die Runde wieder, und die Frage steht wieder im Feld.
@@ -248,6 +258,10 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
     const mine = talk.current;
     const at = new Date();
     const sending = withPage ? page : null;
+    // Die Auswahl gehört nur dieser Frage, und mit ihr geht sie nur, wenn die Seite nicht mitgeht.
+    const gemerkt = auswahl.current;
+    auswahl.current = null;
+    const zurAuswahl = sending ? null : gemerkt;
     const id = ++lastId.current;
     // Frühere Runden mit Text, die älteste zuerst: So kennt Claude das Gespräch.
     const earlier: SentTurn[] = turnsNow.current
@@ -258,7 +272,7 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
       id,
       question: text,
       at,
-      label: sending?.label ?? null,
+      label: sending?.label ?? zurAuswahl?.name ?? null,
       noteDay: page?.day ?? todayVienna(at),
       seitenTag: sending?.day ?? null,
       sent: { question: text, page: null },
@@ -283,10 +297,14 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
     const change = (next: (now: Turn) => Partial<Turn>) => {
       if (talk.current === mine) setTurns((all) => all.map((t) => (t.id === id ? { ...t, ...next(t) } : t)));
     };
-    /** Die Runde verschwindet, und die Frage kommt zurück ins Feld, wenn dort nicht schon etwas Neues steht. */
+    /**
+     * Die Runde verschwindet, und die Frage kommt zurück ins Feld, wenn dort nicht schon etwas Neues steht. Sie ging nicht hinaus: Die
+     * Auswahl gehört wieder der nächsten Frage.
+     */
     const giveBack = () => {
       setTurns((all) => all.filter((t) => t.id !== id));
       setQuestion((now) => (now.trim() === '' ? text : now));
+      auswahl.current = gemerkt;
     };
     // Was die Runde schon zeigt: ihre grauen Zeilen und den Text des laufenden Schritts (ein neuer Schritt leert ihn).
     const lines: string[] = [];
@@ -296,14 +314,29 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
       lines.length === 0 && shown.trim() === '' ? giveBack() : change(() => ({ answer: shown, state: 'gestoppt', pfade }));
 
     try {
-      // Die Seite wird gelesen, während die Kopie auffrischt. „Stopp“ wirkt sofort, auch wenn eines davon hängt.
+      // Die Seite wird gelesen (oder das Bild der Auswahl fertig), während die Kopie auffrischt. „Stopp“ wirkt sofort, auch wenn eines
+      // davon hängt.
+      const gefragt = sending ? questionWithPage(sending, text) : zurAuswahl ? questionWithSelection(zurAuswahl, text) : Promise.resolve(turn.sent);
+      // Scheitert das Auffrischen, gilt die Kopie, wie sie ist. Auch wenn niemand darauf wartet (ohne Bild der Auswahl, siehe unten),
+      // bleibt so keine Ablehnung ohne Abnehmer.
+      const kopieFrisch = atMost(gehirn.auffrischen(), KOPIE_WARTEN_MS).catch(() => undefined);
+      // Fehlt das Bild der Auswahl, steht die Fehlerzeile sofort: Die Frage geht ohnehin nicht hinaus, die Kopie braucht niemand.
       const ready = await untilStopped(
         stop.signal,
-        Promise.all([sending ? questionWithPage(sending, text) : turn.sent, atMost(gehirn.auffrischen(), KOPIE_WARTEN_MS)]),
+        gefragt.then(async (satz): Promise<[SentTurn | null]> => {
+          if (satz !== null) await kopieFrisch;
+          return [satz];
+        }),
       );
       if (talk.current !== mine) return;
       if (ready === null) return giveBack(); // „Stopp“, bevor etwas hinausging
       const [sent] = ready;
+      if (sent === null) {
+        // Ohne ihr Bild ginge die Frage ohne das hinaus, worum es geht.
+        giveBack();
+        setFailure({ satz: AUSWAHL_OHNE_BILD, code: null });
+        return;
+      }
       if (sent !== turn.sent) change(() => ({ sent, imageFailed: sent.page?.image === null }));
       // Mit dem, was die Kopie jetzt hat. Die Werkzeuge lesen sie, wie sie beim Aufruf ist, und frischen nie selbst auf.
       const kopie = gehirn.jetzt();
@@ -383,13 +416,14 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
     focusField();
   };
 
-  /** Schließen leert alles: Das nächste Öffnen beginnt von vorn, mit der Seite. */
+  /** Schließen leert alles: Das nächste Öffnen beginnt von vorn, mit der Seite und ohne Auswahl. */
   const close = () => {
     endTalk();
     field.current?.blur();
     setOpen(false);
     setQuestion('');
     setWithPage(true);
+    auswahl.current = null;
     clearView();
   };
 

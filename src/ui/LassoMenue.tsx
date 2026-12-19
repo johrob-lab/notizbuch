@@ -2,7 +2,7 @@ import type { JSX, RefObject } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Box } from '../ink/bounds';
 import type { GestureFilter, Pt2, View } from '../ink/gestures';
-import { GRIFF_TREFFER_PX, RAHMEN_PX } from '../ink/surface';
+import { GRIFF_TREFFER_PX, RAHMEN_PX } from '../ink/lasso';
 import { INK, type InkColor } from '../ink/types';
 import { useActivation } from './pointerBits';
 
@@ -67,6 +67,13 @@ type Props = {
   onKopieren(): void;
   onLoeschen(): void;
   onFarbe(c: InkColor): void;
+  /** „Als Bild kopieren“: die zweite Reihe hat immer diesen Knopf. */
+  onBild(): void;
+  /** „Als Text kopieren“ und „Claude fragen“: Ohne die Funktion fehlt der Knopf (es gibt kein „Frag Claude“). */
+  onText?: () => void;
+  onFragen?: () => void;
+  /** Nur die zweite Reihe, ohne Ausschneiden, Kopieren, Löschen und Farben (Auswahl ohne Schreibrecht, Firmen-PC). */
+  nurKopieren?: boolean;
 };
 
 type Knopf = { key: string; tu(): void };
@@ -90,19 +97,33 @@ export function LassoMenue(p: Props): JSX.Element | null {
     { key: 'kopieren', name: 'Kopieren', tu: p.onKopieren },
     { key: 'loeschen', name: 'Löschen', tu: p.onLoeschen },
   ];
+  const kopieren: (Knopf & { name: string })[] = [{ key: 'bild', name: 'Als Bild kopieren', tu: p.onBild }];
+  if (p.onText) kopieren.push({ key: 'text', name: 'Als Text kopieren', tu: p.onText });
+  if (p.onFragen) kopieren.push({ key: 'fragen', name: 'Claude fragen', tu: p.onFragen });
   return (
     <div class="lasso-menue" role="toolbar" aria-label="Auswahl" ref={el}>
-      {worte.map((w) => (
-        <button key={w.key} type="button" class="tb text" aria-label={w.name} title={w.name} {...press(w)}>
-          {w.name}
-        </button>
-      ))}
-      <div class="sep" aria-hidden="true" />
-      {FARBEN.map((f) => (
-        <button key={f.id} type="button" class="tb swatch" aria-label={f.name} title={f.name} {...press({ key: f.id, tu: () => p.onFarbe(f.id) })}>
-          <span style={{ background: INK[f.id] }} />
-        </button>
-      ))}
+      {!p.nurKopieren && (
+        <div class="lasso-reihe">
+          {worte.map((w) => (
+            <button key={w.key} type="button" class="tb text" aria-label={w.name} title={w.name} {...press(w)}>
+              {w.name}
+            </button>
+          ))}
+          <div class="sep" aria-hidden="true" />
+          {FARBEN.map((f) => (
+            <button key={f.id} type="button" class="tb swatch" aria-label={f.name} title={f.name} {...press({ key: f.id, tu: () => p.onFarbe(f.id) })}>
+              <span style={{ background: INK[f.id] }} />
+            </button>
+          ))}
+        </div>
+      )}
+      <div class="lasso-reihe">
+        {kopieren.map((w) => (
+          <button key={w.key} type="button" class="tb text" aria-label={w.name} title={w.name} {...press(w)}>
+            {w.name}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -116,22 +116,29 @@ function usageVon(v: unknown): Usage | null {
   return usage;
 }
 
+/** `stop` ist der `stop_reason` der Antwort, `null` ohne (Fehler, Abbruch, kein Netz). */
+export type WerkzeugAntwort<T> =
+  | { ok: true; wert: T; usage: Usage | null; stop: string | null }
+  | { ok: false; grund: KiFailure | 'form'; usage: Usage | null; stop: string | null };
+
 /**
- * Schickt die Anfrage und prüft die Antwort. Der Schlüssel geht nur in den Kopf. Kein Netz (`TypeError`) gibt `offline`, ein HTTP-Fehler
- * den Grund von `failureOf` (400, 404, 413 und 422 ohne Hinweis aufs Guthaben aber `form`), jede andere Störung `unavailable`, auch
- * eine Antwort, die nach `LESE_TIMEOUT_MS` noch nicht ganz da ist. Eine Antwort ohne das Werkzeug `lesung` oder mit ungültiger Eingabe
- * gibt `form`: Sie hat keine Markierungen und wird nicht wiederholt. Bricht der Aufrufer über `signal` ab, bricht auch die Anfrage ab.
+ * Schickt die Anfrage und holt die Eingabe des Werkzeugs `werkzeug` aus der Antwort. Der Schlüssel geht nur in den Kopf. Kein Netz
+ * (`TypeError`) gibt `offline`, ein HTTP-Fehler den Grund von `failureOf` (400, 404, 413 und 422 ohne Hinweis aufs Guthaben aber `form`),
+ * jede andere Störung `unavailable`, auch eine Antwort, die nach `timeoutMs` noch nicht ganz da ist. Eine Antwort ohne das Werkzeug oder
+ * mit einer Eingabe, die `pruefe` nicht annimmt (`null`), gibt `form`. Bricht der Aufrufer über `signal` ab, bricht auch die Anfrage ab.
  */
-export async function leseZeile(o: {
+export async function sendeWerkzeug<T>(o: {
   key: string;
   body: Record<string, unknown>;
-  n: number;
+  werkzeug: string;
+  pruefe: (input: unknown) => T | null;
+  timeoutMs: number;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
-}): Promise<LeseAntwort> {
+}): Promise<WerkzeugAntwort<T>> {
   // Ein eigener Abbruch für die Zeitgrenze, und der Abbruch des Aufrufers geht an ihn weiter.
   const abbruch = new AbortController();
-  const timer = setTimeout(() => abbruch.abort(), LESE_TIMEOUT_MS);
+  const timer = setTimeout(() => abbruch.abort(), o.timeoutMs);
   const weiter = () => abbruch.abort();
   if (o.signal?.aborted) abbruch.abort();
   else o.signal?.addEventListener('abort', weiter, { once: true });
@@ -146,22 +153,46 @@ export async function leseZeile(o: {
       json = null;
     }
     // Abgebrochen, während der Körper kam: Das ist keine Antwort, auch keine in falscher Form.
-    if (abbruch.signal.aborted) return { ok: false, grund: 'unavailable', usage: null };
+    if (abbruch.signal.aborted) return { ok: false, grund: 'unavailable', usage: null, stop: null };
     if (!res.ok) {
       const e = istObjekt(json) && istObjekt(json.error) ? json.error : {};
       const grund = failureOf(res.status, typeof e.type === 'string' ? e.type : undefined, typeof e.message === 'string' ? e.message : undefined);
-      return { ok: false, grund: grund === 'unavailable' && NIE_WIEDER.has(res.status) ? 'form' : grund, usage: null };
+      return { ok: false, grund: grund === 'unavailable' && NIE_WIEDER.has(res.status) ? 'form' : grund, usage: null, stop: null };
     }
     const usage = istObjekt(json) ? usageVon(json.usage) : null;
     const inhalt = istObjekt(json) && Array.isArray(json.content) ? json.content : [];
-    const aufruf = inhalt.find((b) => istObjekt(b) && b.type === 'tool_use' && b.name === LESUNG_WERKZEUG.name);
-    const lesung = istObjekt(aufruf) ? pruefeLesung(aufruf.input, o.n) : null;
-    return lesung ? { ok: true, lesung, usage } : { ok: false, grund: 'form', usage };
+    const aufruf = inhalt.find((b) => istObjekt(b) && b.type === 'tool_use' && b.name === o.werkzeug);
+    const wert = istObjekt(aufruf) ? o.pruefe(aufruf.input) : null;
+    const stop = istObjekt(json) && typeof json.stop_reason === 'string' ? json.stop_reason : null;
+    return wert !== null ? { ok: true, wert, usage, stop } : { ok: false, grund: 'form', usage, stop };
   } catch (e) {
     // Nach einem Abbruch ist Claude nicht erreichbar, auch wenn der Browser dabei einen Netzfehler meldet.
-    return { ok: false, grund: e instanceof TypeError && !abbruch.signal.aborted ? 'offline' : 'unavailable', usage: null };
+    return { ok: false, grund: e instanceof TypeError && !abbruch.signal.aborted ? 'offline' : 'unavailable', usage: null, stop: null };
   } finally {
     clearTimeout(timer);
     o.signal?.removeEventListener('abort', weiter);
   }
+}
+
+/**
+ * Schickt die Anfrage einer Zeile und prüft die Antwort (Versand und Fehler wie bei `sendeWerkzeug`, Zeitgrenze `LESE_TIMEOUT_MS`).
+ * Eine Antwort ohne das Werkzeug `lesung` oder mit ungültiger Eingabe gibt `form`: Sie hat keine Markierungen und wird nicht wiederholt.
+ */
+export async function leseZeile(o: {
+  key: string;
+  body: Record<string, unknown>;
+  n: number;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}): Promise<LeseAntwort> {
+  const r = await sendeWerkzeug({
+    key: o.key,
+    body: o.body,
+    werkzeug: LESUNG_WERKZEUG.name,
+    pruefe: (input) => pruefeLesung(input, o.n),
+    timeoutMs: LESE_TIMEOUT_MS,
+    signal: o.signal,
+    fetchImpl: o.fetchImpl,
+  });
+  return r.ok ? { ok: true, lesung: r.wert, usage: r.usage } : { ok: false, grund: r.grund, usage: r.usage };
 }

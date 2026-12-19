@@ -914,6 +914,49 @@ Als Fehler gilt:
 
 - [ ] Klappt
 
+### 3.33 Lasso: Als Bild, Als Text, Claude fragen (iPad)
+
+Neu ist eine zweite Reihe im Menü der Auswahl. **Als Bild kopieren** legt die ausgewählte Schrift als Bild in die Zwischenablage, zum Einsetzen in Teams oder Outlook. **Als Text kopieren** lässt Claude die Auswahl lesen: Du siehst den Text erst in einem Fenster, besserst ihn bei Bedarf aus und kopierst ihn dann. **Claude fragen** öffnet **Frag Claude** mit der Auswahl als Bild. An Claude geht dabei nur das Bild der Auswahl, nie die ganze Seite, und nur, wenn du **Als Text kopieren** oder **Claude fragen** tippst. Wo: echtes Vault, iPad mit Apple Pencil, Teams oder Outlook am iPad. Dauer: etwa 10 Minuten. Voraussetzung: 3.20 ist erledigt, der KI-Schlüssel ist gespeichert. Ohne Schlüssel steht in der zweiten Reihe nur **Als Bild kopieren**. Mach die Probe nicht zwischen 18:45 und 19:15 Uhr, sonst tippt die Abendroutine einen Zwischenstand ab. Schreib nur das Probewort von unten. Es ist erfunden und harmlos, am Ende radierst du es wieder weg.
+
+1. Neue Version holen: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm.
+2. Vorbereiten: Öffne die Tagesseite von heute. Tippe oben in der Werkzeugleiste auf **Kugelschreiber** und schreib ins Feld **Notizen** das Probewort „Probe Lassso“, absichtlich mit drei s.
+3. Auswählen: Tippe oben in der Werkzeugleiste auf **Lasso** und zieh mit dem Stift eine Schlinge um „Probe Lassso“. Erwartet: Über dem Rahmen steht das Menü. In seiner zweiten Reihe stehen **Als Bild kopieren**, **Als Text kopieren** und **Claude fragen**.
+4. Als Bild: Tippe auf **Als Bild kopieren**. Erwartet: Kurz steht „Bild kopiert“ da. Öffne Teams oder Outlook und beginne eine neue Nachricht an dich selbst. Halte den Finger kurz ins Textfeld und tippe auf **Einsetzen**. Erwartet: Das Bild zeigt „Probe Lassso“ scharf auf weißem Grund, auch wenn Teams oder Outlook dunkel eingestellt ist, und sonst nichts: keine Linien, kein Papier, keine andere Schrift. Schick die Nachricht nicht ab.
+5. Als Text: Wechsle zurück ins Notizbuch. Steht die Auswahl nicht mehr da, kreise das Probewort wieder ein. Tippe auf **Als Text kopieren**. Erwartet: Oben unter der Werkzeugleiste geht ein Fenster auf und zeigt erst „Claude liest …“, dann im Feld **Text** „Probe Lassso“ mit drei s, genau so, wie es dasteht. Claude bessert nichts aus. Steht darunter „Bitte prüfen: …“, nennt das die Wörter, bei denen Claude unsicher war. Darunter steht eine Kostenzeile wie bei **Frag Claude**, etwa „≈ … Cent“. Schließen über einer Karte: Schieb die Seite mit einem Finger neben dem Fenster so, dass die kleine Kalenderkarte (oder eine andere Karte der Tagesseite) unter **Abbrechen** liegt, und tippe auf **Abbrechen**. Erwartet: Das Fenster geht zu, und sonst passiert nichts: Es geht kein Tag auf und keine Karte. Tippe oben in der Werkzeugleiste auf **Ganze Seite**, kreise das Probewort wieder ein und tippe noch einmal auf **Als Text kopieren**. Leg die Hand wie beim Schreiben auf das Feld **Text**, zieh mit dem Stift daneben auf leerem Papier eine kleine Schlinge und heb Stift und Hand wieder ab. Erwartet: Die Tastatur bleibt zu. Halte das iPad im Querformat und tippe mit dem Finger ins Feld. Erwartet: Die Tastatur geht auf, und **Kopieren** und **Abbrechen** bleiben über der Tastatur zu sehen. Mach aus „Lassso“ „Lasso“ und tippe auf **Kopieren**. Erwartet: Das Fenster geht zu, und kurz steht „Text kopiert“ da. Setz den Text in Teams oder Outlook ein wie in Schritt 4. Erwartet: Dort steht „Probe Lasso“, so wie du es ausgebessert hast.
+6. Claude fragen: Wechsle zurück ins Notizbuch (steht die Auswahl nicht mehr da, kreise das Probewort wieder ein) und tippe im Menü auf **Claude fragen**. Erwartet: Das Fenster **Frag Claude** geht auf, die Tastatur auch, und der Schalter **Seite mitschicken** ist aus. Frag „Was steht da?“ und tippe auf **Fragen**. Erwartet: Bei der Frage steht „Auswahl auf …“ mit dem Tag von heute, und die Antwort nennt nur das Probewort, nichts anderes von der Seite. Tippe auf **Schließen**.
+7. Aufräumen: Tippe oben in der Werkzeugleiste auf **Radierer**, radiere „Probe Lassso“ weg und tippe wieder auf **Kugelschreiber**.
+8. Passt etwas nicht, mach ein Bildschirmfoto (obere Taste und eine Lautstärketaste gleichzeitig kurz drücken) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit und, wenn es eine gab, die genaue Meldung auf.
+
+Als Fehler gilt:
+
+- In Schritt 4 zeigt das Bild mehr als das Probewort (Linien, Papier oder andere Schrift), der Grund ist nicht weiß, oder es lässt sich nichts einsetzen.
+- In Schritt 5 ist der Text ungefragt ausgebessert (zum Beispiel „Lasso“ statt „Lassso“), oder eingesetzt wird etwas anderes als das, was im Feld stand.
+- In Schritt 5 geht nach **Abbrechen** über der Karte ein Tag oder eine Karte auf, die Tastatur geht auf, während die Hand auf dem Feld liegt, oder im Querformat verdeckt die Tastatur **Kopieren** oder **Abbrechen**.
+- Kopieren geht nicht: Es kommt „Das Bild ließ sich nicht kopieren.“ oder „Der Text ließ sich nicht kopieren.“, oder es lässt sich nichts einsetzen.
+- In Schritt 6 ist der Schalter **Seite mitschicken** an, oder die Antwort nennt anderes von der Seite.
+
+- [ ] Klappt
+
+### 3.34 Rahmen mit der Maus (Firmen-PC)
+
+Neu: Am Firmen-PC ziehst du mit gedrückter linker Maustaste einen gestrichelten Rahmen um Handschrift. Ausgewählt ist, was mindestens zur Hälfte im Rahmen liegt. Im Menü daran kopiert **Als Bild kopieren** die Schrift als Bild, zum Einsetzen in Outlook. Die Maus verschiebt die Seite dafür nicht mehr: Scrollen geht mit dem Mausrad, zoomen mit **Strg** und Mausrad. An der Seite ändert sich dabei nichts. Wo: Firmen-PC mit Edge und Outlook. Dauer: etwa 5 Minuten. Du brauchst eine Seite, auf der schon Handschrift steht.
+
+1. Neue Version holen: Öffne das Notizbuch in Edge und drücke **F5**.
+2. Öffne eine Seite mit Handschrift, zum Beispiel einen Tag der letzten Woche.
+3. Rahmen ziehen: Zeig mit der Maus links oberhalb eines Worts auf die Seite, drück die linke Maustaste, halte sie und zieh nach rechts unten, bis der gestrichelte Rahmen das Wort umschließt. Lass los. Erwartet: Um das Wort steht ein gestrichelter Rahmen ohne Punkt an der Ecke, darüber ein Menü mit dem einen Knopf **Als Bild kopieren**. Die Seite hat sich beim Ziehen nicht bewegt.
+4. Als Bild: Klicke auf **Als Bild kopieren**. Erwartet: Kurz steht „Bild kopiert“ da. Öffne in Outlook eine neue Mail an dich selbst, klicke in den Text und drücke **Strg + V**. Erwartet: Das Bild zeigt genau das Wort scharf auf weißem Grund und sonst nichts. Schick die Mail nicht ab.
+5. Auswahl beenden: Wechsle zurück ins Notizbuch und klicke in den Rahmen. Erwartet: Er bleibt stehen. Klicke daneben auf leeres Papier. Erwartet: Rahmen und Menü sind weg, sonst passiert nichts. Zieh noch einmal einen Rahmen um das Wort und drücke Escape. Erwartet: Rahmen und Menü sind weg.
+6. Maus und Rad: Zieh mit gedrückter linker Maustaste über leeres Papier. Erwartet: Die Seite bewegt sich nicht, und nach dem Loslassen steht kein Rahmen da. Dreh am Mausrad. Erwartet: Die Seite scrollt. Halte **Strg** und dreh am Mausrad. Erwartet: Die Seite wird größer oder kleiner. Ist die Seite vergrößert, geht es seitwärts mit Umschalttaste und Mausrad: Halte **Umschalt** und dreh am Mausrad. Erwartet: Die Seite bewegt sich seitwärts. Klicke unten links auf **Ganze Seite**. Erwartet: Die ganze Seite ist wieder im Bild, und die Handschrift steht genau wie vorher da.
+7. Passt etwas nicht, mach ein Bildschirmfoto (Windows-Taste, Umschalt und S gleichzeitig drücken, dann ein Rechteck aufziehen) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit und, wenn es eine gab, die genaue Meldung auf.
+
+Als Fehler gilt:
+
+- Die Seite verändert sich: Schrift verschiebt sich, ändert ihre Größe oder verschwindet. Oder die Seite bewegt sich beim Ziehen mit der Maus.
+- In Schritt 4 fehlt das Bild, oder es zeigt mehr als das Wort.
+- In Schritt 6 scrollt oder zoomt das Mausrad nicht, oder die vergrößerte Seite geht mit **Umschalt** und Mausrad nicht seitwärts.
+
+- [ ] Klappt
+
 ## 4. Die 1 bis 2 Wochen und die Entscheidung
 
 Im Alltag brauchst du nichts Besonderes zu tun. Schreib im Notizbuch, wie du es später willst, und lass GoodNotes nebenher laufen. Wenn etwas nicht klappt, schreib dir jedes Mal auf:

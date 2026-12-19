@@ -9,7 +9,7 @@ import { cardStyle } from './cardStyle';
  * Sie liegen am oberen Rand der Bühne, höchstens bis über dem letzten Tag ihres Monats.
  */
 export function stehenderKopfOben(ansicht: View | null, tage: number): number | null {
-  if (!ansicht) return null;
+  if (!ansicht || ansicht.s <= 0) return null;
   const oben = -ansicht.y / ansicht.s;
   if (oben <= SPERREN_KOPF.oben) return null;
   const g = SPERREN_GEOMETRIE;

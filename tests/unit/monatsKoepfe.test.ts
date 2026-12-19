@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { h, render } from 'preact';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { View } from '../../src/ink/gestures';
 import { MonatsKoepfe, stehenderKopfOben } from '../../src/ui/MonatsKoepfe';
 
@@ -23,6 +23,11 @@ test('stehenderKopfOben is null while the boxes on the paper are visible', () =>
   expect(stehenderKopfOben(null, 31)).toBeNull();
   expect(stehenderKopfOben({ s: 0.69, x: 10, y: 20 }, 31)).toBeNull();
   expect(stehenderKopfOben({ s: 1, x: 0, y: -148 }, 31)).toBeNull();
+});
+
+test('stehenderKopfOben is null for a zero scale', () => {
+  expect(stehenderKopfOben({ s: 0, x: 0, y: -300 }, 31)).toBeNull();
+  expect(stehenderKopfOben({ s: -1, x: 0, y: -300 }, 31)).toBeNull();
 });
 
 test('stehenderKopfOben follows the top edge of the stage', () => {
@@ -60,7 +65,5 @@ test('MonatsKoepfe follows the view and stops each box with its month', async ()
   const ansicht = signal<View | null>({ s: 1, x: 0, y: -600 });
   render(h(MonatsKoepfe, { monate: ['2027-01', '2027-02'], ansicht }), host);
   ansicht.value = { s: 1, x: 0, y: -1450 };
-  await Promise.resolve();
-  await new Promise((r) => setTimeout(r, 0));
-  expect(koepfe().map((e) => e.style.top)).toEqual(['1450px', '1384px']);
+  await vi.waitFor(() => expect(koepfe().map((e) => e.style.top)).toEqual(['1450px', '1384px']));
 });

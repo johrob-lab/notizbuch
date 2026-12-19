@@ -1058,7 +1058,8 @@ body {
 .lasso-menue {
   position: absolute;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 2px;
   box-sizing: border-box;
   padding: 4px;
@@ -1068,6 +1069,13 @@ body {
   color: #2e3630;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
   touch-action: none;
+}
+
+/* Eine Reihe im Menü der Auswahl: Die erste hat Ausschneiden bis Farben, die zweite das Kopieren als Bild und Text. */
+.lasso-reihe {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .schnellwechsel {
@@ -2510,7 +2518,10 @@ body {
  */
 .frag-fenster {
   position: absolute;
-  /* `--frag-oben` setzt AskWindow.tsx: die Unterkante der Werkzeugleiste plus 8 (umgebrochen unter 744 Punkten höher als 61). */
+  /*
+   * `--frag-oben` setzt `unterDieLeiste` (unterDerLeiste.ts) für dieses und das Textfenster: die Unterkante der Werkzeugleiste plus 8
+   * (umgebrochen unter 744 Punkten höher als 61). Ohne Leiste gilt die Vorgabe 69.
+   */
   top: var(--frag-oben, 69px);
   right: max(12px, env(safe-area-inset-right));
   z-index: 3;
@@ -3546,4 +3557,63 @@ body {
   .feld input[type='date']::-webkit-date-and-time-value {
     text-align: left;
   }
+}
+
+/*
+ * Das Fenster zu „Als Text kopieren“ (TextFenster.tsx), das Feld zum Ausbessern darin. Es hängt oben unter der Werkzeugleiste wie
+ * „Frag Claude“ (`.frag-fenster`), waagrecht in der Mitte: So bleiben im Querformat mit offener Tastatur „Kopieren“ und „Abbrechen“ zu
+ * sehen. `--frag-oben` setzt `unterDieLeiste` (unterDerLeiste.ts) auch hier: die Unterkante der Leiste plus 8. Nur ohne Leiste
+ * (Vollbild) gilt die Vorgabe 69 (Leiste in einer Zeile, 61, plus 8). Ist das Fenster höher als der Platz, blättert es in sich.
+ */
+.text-fenster {
+  position: absolute;
+  top: var(--frag-oben, 69px);
+  left: 50%;
+  z-index: 6;
+  box-sizing: border-box;
+  width: min(520px, calc(100% - 32px));
+  max-height: calc(100% - var(--frag-oben, 69px) - 12px);
+  overflow: auto;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+  background: #fff;
+  color: #2e3630;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.25);
+  transform: translateX(-50%);
+  touch-action: manipulation;
+}
+
+.text-fenster h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.text-fenster p {
+  margin: 8px 0 0;
+}
+
+/* Der Text lässt sich markieren, auch wenn die App es sonst sperrt. */
+.text-feld {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--linie);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.text-pruefen {
+  font-size: 14px;
+}
+
+.text-knoepfe {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
 }

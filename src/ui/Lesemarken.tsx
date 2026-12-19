@@ -5,7 +5,7 @@ import type { Umzug } from '../ink/lasso';
 import type { InkSurface } from '../ink/surface';
 import { MM, PAGE_H, PAGE_W, type Bestaetigung, type Page, type PageKind, type Stroke } from '../ink/types';
 import { pageLabel } from '../ki/pageInfo';
-import { sichtbar, veraltet, wortSchluessel, type Marke } from '../lesen/marken';
+import { sichtbareMarken, veraltet, wortSchluessel, type Marke } from '../lesen/marken';
 import { stiftRuht, type Mitleser } from '../lesen/mitleser';
 import type { GeleseneZeile, SeitenKontext } from '../lesen/speicher';
 import { leseFelder, strichBox, ZEILEN, zeilenVon, type LeseFeld } from '../lesen/zeilen';
@@ -26,9 +26,50 @@ export const MARKEN = { unsicher: '#b45309', fehler: '#d32f2f', tippHoehe: 44 };
  * Was die App einer Seite gibt, wo es „Frag Claude“ gibt: den gestarteten Mitleser (`null`, solange er startet oder wenn sein Speicher
  * nicht aufgeht: Dann liest die Seite nicht mit), ob „Prüfen“ an ist (`pruefenAn` der Einstellungen), warum es pausiert (der Text für
  * den Knopf, der ihn nur zeigt, solange „Prüfen“ an ist, sonst `null`) und den Knopf selbst: `umschalten` schaltet „Prüfen“ um, beim
- * Mitleser, auf allen Seiten und in den Einstellungen. Werkzeugleiste, Rad und Lasche nehmen dasselbe.
+ * Mitleser, auf allen Seiten und in den Einstellungen. Werkzeugleiste, Rad und Lasche nehmen dasselbe. `umziehen` reicht einen Schritt
+ * des Lassos an den Mitleser weiter, von jeder Seite und auch, während er startet (`lassoSchritte`).
  */
-export type PruefenHooks = { mitleser: Mitleser | null; an: boolean; pause: string | null; umschalten(): void };
+export type PruefenHooks = { mitleser: Mitleser | null; an: boolean; pause: string | null; umschalten(): void; umziehen(path: string, u: Umzug): void };
+
+/**
+ * Bringt die Schritte des Lassos zum Mitleser des Geräts (`PruefenHooks.umziehen`). Während er startet (`starte`), sammelt sie die
+ * Schritte und gibt sie ihm nach `start()` in ihrer Reihenfolge: Erst dann kennt er seine Zeiträume, und kein Schritt geht verloren,
+ * auch keiner, der alte Schrift sperrt. Danach gibt sie jeden Schritt gleich weiter. Ohne Mitleser (keiner gestartet, `ende`, oder sein
+ * Start scheitert) gehen die Schritte ins Leere, auch gesammelte. Die App startet ihren Mitleser damit.
+ */
+export function lassoSchritte() {
+  /** Der gestartete Mitleser, `null` ohne. */
+  let ziel: Pick<Mitleser, 'umziehen'> | null = null;
+  /** Die Schritte, solange ein Mitleser startet, sonst `null`. */
+  let gesammelt: [string, Umzug][] | null = null;
+  return {
+    umziehen(path: string, u: Umzug): void {
+      if (gesammelt) gesammelt.push([path, u]);
+      else ziel?.umziehen(path, u);
+    },
+    /** Startet `m` und gibt ihm danach, was bis dahin kam. Kam inzwischen `ende` oder der Start eines anderen, bekommt er nichts. */
+    async starte(m: Pick<Mitleser, 'start' | 'umziehen'>): Promise<void> {
+      const liste: [string, Umzug][] = [];
+      ziel = null;
+      gesammelt = liste;
+      try {
+        await m.start();
+      } catch (fehler) {
+        if (gesammelt === liste) gesammelt = null;
+        throw fehler;
+      }
+      if (gesammelt !== liste) return;
+      gesammelt = null;
+      ziel = m;
+      for (const [path, u] of liste) m.umziehen(path, u);
+    },
+    /** Der Mitleser ist weg (die App räumt ihn ab): Was gesammelt ist und was danach kommt, geht ins Leere. */
+    ende(): void {
+      ziel = null;
+      gesammelt = null;
+    },
+  };
+}
 
 /** Was die Karte sagt, wenn „Ins Wörterbuch“ oder „Ignorieren“ nicht geklappt hat (der Speicher ging nicht). */
 export const KARTE_FEHLER = 'Hat nicht geklappt, bitte noch einmal.';
@@ -291,7 +332,8 @@ export type LeseGriffe = {
   ansicht(view: View): void;
   /**
    * Das Lasso hat Striche umgebaut oder eingefügt (`onUmzug`): Die Lesungen ziehen über den Mitleser des Geräts mit
-   * (`Mitleser.umziehen`), auch bei „Prüfen“ aus, alte Schrift bleibt dabei gesperrt, und eine offene Karte schließt.
+   * (`PruefenHooks.umziehen`), auch bei „Prüfen“ aus, alte Schrift bleibt dabei gesperrt, und eine offene Karte schließt. Das gilt auf
+   * jeder Seite, auch auf einer, auf der nicht mitgelesen wird (Sperren- und Tabellenseiten), und auch, bevor sie gelesen ist.
    */
   umzug(u: Umzug): void;
 };
@@ -300,8 +342,8 @@ export type LeseGriffe = {
 type Stand = {
   path: string;
   leser: Mitleser | undefined;
-  /** Der Mitleser des Geräts, wo die Seite mitliest, auch bei „Prüfen“ aus: Mit ihm ziehen die Lesungen mit, wenn das Lasso Striche umbaut. */
-  mitleser: Mitleser | undefined;
+  /** Gibt einen Schritt des Lassos an den Mitleser des Geräts (`PruefenHooks.umziehen`), auf jeder Seite, wo es „Frag Claude“ gibt. */
+  umziehen: PruefenHooks['umziehen'] | undefined;
   marken: Gezeigt[];
   kontext: SeitenKontext;
   view: View | null;
@@ -329,10 +371,12 @@ type Seite = {
 /**
  * Das Mitlesen auf einer offenen Seite. Die Seite meldet sich beim Mitleser an, sobald sie gelesen ist und geschrieben werden darf,
  * auf einer Seite, auf der mitgelesen wird (`seitenKontext`), und ab, wenn sie geht. Mit „Prüfen“ an bekommt er jeden neuen Strich,
- * und die Seite zeigt die Marken seiner Lesungen, die zu sehen sind (`sichtbar`). Ändern sich die gelesenen Zeilen oder zeigt die
- * Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`). Dasselbe tut jeder Stiftstrich, der
- * in derselben Zeile im oder neben einem bestätigten Wort liegt, auch bei „Prüfen“ aus (`geaenderteWoerter`), und jeder Stiftstrich
- * schließt eine offene Karte. Baut das Lasso Striche um, ziehen die Lesungen mit, auch bei „Prüfen“ aus (`umzug`).
+ * und die Seite zeigt die Marken seiner Lesungen, die zu sehen sind, jedes Wort einmal (`sichtbareMarken`). Ändern sich die gelesenen
+ * Zeilen oder zeigt die Fläche eine Seite, nimmt sie Bestätigungen heraus, deren Wort sich geändert hat (`veraltet`). Dasselbe tut
+ * jeder Stiftstrich, der in derselben Zeile im oder neben einem bestätigten Wort liegt, auch bei „Prüfen“ aus (`geaenderteWoerter`),
+ * und jeder Stiftstrich schließt eine offene Karte. Baut das Lasso Striche um, ziehen die Lesungen mit, auch bei „Prüfen“ aus
+ * (`umzug`). Das geht auf jeder Seite an den Mitleser, auch wo nicht mitgelesen wird: So bleibt alte Schrift gesperrt, wohin das Lasso
+ * sie bringt.
  */
 export function useMitlesen(o: Seite) {
   const kontext = seitenKontext(o.layout.kind, o.layout.key, o.meta);
@@ -368,7 +412,7 @@ export function useMitlesen(o: Seite) {
   const marken = useMemo((): Gezeigt[] => {
     if (!zeigt || !seite || !zeilen.length) return [];
     const da = { striche: new Set(seite.strokes.map((s) => s.id)), bestaetigt: seite.bestaetigt ?? [], ignoriert, woerterbuch };
-    return zeilen.flatMap((z) => sichtbar(z.marken, da).map((m) => ({ ...m, zeile: z.text })));
+    return sichtbareMarken(zeilen, da);
   }, [zeigt, seite, zeilen, ignoriert, woerterbuch]);
 
   // Was die Griffe der Fläche brauchen, immer der neueste Stand. `leser` bekommt die Striche, nur bei „Prüfen“ an. Der Kontext bleibt
@@ -376,7 +420,7 @@ export function useMitlesen(o: Seite) {
   const stand = useRef<Stand>({
     path: o.path,
     leser: undefined,
-    mitleser: undefined,
+    umziehen: undefined,
     marken,
     kontext: kontext ?? { seite: 'tag', datum: '' },
     view: null,
@@ -388,7 +432,7 @@ export function useMitlesen(o: Seite) {
   });
   stand.current.path = o.path;
   stand.current.leser = zeigt ? mitleser : undefined;
-  stand.current.mitleser = mitleser;
+  stand.current.umziehen = o.pruefen?.umziehen;
   stand.current.marken = marken;
   stand.current.mitPruefen = o.pruefen !== undefined;
   stand.current.felder = felder;
@@ -433,7 +477,7 @@ export function useMitlesen(o: Seite) {
       },
       umzug: (u) => {
         const st = stand.current;
-        st.mitleser?.umziehen(st.path, u);
+        st.umziehen?.(st.path, u);
         setOffen(null);
       },
     }),

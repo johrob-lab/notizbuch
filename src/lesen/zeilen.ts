@@ -56,7 +56,7 @@ function bandVon(box: Rect, l: Linien): number {
 }
 
 /** Der kleinste Rahmen um alle Rahmen. */
-function vereinigt(boxen: readonly Rect[]): Rect {
+export function vereinigt(boxen: readonly Rect[]): Rect {
   const x0 = Math.min(...boxen.map((b) => b[0]));
   const y0 = Math.min(...boxen.map((b) => b[1]));
   const x1 = Math.max(...boxen.map((b) => b[0] + b[2]));

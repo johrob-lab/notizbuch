@@ -9,6 +9,9 @@ export type Box = [number, number, number, number];
 /** Der Rahmen um alle Punkte eines Strichs und die größte Breite eines Punkts. */
 export type Bounds = { box: Box; maxW: number };
 
+/** Ein Rechteck in Bildschirmpunkten. `DOMRect` passt dazu. */
+export type Kasten = { left: number; top: number; right: number; bottom: number };
+
 export const emptyBox = (): Box => [Infinity, Infinity, -Infinity, -Infinity];
 
 /** Weitet den Rahmen so, dass der Punkt darin liegt. */

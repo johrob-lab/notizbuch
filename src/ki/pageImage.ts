@@ -6,7 +6,8 @@ import { PAGE_H, PAGE_W } from '../ink/types';
 /** Was Claude ohne Verkleinern liest: längste Kante und Bild-Token (je 28 × 28 Pixel ein Token). */
 export const IMAGE_LIMIT = { longEdge: 2576, tokens: 4784 };
 
-const TOKEN_PX = 28;
+/** Seitenlänge einer Kachel: Jede 28 × 28 Pixel zählen als ein Token. */
+export const TOKEN_PX = 28;
 
 /**
  * Die größte Größe im Seitenverhältnis von `w` × `h`, die den Rand und die Token einhält. Sie geht von der größten

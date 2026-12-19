@@ -20,7 +20,7 @@ import type { AskHooks, AskPage } from './ask';
 import { AskWindow, type AskControl } from './AskWindow';
 import { BesprechungenPage } from './BesprechungenPage';
 import { BesprechungPage } from './BesprechungPage';
-import type { PruefenHooks } from './Lesemarken';
+import { lassoSchritte, type PruefenHooks } from './Lesemarken';
 import { MonatPage } from './MonatPage';
 import { MonthTabs } from './MonthTabs';
 import { SperrenPage } from './SperrenPage';
@@ -499,7 +499,7 @@ export function App() {
   // Abmeldung räumt nur die Seite weg, die sich angemeldet hat, nicht eine, die schon nach ihr kam.
   const askHooks = useMemo<AskHooks>(
     () => ({
-      open: () => askControl.current?.open(),
+      open: (auswahl) => askControl.current?.open(auswahl),
       register: (page) => {
         setAskPage(page);
         return () => setAskPage((now) => (now === page ? null : now));
@@ -516,6 +516,8 @@ export function App() {
   /** Der Mitleser, sobald er gebaut ist, auch während er startet: Der Knopf schaltet ihn gleich um. */
   const leserJetzt = useRef<Mitleser | null>(null);
   const [mitleser, setMitleser] = useState<Mitleser | null>(null);
+  /** Bringt die Schritte des Lassos von jeder Seite zum Mitleser, auch die, die kommen, während er startet. */
+  const [schritte] = useState(() => lassoSchritte());
   const kiEngine = boot.phase === 'bereit' ? boot.engine : null;
   const kiModel = boot.phase === 'bereit' ? kiModelOf(boot.settings) : null;
   useEffect(() => {
@@ -536,7 +538,8 @@ export function App() {
         const jetzt = bootNow.current;
         leser = new Mitleser({ engine: kiEngine, speicher: offen, key: askKey, model: kiModel, an: jetzt.phase === 'bereit' && pruefenAn(jetzt.settings) });
         leserJetzt.current = leser;
-        await leser.start();
+        // Schritte des Lassos, die kommen, während er startet, bekommt er danach (`lassoSchritte`).
+        await schritte.starte(leser);
         if (!weg) setMitleser(leser);
       } catch {
         // Ohne Speicher wird nicht mitgelesen. Der nächste Mitleser öffnet ihn neu.
@@ -546,6 +549,7 @@ export function App() {
       weg = true;
       window.removeEventListener('online', online);
       document.removeEventListener('visibilitychange', sichtbar);
+      schritte.ende();
       leser?.stop();
       if (leserJetzt.current === leser) leserJetzt.current = null;
       setMitleser(null);
@@ -569,8 +573,11 @@ export function App() {
   // Mitlesers: Die App liest ihn beim Zeichnen, pausiert das Prüfen oder geht es weiter, zeichnet sie neu, und der Knopf zeigt es.
   const pruefenEin = boot.phase === 'bereit' && pruefenAn(boot.settings);
   const pruefenPause = mitleser?.zustand.value.pause?.text ?? null;
-  // `schaltePruefen` liest nur, was gerade gilt: Ein älteres davon tut dasselbe.
-  const pruefen = useMemo<PruefenHooks>(() => ({ mitleser, an: pruefenEin, pause: pruefenPause, umschalten: schaltePruefen }), [mitleser, pruefenEin, pruefenPause]);
+  // `schaltePruefen` liest nur, was gerade gilt: Ein älteres davon tut dasselbe. `schritte` bleibt dasselbe.
+  const pruefen = useMemo<PruefenHooks>(
+    () => ({ mitleser, an: pruefenEin, pause: pruefenPause, umschalten: schaltePruefen, umziehen: schritte.umziehen }),
+    [mitleser, pruefenEin, pruefenPause],
+  );
   // Der Mitleser folgt der Einstellung, auf welchem Weg sie sich auch ändert (meist ist er schon so: Der Knopf schaltet ihn selbst).
   useEffect(() => mitleser?.setzeAn(pruefenEin), [mitleser, pruefenEin]);
 
@@ -661,6 +668,7 @@ export function App() {
                 onSperrenOpen={openSperren}
                 engine={boot.engine}
                 readOnly={boot.settings.device === 'Firmen-PC'}
+                rahmen={boot.settings.device === 'Firmen-PC'}
                 sigma={SMOOTHING[boot.settings.smoothing] ?? SMOOTHING.mittel}
                 prediction={boot.settings.prediction}
                 messung={boot.settings.messung ?? false}
@@ -671,6 +679,7 @@ export function App() {
                 onVollbildAus={() => setVollbild({ an: false })}
                 ask={canAsk ? askHooks : undefined}
                 pruefen={canAsk ? pruefen : undefined}
+                ki={canAsk && askKey && kiModel ? { key: askKey, model: kiModel } : undefined}
               />
             )}
             {route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}
