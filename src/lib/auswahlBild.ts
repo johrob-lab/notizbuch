@@ -1,7 +1,7 @@
 import { auswahlBox } from '../ink/lasso';
 import { strokeMarkup } from '../ink/svg';
 import type { Stroke } from '../ink/types';
-import { IMAGE_LIMIT, imageSize, svgImage } from '../ki/pageImage';
+import { IMAGE_LIMIT, TOKEN_PX, imageSize, svgImage } from '../ki/pageImage';
 import { KOERNUNG } from '../lesen/bild';
 
 // Das Bild der Lasso-Auswahl: nur die gewählten Striche auf Weiß, ohne Karte, Papier und Linien. Dasselbe Bild geht in die
@@ -23,7 +23,7 @@ export function auswahlSvg(striche: readonly Stroke[]): { svg: string; w: number
   const hoehe = y1 - y0 + 2 * BILD_RAND;
   let w = Math.round(breite * BILD_PX_JE_EINHEIT);
   let h = Math.round(hoehe * BILD_PX_JE_EINHEIT);
-  const kacheln = Math.ceil(w / 28) * Math.ceil(h / 28);
+  const kacheln = Math.ceil(w / TOKEN_PX) * Math.ceil(h / TOKEN_PX);
   if (Math.max(w, h) > BILD_MAX_KANTE || kacheln > IMAGE_LIMIT.tokens) {
     ({ w, h } = imageSize(breite, hoehe, { longEdge: BILD_MAX_KANTE, tokens: IMAGE_LIMIT.tokens }));
   }

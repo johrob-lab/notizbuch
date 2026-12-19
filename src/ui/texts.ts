@@ -14,3 +14,6 @@ export const ACCESS_BUSY = 'Es läuft schon eine Änderung des Zugangs. Bitte ku
 
 /** Das Bild der Auswahl des Lassos fehlt: „Als Text kopieren“ liest dann nichts, und „Claude fragen“ schickt die Frage nicht ab. */
 export const AUSWAHL_OHNE_BILD = 'Das Bild der Auswahl ließ sich nicht erstellen.';
+
+/** Die Antwort auf „Als Text“ wurde abgeschnitten: Die Auswahl hat zu viel Handschrift für eine Abschrift. */
+export const AUSWAHL_ZU_GROSS = 'Die Auswahl ist zu groß. Bitte einen kleineren Teil auswählen.';

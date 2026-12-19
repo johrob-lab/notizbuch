@@ -62,3 +62,16 @@ test('leseAuswahl maps failures like Mitlesen', async () => {
   const leer = { content: [{ type: 'tool_use', id: 't', name: 'auswahl_text', input: { text: '', unsicher: [] } }] };
   expect(await lies(fake(200, leer))).toEqual({ ok: false, grund: 'form' });
 });
+
+test('a cut-off reading says the selection is too large', async () => {
+  // Die Antwort endet mit max_tokens: Auch eine Eingabe, die gerade noch passt, gilt nicht als ganze Abschrift.
+  const abgeschnitten = {
+    content: [{ type: 'tool_use', id: 't1', name: 'auswahl_text', input: { text: 'Probe eins', unsicher: [] } }],
+    stop_reason: 'max_tokens',
+    usage: { input_tokens: 1000, output_tokens: 2048 },
+  };
+  expect(await lies(fake(200, abgeschnitten))).toEqual({ ok: false, grund: 'zuGross' });
+  // Ohne ganze Eingabe, aber auch mit max_tokens.
+  const ohneEingabe = { content: [{ type: 'text', text: 'Hal' }], stop_reason: 'max_tokens', usage: { input_tokens: 1000, output_tokens: 2048 } };
+  expect(await lies(fake(200, ohneEingabe))).toEqual({ ok: false, grund: 'zuGross' });
+});

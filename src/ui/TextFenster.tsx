@@ -4,7 +4,8 @@ import { FAILURE_TEXT } from '../ki/claude';
 import type { AuswahlAntwort } from '../lesen/auswahlLesen';
 import { watchHand } from './palmGuard';
 import { schluckeKlickNachStift, useActivation, type Pressable } from './pointerBits';
-import { AUSWAHL_OHNE_BILD } from './texts';
+import { AUSWAHL_OHNE_BILD, AUSWAHL_ZU_GROSS } from './texts';
+import { unterDieLeiste } from './unterDerLeiste';
 import { textKopieren } from './zwischenablage';
 
 // Das Fenster zu „Als Text kopieren“: Claude liest die Auswahl, der Text steht in einem Feld zum Ausbessern, „Kopieren“ legt ab, was im
@@ -21,6 +22,7 @@ const TEXT_KOPIERT = 'Der Text ließ sich nicht kopieren.';
 /** Der Satz zu einem Fehler des Lesens. */
 export function fehlerText(grund: Exclude<LeseErgebnis, { ok: true }>['grund']): string {
   if (grund === 'bild') return AUSWAHL_OHNE_BILD;
+  if (grund === 'zuGross') return AUSWAHL_ZU_GROSS;
   if (grund === 'form') return TEXT_FORM;
   return FAILURE_TEXT[grund];
 }
@@ -53,6 +55,8 @@ export function TextFenster({ lesen, filter, onSchliessen, onKopiert }: Props) {
   // Die Hand, die beim Schreiben aufliegt, setzt den Fokus nicht ins Feld (am iPad bliebe die Tastatur zu), und ein Stift auf dem
   // Fenster meldet sich beim Tor wie auf der Seite.
   useLayoutEffect(() => watchHand(root.current!, () => filterNow.current), []);
+  // Unter der Leiste, auch wenn sie umbricht; ohne Leiste (Vollbild) bleibt es bei der Oberkante aus dem Stilblatt.
+  useLayoutEffect(() => unterDieLeiste(root.current!), []);
 
   useEffect(() => {
     const abbruch = new AbortController();
@@ -74,11 +78,18 @@ export function TextFenster({ lesen, filter, onSchliessen, onKopiert }: Props) {
     dann();
   };
   // Der Aufruf an die Zwischenablage steht im selben Zug wie der Tipp: Vorher wird nichts abgewartet.
+  // Solange kopiert wird und nachdem es klappte, tut ein weiterer Tipp nichts (sonst ginge der Text zweimal ab und das Fenster zweimal zu).
+  const kopiert = useRef(false);
   const kopieren = (zeiger: boolean) => {
+    if (kopiert.current) return;
+    kopiert.current = true;
     const text = feld.current?.value ?? '';
     void textKopieren(text).then((ok) => {
       if (ok) zu(zeiger, onKopiert);
-      else setKopierFehler(true);
+      else {
+        kopiert.current = false;
+        setKopierFehler(true);
+      }
     });
   };
   // Stift, Finger und Maus lösen beim Abheben aus (`onPointerUp`), die Tastatur mit einem Klick ohne Zeiger (siehe `useActivation`).

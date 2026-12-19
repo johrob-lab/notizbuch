@@ -5,7 +5,10 @@
 export async function bildKopieren(png: Promise<Blob | null>): Promise<boolean> {
   try {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false;
-    const item = new ClipboardItem({ 'image/png': png.then((b) => b ?? Promise.reject(new Error('kein Bild'))) });
+    // Das Promise für den Browser entsteht vor dem Konstruktor. Wirft er, bekommt die Ablehnung trotzdem einen Abnehmer.
+    const bild = png.then((b) => b ?? Promise.reject(new Error('kein Bild')));
+    bild.catch(() => undefined);
+    const item = new ClipboardItem({ 'image/png': bild });
     await navigator.clipboard.write([item]);
     return true;
   } catch {

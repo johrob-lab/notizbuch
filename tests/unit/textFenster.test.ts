@@ -214,3 +214,37 @@ test('the click after a tap that closes the window reaches nothing below it', as
     darunter.remove();
   }
 });
+
+test('a cut-off reading says the selection is too large', async () => {
+  await zeige({ ok: false, grund: 'zuGross' });
+  expect(wurzel.querySelector('[role="alert"]')!.textContent).toBe('Die Auswahl ist zu groß. Bitte einen kleineren Teil auswählen.');
+});
+
+test('a second tap on Kopieren copies once', async () => {
+  let fertig!: (ok: boolean) => void;
+  const kopieren = vi.spyOn(zwischenablage, 'textKopieren').mockReturnValue(new Promise<boolean>((r) => (fertig = r)));
+  const { zu } = await zeige(OK);
+  await act(async () => {
+    tippe(knopf('Kopieren'), 'mouse');
+    tippe(knopf('Kopieren'), 'mouse');
+  });
+  expect(kopieren).toHaveBeenCalledTimes(1);
+  await act(async () => fertig(true));
+  expect(zu).not.toHaveBeenCalled();
+  // Nach dem Klappen tut ein weiterer Tipp auch nichts.
+  await act(async () => tippe(knopf('Kopieren'), 'mouse'));
+  expect(kopieren).toHaveBeenCalledTimes(1);
+});
+
+test('after a failed copy Kopieren can be tapped again', async () => {
+  const kopieren = vi.spyOn(zwischenablage, 'textKopieren').mockResolvedValue(false);
+  await zeige(OK);
+  await act(async () => tippe(knopf('Kopieren'), 'mouse'));
+  await act(async () => tippe(knopf('Kopieren'), 'mouse'));
+  expect(kopieren).toHaveBeenCalledTimes(2);
+});
+
+test('without a toolbar the text window keeps 69', async () => {
+  await zeige(OK);
+  expect(wurzel.querySelector<HTMLElement>('.text-fenster')!.style.getPropertyValue('--frag-oben')).toBe('');
+});

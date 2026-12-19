@@ -231,3 +231,25 @@ test('the menu with all buttons fits on an iPad mini', async ({ page }) => {
   await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C, D]) }, ...MIT_KEY });
   expect(await menuePasstAufsIpadMini(page, 10)).toEqual(['Als Bild kopieren', 'Als Text kopieren', 'Claude fragen']);
 });
+
+test.describe('narrow screen', () => {
+  test.use({ viewport: { width: 700, height: 1000 } });
+
+  test('the text window sits below a wrapped toolbar', async ({ page }) => {
+    const mock = await mockClaude(page);
+    mock.next = { tools: [{ name: 'auswahl_text', input: { text: 'Probe eins', unsicher: [] } }] };
+    await ablageEinrichten(page);
+    await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) }, ...MIT_KEY });
+    await button(page, 'Lasso').click();
+    await pen(page).stroke(SCHLINGE_A);
+    await stiftAuf(page, 'Als Text kopieren');
+    await expect(fenster(page)).toBeVisible();
+    // Mit dem Stift statt dem Lasso hat die Leiste mehr Knöpfe und bricht unter 744 Punkten um. Das Fenster steht schon offen: Es rückt mit.
+    await button(page, 'Kugelschreiber').click();
+    await expect.poll(async () => (await page.locator('.leiste').boundingBox())!.height).toBeGreaterThan(61);
+    const leiste = await page.locator('.leiste').boundingBox();
+    const oben = (await fenster(page).boundingBox())!.y;
+    expect(leiste!.height).toBeGreaterThan(61); // die Leiste ist wirklich umgebrochen
+    expect(oben).toBeGreaterThanOrEqual(leiste!.y + leiste!.height);
+  });
+});

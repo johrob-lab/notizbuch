@@ -1368,3 +1368,21 @@ test('Schließen forgets the selection', async () => {
   expect(bodyOf(f.calls[0]).messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Frage: Was steht an?', cache_control: CACHE }] }]);
   expect(host.querySelector('.frag-wann')!.textContent).toMatch(/^\d\d:\d\d · ohne Seite$/);
 });
+
+test('a missing selection picture shows at once', async () => {
+  const f = vi.fn();
+  vi.stubGlobal('fetch', f);
+  // Die Kopie hängt: Das Auffrischen kommt nicht zurück, es endet nur mit der Wartegrenze.
+  const { client } = fakeCopy({ hang: true });
+  const { host, control } = mount({ client });
+  await act(() => control.current!.open({ bild: Promise.resolve(null) }));
+  await act(() => wait(20));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  await ask(host, 'Was heißt das?');
+  // Die Uhr rückt nicht vor: Die Fehlerzeile steht, ohne dass `KOPIE_WARTEN_MS` abläuft.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(errorLine(host)).toBe(OHNE_AUSWAHLBILD);
+  expect(f).not.toHaveBeenCalled();
+});

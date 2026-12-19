@@ -1906,10 +1906,9 @@ export class InkSurface {
   private trifftAuswahl(at: Pt2): 'griff' | 'rahmen' | null {
     const a = this.auswahl;
     if (!a) return null;
-    const [x0, y0, x1, y1] = this.rahmen(a.box);
+    const [, , x1, y1] = this.rahmen(a.box);
     if (Math.hypot(at.x - x1, at.y - y1) <= GRIFF_TREFFER_PX) return 'griff';
-    const m = RAHMEN_TREFFER_PX;
-    return at.x >= x0 - m && at.x <= x1 + m && at.y >= y0 - m && at.y <= y1 + m ? 'rahmen' : null;
+    return this.imRahmenDerAuswahl(at) ? 'rahmen' : null;
   }
 
   /**
@@ -1999,6 +1998,7 @@ export class InkSurface {
    * Hinweis.
    */
   private zugLoslassen(z: Zug, at: Pt2): void {
+    if (this.readOnly) return; // am Firmen-PC wird nur angesehen, ein Zug dort baut nie um
     this.zugWeiter(z, at);
     const a = this.auswahl;
     if (this.zug !== z || !a) return; // schon zurückgesprungen
