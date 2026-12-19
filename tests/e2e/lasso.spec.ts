@@ -364,6 +364,25 @@ test('a partly recoloured confirmed word stays confirmed', async ({ page }) => {
   expect(lesungen(claude)).toHaveLength(0);
 });
 
+test('a partly selected confirmed word loses its confirmation when dragged', async ({ page }) => {
+  const claude = await gelesenerTag(page);
+  // Nur s wird ausgewählt und mit dem Stift im Rahmen nach unten gezogen (bleibt im Feld Notizen): Das Wort geht nicht ganz mit.
+  await lasso(page);
+  await pen(page).stroke(UM_S);
+  await expect.poll(async () => (await auswahl(page))?.ids).toEqual(['s']);
+  await pen(page).stroke([[380, 956], [380, 1050]]);
+  const s = (await currentStrokes(page))[3];
+  expect(s.id).not.toBe('s');
+  // Anders als beim Umfärben bekommt „Beispiel“ keine Bestätigung mit der neuen Id von s, in der Datei nicht und nach dem Neuladen nicht.
+  await expect.poll(async () => (await queued(page))[TAG]).toContain(s.id);
+  expect((await queued(page))[TAG]).not.toContain('"wort":"Beispiel"');
+  await page.reload();
+  await waitForDay(page, '2026-10-29');
+  const bestaetigt = await page.evaluate(() => window.__notizbuch.currentPage().bestaetigt);
+  expect((bestaetigt ?? []).filter((b) => b.striche.includes(s.id))).toEqual([]);
+  expect(lesungen(claude)).toHaveLength(0);
+});
+
 test('a pen tap outside ends the selection, a new loop replaces it, a loop around nothing selects nothing', async ({ page }) => {
   await openSeeded(page, DAY, { files: { [TAG]: seite([A, B, C]) } });
   await lasso(page);
