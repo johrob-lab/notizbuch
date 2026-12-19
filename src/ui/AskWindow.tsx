@@ -317,7 +317,9 @@ export function AskWindow({ engine, client, repo, kiKey, model, page, away, cont
       // Die Seite wird gelesen (oder das Bild der Auswahl fertig), während die Kopie auffrischt. „Stopp“ wirkt sofort, auch wenn eines
       // davon hängt.
       const gefragt = sending ? questionWithPage(sending, text) : zurAuswahl ? questionWithSelection(zurAuswahl, text) : Promise.resolve(turn.sent);
-      const kopieFrisch = atMost(gehirn.auffrischen(), KOPIE_WARTEN_MS);
+      // Scheitert das Auffrischen, gilt die Kopie, wie sie ist. Auch wenn niemand darauf wartet (ohne Bild der Auswahl, siehe unten),
+      // bleibt so keine Ablehnung ohne Abnehmer.
+      const kopieFrisch = atMost(gehirn.auffrischen(), KOPIE_WARTEN_MS).catch(() => undefined);
       // Fehlt das Bild der Auswahl, steht die Fehlerzeile sofort: Die Frage geht ohnehin nicht hinaus, die Kopie braucht niemand.
       const ready = await untilStopped(
         stop.signal,

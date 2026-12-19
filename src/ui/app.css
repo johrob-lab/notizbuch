@@ -2518,7 +2518,10 @@ body {
  */
 .frag-fenster {
   position: absolute;
-  /* `--frag-oben` setzt `unterDieLeiste` (unterDerLeiste.ts) für dieses und das Textfenster: die Unterkante der Werkzeugleiste plus 8 (umgebrochen unter 744 Punkten höher als 61). Ohne Leiste gilt die Vorgabe 69. */
+  /*
+   * `--frag-oben` setzt `unterDieLeiste` (unterDerLeiste.ts) für dieses und das Textfenster: die Unterkante der Werkzeugleiste plus 8
+   * (umgebrochen unter 744 Punkten höher als 61). Ohne Leiste gilt die Vorgabe 69.
+   */
   top: var(--frag-oben, 69px);
   right: max(12px, env(safe-area-inset-right));
   z-index: 3;
@@ -3559,8 +3562,8 @@ body {
 /*
  * Das Fenster zu „Als Text kopieren“ (TextFenster.tsx), das Feld zum Ausbessern darin. Es hängt oben unter der Werkzeugleiste wie
  * „Frag Claude“ (`.frag-fenster`), waagrecht in der Mitte: So bleiben im Querformat mit offener Tastatur „Kopieren“ und „Abbrechen“ zu
- * sehen. `--frag-oben` setzt `unterDieLeiste` (unterDerLeiste.ts) auch hier: die Unterkante der Leiste plus 8. Nur ohne Leiste (Vollbild) gilt die Vorgabe 69 (Leiste in einer Zeile, 61, plus 8).
- * Ist das Fenster höher als der Platz, blättert es in sich.
+ * sehen. `--frag-oben` setzt `unterDieLeiste` (unterDerLeiste.ts) auch hier: die Unterkante der Leiste plus 8. Nur ohne Leiste
+ * (Vollbild) gilt die Vorgabe 69 (Leiste in einer Zeile, 61, plus 8). Ist das Fenster höher als der Platz, blättert es in sich.
  */
 .text-fenster {
   position: absolute;

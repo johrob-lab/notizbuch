@@ -17,11 +17,13 @@ export const KEIN_UMBAU: Umbau = { dx: 0, dy: 0, k: 1, ox: 0, oy: 0 };
 export function keinUmbau(u: Umbau): boolean {
   return u.dx === 0 && u.dy === 0 && u.k === 1;
 }
+
 // Das Lasso auf dem Bildschirm, Maße in Bildschirmpunkten, gleich wie weit hineingezoomt ist.
 /** So weit liegt der Rahmen der Auswahl außerhalb ihrer Striche (`auswahlBox`). Das Menü der Auswahl richtet sich nach ihm. */
 export const RAHMEN_PX = 8;
 /** Wie weit um die Mitte des Griffs für die Größe (untere rechte Ecke des Rahmens) er getroffen wird. Das Menü lässt die Zone frei. */
 export const GRIFF_TREFFER_PX = 22;
+
 /** Grenzen für den Größenfaktor je Zug. */
 export const FAKTOR = { min: 0.25, max: 4 } as const;
 export const LASSO_HINWEIS = {

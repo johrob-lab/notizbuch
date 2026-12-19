@@ -10,7 +10,7 @@ import { serializePage } from '../ink/svg';
 import type { FieldBox, InkColor, Page, Stroke } from '../ink/types';
 import { auswahlPng, auswahlPngBase64 } from '../lib/auswahlBild';
 import { leseAuswahl } from '../lesen/auswahlLesen';
-import type { KiModel } from '../lib/settings';
+import type { KiModel, VollbildWerkzeuge } from '../lib/settings';
 import { bildKopieren } from './zwischenablage';
 import { effect, useSignal, type ReadonlySignal, type Signal } from '@preact/signals';
 import { FuellerPanel, fuellerPanel } from './FuellerPanel';
@@ -19,7 +19,6 @@ import { inkPrefs } from './inkPrefs';
 import { inkTools } from './inkTools';
 import { noteDayOf, pageHeader, pageLabel } from '../ki/pageInfo';
 import { todayVienna, type Day } from '../lib/dates';
-import type { VollbildWerkzeuge } from '../lib/settings';
 import { calendarTargets, tapTargetAt, tapTargets, todayMarks, type Layout } from '../pages/layouts';
 import type { SyncEngine } from '../sync/engine';
 import { normalizePath } from '../sync/paths';
@@ -436,7 +435,7 @@ export function PageView(p: Props) {
       // Gleich unter der Werkzeugleiste liegt auf der Fläche der Schutzstreifen: Ein Stifttipp dort gilt dem nächsten Knopf darüber
       // (`knopfFuer`, wie auf dem Rand der Leiste) und hinterlässt auf der Seite nichts. Ohne Leiste (Vollbild) gibt es keinen.
       schutzstreifen: () => (leiste.current ? schutzstreifenVon(leiste.current.getBoundingClientRect()) : null),
-      onStreifenTipp: (x, y) => knopfAusloesen(x, y),
+      onStreifenTipp: knopfAusloesen,
       noInk: layout.cards.map((card) => card.rect),
       rahmen,
       // Losgelassen, während ein Nachbar die Mitte bedeckt: Er wird die offene Seite. Die Adresse wechselt ohne neuen Eintrag

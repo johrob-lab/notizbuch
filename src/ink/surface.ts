@@ -248,10 +248,7 @@ const TIP_HOLD_MS = 300;
 // Das Lasso auf dem Bildschirm, alle Maße in Bildschirmpunkten, gleich wie weit hineingezoomt ist.
 /** Bis so weit neben dem Rahmen trifft der Stift ihn noch. */
 const RAHMEN_TREFFER_PX = 8;
-/**
- * Der Griff für die Größe an der unteren rechten Ecke des Rahmens: Radius, und wie weit um seine Mitte er getroffen wird. Steht das
- * Menü der Auswahl unter dem Rahmen, lässt es diese Zone frei.
- */
+/** Der Radius des Griffs für die Größe an der unteren rechten Ecke des Rahmens. Wie weit er getroffen wird, sagt `GRIFF_TREFFER_PX`. */
 const GRIFF_RADIUS_PX = 7;
 /** Schlinge, Rahmen und Griff in der Farbe `--gruen` der App, Schlinge und Rahmen gestrichelt: Linie, Strich und Lücke. */
 const LASSO_FARBE = '#44634c';
@@ -478,10 +475,11 @@ export class InkSurface {
   private noticed: { id: number; stop: () => void } | null = null;
   /**
    * Der Stift, der im Schutzstreifen unter der Werkzeugleiste aufgesetzt hat (`schutzstreifen`), solange offen ist, ob er tippt oder
-   * schreibt: sein Aufsetzen (`auf`) und seine Bewegungen seitdem (`wege`), in ihrer Reihenfolge und mit ihren Zeiten. Begonnen hat
-   * noch nichts: Das Tor gegen Handballen weiß von ihm, die Fläche hat ihn eingefangen und die Finger, die schon lagen, als Hand
-   * vergessen. Kommt er `TAP_SLOP_PX` weit, läuft alles, als hätte er beim Aufsetzen begonnen (`streifenNachreichen`). Hebt er ab, ohne
-   * so weit gekommen zu sein, auch nicht mit dem Abheben, war es ein Tipp (`streifenAb`).
+   * schreibt: sein Aufsetzen (`auf`) und seine Bewegungen seitdem (`wege`, die neuesten `STREIFEN_WEGE_MAX`), in ihrer Reihenfolge und
+   * mit ihren Zeiten. Begonnen hat noch nichts: Das Tor gegen Handballen weiß von ihm, die Fläche hat ihn eingefangen, die Finger, die
+   * schon lagen, als Hand vergessen und beendet, was der Stift davor begann und dessen Abheben nie ankam (`verlorenesAbhebenBeenden`).
+   * Kommt er `TAP_SLOP_PX` weit, läuft alles, als hätte er beim Aufsetzen begonnen (`streifenNachreichen`). Hebt er ab, ohne so weit
+   * gekommen zu sein, auch nicht mit dem Abheben, war es ein Tipp (`streifenAb`).
    */
   private streifen: Streifen | null = null;
   private gesture: Gesture | null = null;
@@ -1999,7 +1997,12 @@ export class InkSurface {
    * Hinweis.
    */
   private zugLoslassen(z: Zug, at: Pt2): void {
-    if (this.readOnly) return; // am Firmen-PC wird nur angesehen, ein Zug dort baut nie um
+    // Am Firmen-PC wird nur angesehen, ein Zug dort baut nie um. Er endet trotzdem, sonst zeigte die Grundebene die Seite weiter ohne
+    // die Auswahl.
+    if (this.readOnly) {
+      this.zugZurueck();
+      return;
+    }
     this.zugWeiter(z, at);
     const a = this.auswahl;
     if (this.zug !== z || !a) return; // schon zurückgesprungen
