@@ -2,7 +2,7 @@ import { isValidDay, weekDays } from '../lib/dates';
 import { istTabelle } from '../lib/meetings';
 import { strichSchluessel } from '../lesen/schluessel';
 import { outlineDOf } from './outline';
-import { BLEISTIFT_OPACITY, PENS, TEXTMARKER_OPACITY, isShape, markerZuerst, type PenKind } from './pens';
+import { BLEISTIFT_OPACITY, PENS, TEXTMARKER_OPACITY, isShape, istSchrift, markerZuerst, type PenKind } from './pens';
 import { repairOldLine } from './repair';
 import { fmtCoord, fmtNum, parsePathD, pathD, toHundredths } from './stroke';
 import {
@@ -257,13 +257,14 @@ export function serializePage(p: Page, fields: FieldBox[], background: string): 
 }
 
 /**
- * Die `id`s der Felder, in denen Striche liegen, nach derselben Regel wie `serializePage`: Ein Strich gehört zum ersten Feld, das
- * die Mitte seines Rahmens enthält. Striche ohne Punkte und Striche außerhalb aller Felder zählen nicht.
+ * Die `id`s der Felder, in denen Schrift liegt, nach derselben Regel wie `serializePage`: Ein Strich gehört zum ersten Feld, das
+ * die Mitte seines Rahmens enthält. Striche ohne Punkte, Striche außerhalb aller Felder und Textmarker zählen nicht: Eine Markierung
+ * allein ist kein Eintrag.
  */
 export function belegteFelder(strokes: readonly Stroke[], fields: readonly FieldBox[]): Set<string> {
   const belegt = new Set<string>();
   for (const s of strokes) {
-    if (!s.pts.length) continue;
+    if (!s.pts.length || !istSchrift(s)) continue;
     const i = fieldIndex(fields, s.pts);
     if (i >= 0) belegt.add(fields[i].id);
   }

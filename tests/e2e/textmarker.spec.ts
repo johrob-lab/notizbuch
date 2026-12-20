@@ -1,4 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test';
+import { ERASER_PX } from '../../src/ink/erase';
 import { INK, MARKER } from '../../src/ink/types';
 import { tagLayout } from '../../src/pages/layouts';
 import { openSeeded, queued, savedSettings } from './helpers/app';
@@ -323,4 +324,100 @@ test('dragging a selection keeps its highlight under its writing', async ({ page
   await expectWritingOnTop(page, y, 'lasso', dy);
   await stift.up(250, y + dy);
   await expect.poll(async () => (await page.evaluate(() => window.__notizbuch.auswahl()))?.box[1]).toBeGreaterThan(y);
+});
+
+// ---------- Kritzeln, Umfärben und Radieren ----------
+
+/** Die Striche der Seite als `[id, Werkzeug, Farbe]`, in der Reihenfolge der Seite. */
+const pageStrokes = (page: Page) => page.evaluate(() => window.__notizbuch.currentPage().strokes.map((s) => [s.id, s.tool, s.color]));
+
+/** Ein Wort im Feld Notizen, wie in ink.spec.ts. */
+const WORT: [number, number][] = [[200, 1000], [230, 1004], [260, 1000]];
+
+/** Die Ecken eines Zickzacks über `WORT`: viermal hin und her, 80 breit, über 20 nach unten verteilt, ab (190, 990). */
+const ECKEN = Array.from({ length: 9 }, (_, i): [number, number] => [190 + (i % 2 ? 80 : 0), 990 + (i * 20) / 8]);
+
+/**
+ * Das Zickzack als Weg des Stifts, wie in ink.spec.ts: Mit einem Schreibstift ist es ein Gekritzel, das `WORT` löscht. Wie beim echten
+ * Stift liegt höchstens alle 4 Einheiten ein Punkt, mit nur den Ecken glättete die Glättung das Zickzack fast weg.
+ */
+const GEKRITZEL = ECKEN.flatMap((b, i): [number, number][] => {
+  if (!i) return [b];
+  const a = ECKEN[i - 1];
+  return line(a, b, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4) + 1).slice(1);
+});
+
+test('a scribble with the highlighter stays a highlight', async ({ page }) => {
+  await openSeeded(page, DAY, { offline: true });
+  await tool(page, 'Kugelschreiber').click();
+  await pen(page).stroke(WORT);
+  const [[wort]] = await pageStrokes(page);
+  await tool(page, 'Textmarker').click();
+  await pen(page).stroke(GEKRITZEL);
+  // Die Schrift bleibt, die Markierung kommt dazu.
+  expect((await pageStrokes(page)).map(([id, werkzeug]) => [id, werkzeug])).toEqual([[wort, 'kugel'], [expect.any(String), 'textmarker']]);
+  await expect.poll(async () => (await savedStrokes(page)).map((p) => attr(p, 'data-werkzeug'))).toEqual(['textmarker', 'kugel']);
+});
+
+test('a pen scribble over a highlight takes only the writing', async ({ page }) => {
+  await openSeeded(page, DAY, { offline: true });
+  await tool(page, 'Kugelschreiber').click();
+  await pen(page).stroke(WORT);
+  await tool(page, 'Textmarker').click();
+  await pen(page).stroke(line([200, 1002], [260, 1002], 6));
+  const [, [marker]] = await pageStrokes(page);
+  await tool(page, 'Kugelschreiber').click();
+  await pen(page).stroke(GEKRITZEL);
+  // Die Schrift ist weg, die Markierung bleibt, und das Gekritzel kommt nicht auf die Seite.
+  expect(await pageStrokes(page)).toEqual([[marker, 'textmarker', 'gelb']]);
+  await expect.poll(async () => (await savedStrokes(page)).map((p) => [attr(p, 'data-id'), attr(p, 'data-werkzeug')])).toEqual([[marker, 'textmarker']]);
+});
+
+test('recolouring a selection leaves the highlight', async ({ page }) => {
+  await openSeeded(page, DAY, { offline: true });
+  const [, y] = await onPixelCentre(page, [200, ZEILE]);
+  const paper = await colorAt(page, [350, y + 8]);
+  await writeLine(page, y);
+  await highlight(page, 300, 400, y);
+  await expect.poll(async () => (await savedStrokes(page)).length).toBe(2);
+  const [, [marker]] = await pageStrokes(page);
+  await tool(page, 'Lasso').click();
+  await pen(page).stroke([[180, y - 30], [540, y - 30], [540, y + 30], [180, y + 30], [180, y - 30]]);
+  await expect.poll(async () => (await page.evaluate(() => window.__notizbuch.auswahl()))?.ids.length).toBe(2);
+  await page.getByRole('toolbar', { name: 'Auswahl' }).getByRole('button', { name: 'Rot', exact: true }).click();
+  // Die Schrift wird rot, die Markierung bleibt derselbe Strich in Gelb, in der Datei, auf der Seite und im Bild.
+  await expect.poll(async () => (await savedStrokes(page)).map((p) => [attr(p, 'data-werkzeug'), attr(p, 'data-farbe')])).toEqual([['textmarker', 'gelb'], ['fineliner', 'rot']]);
+  const nachher = await pageStrokes(page);
+  expect(nachher.map(([, werkzeug, farbe]) => [werkzeug, farbe])).toEqual([['fineliner', 'rot'], ['textmarker', 'gelb']]);
+  expect(nachher[1][0]).toBe(marker);
+  expectColour(await colorAt(page, [350, y + 8]), marked(paper), 3, 'Markierung nach dem Umfärben');
+});
+
+test('erasing a piece of a highlight leaves highlight pieces under the writing', async ({ page }) => {
+  await openSeeded(page, DAY, { offline: true });
+  const [, y] = await onPixelCentre(page, [200, ZEILE]);
+  // In einem Stück der Markierung und in der Lücke, die der Radierer hinterlässt.
+  const spots: [number, number][] = [[400, y + 8], [300, y + 8]];
+  const before = await Promise.all(spots.map((at) => colorAt(page, at)));
+  await writeLine(page, y);
+  await highlight(page, 260, 440, y);
+  await expect.poll(async () => (await savedStrokes(page)).length).toBe(2);
+  // Nur Stück, Radierer mittel (Radius `r` in Seiteneinheiten): Er kommt von oben und hält an, wo sein Rand 4 Einheiten über der Mitte
+  // der Schrift steht. Die Schrift (1,5 breit) berührt er so nicht, die Markierung (27 breit) schon: Sie zerfällt bei x 300 in zwei Stücke.
+  const r = ERASER_PX.mittel / (await viewOf(page)).scale;
+  await tool(page, 'Radierer').click();
+  await tool(page, 'Radierer mittel').click();
+  await tool(page, 'Nur Stück').click();
+  await pen(page).stroke(line([300, y - 40], [300, y - r - 4], 8));
+  await expect.poll(async () => (await savedStrokes(page)).length).toBe(3);
+  const saved = await savedStrokes(page);
+  expect(saved.map((p) => [attr(p, 'data-werkzeug'), attr(p, 'data-farbe'), attr(p, 'data-breite'), attr(p, 'stroke-opacity')])).toEqual([
+    ['textmarker', 'gelb', '4.5', '0.45'],
+    ['textmarker', 'gelb', '4.5', '0.45'],
+    ['fineliner', 'schwarz', '0.2', undefined],
+  ]);
+  const after = await Promise.all(spots.map((at) => colorAt(page, at)));
+  expectColour(after[0], marked(before[0]), 3, 'Stück der Markierung');
+  expectColour(after[1], before[1], 1, 'Lücke');
+  await expectWritingOnTop(page, y);
 });

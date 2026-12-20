@@ -32,6 +32,11 @@ export function istSchrift(s: { tool: PenKind }): boolean {
   return s.tool !== 'textmarker';
 }
 
+/** Färbt das Lasso diesen Stift um? Nur Tinte: Der Bleistift bleibt grau, und eine Markierung behält ihre Markerfarbe. */
+export function laesstSichUmfaerben(tool: PenKind): boolean {
+  return tool !== 'bleistift' && tool !== 'textmarker';
+}
+
 /** Erst alle Textmarker, dann der Rest, je in der alten Reihenfolge. So liegt die Markierung in Seite und Datei vor der Schrift. */
 export function markerZuerst<T extends { tool: PenKind }>(strokes: readonly T[]): T[] {
   return [...strokes.filter((s) => !istSchrift(s)), ...strokes.filter(istSchrift)];

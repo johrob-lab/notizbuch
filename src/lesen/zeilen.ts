@@ -1,3 +1,4 @@
+import { istSchrift } from '../ink/pens';
 import { fieldIndex } from '../ink/svg';
 import { MM, type Stroke } from '../ink/types';
 import { linienVon, type Layout, type Linien, type Rect } from '../pages/layouts';
@@ -67,9 +68,12 @@ export function vereinigt(boxen: readonly Rect[]): Rect {
 /** Ein Strich im Feld: sein Rahmen und seine Stelle in der Liste der Seite. */
 type Eintrag = { id: string; box: Rect };
 
-/** Das Feld und den Rahmen eines Strichs, oder `null` ohne Punkte, außerhalb der Felder und bei einer Zeichnung. */
+/**
+ * Das Feld und den Rahmen eines Strichs, oder `null` ohne Punkte, außerhalb der Felder, bei einer Zeichnung und beim Textmarker: Eine
+ * Markierung ist keine Schrift und geht nie an Claude.
+ */
 function zuordnen(s: Stroke, felder: readonly LeseFeld[]): { index: number; box: Rect } | null {
-  if (!s.pts.length) return null;
+  if (!s.pts.length || !istSchrift(s)) return null;
   const index = fieldIndex(felder, s.pts);
   if (index < 0) return null;
   const box = strichBox(s);
@@ -137,9 +141,10 @@ function woerterVon(eintraege: readonly Eintrag[], abstand: number): Wort[] {
 }
 
 /**
- * Die Zeilen einer Seite. Ein Strich gehört zum Feld nach derselben Regel wie beim Speichern, Striche außerhalb der Felder und
- * Zeichnungen fallen weg. In linierten Feldern bestimmt die Linie die Zeile, ohne Linien die Überlappung der Höhen.
- * Reihenfolge: Felder wie im Layout, darin Zeilen von oben nach unten, Wörter von links nach rechts.
+ * Die Zeilen einer Seite. Ein Strich gehört zum Feld nach derselben Regel wie beim Speichern, Striche außerhalb der Felder,
+ * Zeichnungen und Textmarker fallen weg (so steht eine Markierung auch nie im Bild einer Zeile). In linierten Feldern bestimmt die
+ * Linie die Zeile, ohne Linien die Überlappung der Höhen. Reihenfolge: Felder wie im Layout, darin Zeilen von oben nach unten, Wörter
+ * von links nach rechts.
  */
 export function zeilenVon(strokes: readonly Stroke[], felder: readonly LeseFeld[]): Zeile[] {
   const jeFeld: Eintrag[][] = felder.map(() => []);
@@ -179,7 +184,7 @@ export function zeilenVon(strokes: readonly Stroke[], felder: readonly LeseFeld[
 
 /**
  * Der Zeitplan-Schlüssel eines Strichs: `<feld>#<band>` in linierten Feldern, `<feld>` ohne Linien. Striche, die zur selben
- * Zeile gehören können, haben denselben Schlüssel. `null` außerhalb der Felder und bei einer Zeichnung.
+ * Zeile gehören können, haben denselben Schlüssel. `null` außerhalb der Felder, bei einer Zeichnung und beim Textmarker.
  */
 export function zeitplanSchluessel(s: Stroke, felder: readonly LeseFeld[]): string | null {
   const z = zuordnen(s, felder);

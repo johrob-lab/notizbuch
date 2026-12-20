@@ -40,6 +40,7 @@ import {
   TEXTMARKER_OPACITY,
   isShape,
   istSchrift,
+  laesstSichUmfaerben,
   markerZuerst,
   nibShape,
   penAngle,
@@ -812,17 +813,17 @@ export class InkSurface {
   }
 
   /**
-   * Färbt die Auswahl um, in einem Schritt für Rückgängig. Nur Striche, deren Farbe sich ändert (nicht der Bleistift, nicht einer,
-   * der die Farbe schon hat), werden neue Striche mit neuer `id`, jeder an der Stelle seines alten. Ihre Zeit bleibt, sie bleiben ja
-   * in ihrem Feld. Ihre bestätigten Wörter kommen mit den neuen Ids dazu, auch eines, dessen übrige Striche die Farbe schon hatten oder
-   * nicht ausgewählt waren (siehe `auswahlErsetzen`). Die alten bleiben für Rückgängig stehen (in die Datei kommen nur die, deren
-   * Striche alle da sind). Die Auswahl bleibt, mit den neuen Ids. Ändert sich nichts, gibt es keinen Schritt.
+   * Färbt die Auswahl um, in einem Schritt für Rückgängig. Nur Striche, deren Farbe sich ändert (nicht der Bleistift, nicht der
+   * Textmarker, nicht einer, der die Farbe schon hat), werden neue Striche mit neuer `id`, jeder an der Stelle seines alten. Ihre Zeit
+   * bleibt, sie bleiben ja in ihrem Feld. Ihre bestätigten Wörter kommen mit den neuen Ids dazu, auch eines, dessen übrige Striche die
+   * Farbe schon hatten oder nicht ausgewählt waren (siehe `auswahlErsetzen`). Die alten bleiben für Rückgängig stehen (in die Datei
+   * kommen nur die, deren Striche alle da sind). Die Auswahl bleibt, mit den neuen Ids. Ändert sich nichts, gibt es keinen Schritt.
    */
   auswahlFarbe(c: InkColor): void {
     const a = this.auswahl;
     if (!a || this.readOnly || this.destroyed) return;
     const dabei = new Set(a.ids);
-    const alt = this.strokes.filter((s) => dabei.has(s.id) && s.tool !== 'bleistift' && s.color !== c);
+    const alt = this.strokes.filter((s) => dabei.has(s.id) && laesstSichUmfaerben(s.tool) && s.color !== c);
     if (!alt.length) return;
     // Zuerst endet ein Zug, der noch nicht bewegt hat (ein Finger liegt im Rahmen, ein zweiter tippt die Farbe): Sein Bild der
     // Auswahl trüge sonst die alte Farbe.
@@ -1649,17 +1650,17 @@ export class InkSurface {
   }
 
   /**
-   * Der Strich wird Teil der Seite, und die Seite meldet die Änderung sofort, danach den Strich (`onStrokeDone`). Ein Gekritzel
-   * über Geschriebenem löscht es stattdessen. Gespeichert wird der fertige Strich, bei der Füllfeder mit beiden spitzen Enden. `tUp`
-   * ist die Zeit des Abhebens, falls bekannt: Bis dahin klingt bei der Füllfeder das Tempo ab. Der Strich kommt gleich in der
-   * Genauigkeit der Datei auf die Seite (`storedForm`): Was nach dem Abheben zu sehen ist, ist genau das, was nach dem Neuladen zu
-   * sehen ist. Schrift kommt obendrauf auf die Grundebene. Ein Textmarker gehört unter die Schrift, auch unter die, die schon da ist:
-   * Für ihn entsteht die Grundebene neu (`render`).
+   * Der Strich wird Teil der Seite, und die Seite meldet die Änderung sofort, danach den Strich (`onStrokeDone`). Ein Gekritzel eines
+   * Schreibstifts über Geschriebenem löscht es stattdessen, mit dem Textmarker bleibt es eine Markierung. Gespeichert wird der fertige
+   * Strich, bei der Füllfeder mit beiden spitzen Enden. `tUp` ist die Zeit des Abhebens, falls bekannt: Bis dahin klingt bei der
+   * Füllfeder das Tempo ab. Der Strich kommt gleich in der Genauigkeit der Datei auf die Seite (`storedForm`): Was nach dem Abheben zu
+   * sehen ist, ist genau das, was nach dem Neuladen zu sehen ist. Schrift kommt obendrauf auf die Grundebene. Ein Textmarker gehört
+   * unter die Schrift, auch unter die, die schon da ist: Für ihn entsteht die Grundebene neu (`render`).
    */
   private commitStroke(d: Drawing, tUp?: number): void {
     const s = storedForm(d.builder.finish(tUp));
     if (!s.pts.length) return;
-    if (this.scribble && this.eraseByScribble(s)) return;
+    if (this.scribble && istSchrift(s) && this.eraseByScribble(s)) return;
     this.strokes.push(s);
     if (istSchrift(s)) {
       this.setView(this.bctx);

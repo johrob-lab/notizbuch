@@ -1,3 +1,4 @@
+import { istSchrift } from '../ink/pens';
 import type { Page } from '../ink/types';
 
 // Der Knopf „Für Excel herunterladen“ einer Tabellenseite: die Texte, der Name der Datei und der Hinweis, wie aktuell die CSV ist.
@@ -37,5 +38,6 @@ export function standHinweis(json: string | null, seite: number | string, neuest
   }
 }
 
-/** Das größte `t` aller Striche der Seite, 0 ohne Striche. */
-export const neuesterStrich = (page: Page): number => page.strokes.reduce((latest, stroke) => Math.max(latest, stroke.t), 0);
+/** Das größte `t` der Schrift auf der Seite, 0 ohne Schrift. Ein Textmarker zählt nicht: Eine Markierung macht die Seite nicht neuer. */
+export const neuesterStrich = (page: Page): number =>
+  page.strokes.filter(istSchrift).reduce((latest, stroke) => Math.max(latest, stroke.t), 0);

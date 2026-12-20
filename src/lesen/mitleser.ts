@@ -1,5 +1,6 @@
 import { signal, type Signal } from '@preact/signals';
 import { schluesselUmziehen, umbauRect, type Herkunft, type Umzug } from '../ink/lasso';
+import { istSchrift } from '../ink/pens';
 import { fieldIndex, parsePage } from '../ink/svg';
 import type { Page, Stroke } from '../ink/types';
 import { FAILURE_TEXT, type KiFailure, type Usage } from '../ki/claude';
@@ -318,8 +319,10 @@ export class Mitleser {
    * Ein neuer Strich der angemeldeten Seite (von `onStrokeDone`). Er verlängert den laufenden Zeitraum, merkt seine `id` unter dem
    * Zeitplan-Schlüssel seiner Zeile vor, setzt diese Zeile auf `ruheMs` und alle anderen wartenden Zeilen der Seite auf höchstens
    * `andereZeileMs`. Außerhalb der Felder und bei einer Zeichnung ändert er an den Zeiten nichts. Bei „Prüfen“ aus tut er nichts.
+   * Ein Textmarker tut nie etwas: Eine Markierung geht nie an Claude und verlängert auch den Zeitraum nicht, sie ist keine Schrift.
    */
   strich(path: string, s: Stroke): void {
+    if (!istSchrift(s)) return;
     const quelle = this.#quellen.get(path);
     if (this.#gestoppt || !this.zustand.value.an || !quelle) return;
     if (this.#laufend && s.t > this.#laufend.bis) {

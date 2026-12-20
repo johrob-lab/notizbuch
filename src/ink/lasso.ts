@@ -1,6 +1,7 @@
 import type { Pt2 } from './gestures';
 import { boundsOf, type Box } from './bounds';
 import { densify } from './erase';
+import { laesstSichUmfaerben } from './pens';
 import { fmtNum, newStrokeId } from './stroke';
 import { FREI, fieldIndex, storedForm } from './svg';
 import { MM, PAGE_H, PAGE_W, WIDTH_MM, type Bestaetigung, type FieldBox, type InkColor, type Pt, type Stroke } from './types';
@@ -118,7 +119,8 @@ export function feldVon(felder: Felder, pts: readonly Pt[]): string {
  * Baut die Striche um. `behalten[i]` sagt, ob Strich i seine Zeit behält. Die übrigen bekommen `jetzt` plus 1 ms je Strich in der
  * Reihenfolge ihrer alten Zeiten. Jeder neue Strich kommt gleich in der Genauigkeit der Datei (`storedForm`, wie ein fertiger Strich des
  * Stifts): Was nach dem Umfärben, Verschieben, Vergrößern oder Einfügen zu sehen ist, ist genau das, was nach dem Neuladen zu sehen ist.
- * Auch das Feld für die Zeitregel gilt nach diesen Punkten, wie beim Speichern.
+ * Auch das Feld für die Zeitregel gilt nach diesen Punkten, wie beim Speichern. Mit `farbe` wird umgefärbt, was sich umfärben lässt
+ * (`laesstSichUmfaerben`): Bleistift und Textmarker behalten ihre Farbe.
  */
 function bauen(quelle: readonly Stroke[], o: Optionen, behalten: (i: number, neuePts: Pt[]) => boolean): { striche: Stroke[]; ids: Map<string, string> } {
   const u = o.umbau;
@@ -145,7 +147,7 @@ function bauen(quelle: readonly Stroke[], o: Optionen, behalten: (i: number, neu
       ...form,
       id: nid,
       t,
-      color: o.farbe && s.tool !== 'bleistift' ? o.farbe : s.color,
+      color: o.farbe && laesstSichUmfaerben(s.tool) ? o.farbe : s.color,
       // Auch die Nennbreite so, wie die Datei sie schreibt (eine Nachkommastelle), und nie unter der feinsten Breite.
       widthMm: Math.max(Number(fmtNum(s.widthMm * u.k)), WIDTH_MM.fein),
     };

@@ -957,6 +957,35 @@ Als Fehler gilt:
 
 - [ ] Klappt
 
+### 3.35 Textmarker und neue Stiftbilder (iPad)
+
+Neu: In der Werkzeugleiste stehen die Werkzeuge als kleine, dunkle Stifte. Der gewählte steht ein Stück höher. Dazu gibt es den **Textmarker**: breit und durchscheinend in Gelb, Grün, Rosa und Orange, in drei Breiten. Die Schrift bleibt darunter dunkel. Was du markierst, steht abends in Obsidian hervorgehoben. Wo: echtes Vault, iPad mit Apple Pencil im Hochformat, an den zwei Morgen danach Obsidian. Dauer: heute etwa 10 Minuten, an den zwei Morgen je 2 Minuten. Mach die Schritte 1 bis 11 nicht zwischen 18:45 und 19:15 Uhr. Schreib nur die erfundenen Probewörter von unten.
+
+1. Neue Version holen: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm.
+2. Leiste ansehen: Öffne die Tagesseite von heute. Erwartet: Die Leiste ist einzeilig. Links stehen sechs dunkle Stifte: Kugelschreiber, Fineliner, Füllfeder, Textmarker, Radierer (rosa Kappe) und Lasso (gestreifte Spitze). Der Kugelschreiber steht höher als die anderen, ein grüner Kasten ist nicht mehr da. Sein Ring hat die Farbe der Tinte.
+3. Schreiben: Schreib mit dem Kugelschreiber ins Feld **Notizen** zwei Zeilen: „Probe Marker eins“ und darunter „Probe Marker zwei“.
+4. Textmarker wählen: Tippe in der Leiste auf **Textmarker**. Erwartet: Er steht jetzt höher. Statt der Tintenfarben stehen vier helle Farben da, statt der Strichbreiten drei größere Punkte. Gelb und die mittlere Breite sind gewählt.
+5. Markieren: Zieh den Textmarker über „eins“. Erwartet: Schon beim Ziehen liegt das Gelb durchscheinend über dem Wort, und das Wort bleibt dunkel. Nach dem Abheben sieht es fast genauso aus, die Schrift ist eher noch etwas klarer.
+6. Darauf schreiben: Tippe auf **Kugelschreiber**. Erwartet: Die Tintenfarbe von vorher ist wieder gewählt. Schreib ein kleines „x“ in die gelbe Fläche. Erwartet: Das x ist so dunkel wie die übrige Schrift. Tippe einmal mit zwei Fingern gleichzeitig auf die Seite (Rückgängig), das x ist wieder weg.
+7. Farbe und Breite: Tippe auf **Textmarker**, dann auf Rosa und auf den größten Punkt, und markiere „zwei“. Erwartet: Rosa und breiter als das Gelb. Markiere mit Rosa noch kurz über das Gelb bei „eins“. Erwartet: Wo sich beide überdecken, ist die Farbe kräftiger, die Schrift bleibt dunkel. Tippe einmal mit zwei Fingern gleichzeitig auf die Seite (Rückgängig), das Rosa über „eins“ ist wieder weg.
+8. Kritzeln: Kritzle mit dem Textmarker schnell hin und her neben „Probe“ in der ersten Zeile. Erwartet: Nichts verschwindet, das Gekritzel bleibt als Markierung stehen. Tippe einmal mit zwei Fingern gleichzeitig auf die Seite (Rückgängig).
+9. Lasso: Tippe auf **Lasso**, zieh eine Schlinge um „Probe Marker zwei“ samt Markierung und tippe im Menü auf Rot. Erwartet: Die Schrift wird rot, die Markierung bleibt rosa. Tippe einmal mit zwei Fingern gleichzeitig auf die Seite (Rückgängig).
+10. Schnellwechsel und Neustart: Erwartet: Der runde Knopf zum Wechseln (Schnellwechsel) zeigt den Textmarker mit hellem Rand. Beende die App ganz und öffne sie wieder (wie in Schritt 1). Erwartet: Alles steht da wie vorher, der Textmarker ist mit Rosa und der größten Breite gewählt. Tippe auf **Kugelschreiber**.
+11. Bis morgen stehen lassen: Lass beide Zeilen mit ihren Markierungen stehen.
+12. Am nächsten Morgen: Öffne in Obsidian die Tagesnotiz von gestern, Abschnitt **Handschrift**, Block **Notizen**. Erwartet: „Probe Marker ==eins==“ und „Probe Marker ==zwei==“, die markierten Wörter hervorgehoben (Obsidian zeigt jede Markierung gelb), ohne Kästchen. Danach in der App auf der Tagesseite von gestern mit dem Textmarker (Gelb) über „Probe“ in der ersten Zeile ziehen.
+13. Am Morgen danach: Erwartet in derselben Tagesnotiz: „==Probe== Marker ==eins==“ in der vorhandenen Zeile, keine neue Zeile darunter. Aufräumen: In der App mit dem **Radierer** alles von dieser Probe wegradieren und in Obsidian die beiden Probezeilen löschen.
+14. Passt etwas nicht, mach ein Bildschirmfoto (obere Taste und eine Lautstärketaste gleichzeitig kurz drücken) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit und, wenn es eine gab, die genaue Meldung auf.
+
+Als Fehler gilt:
+
+- Die Leiste ist im Hochformat zweizeilig, oder ein Stift lässt sich schwer treffen.
+- Schrift unter einer Markierung wird blass, hell oder schwer lesbar.
+- Kritzeln mit dem Textmarker löscht etwas, oder Umfärben ändert die Farbe einer Markierung.
+- Nach dem Neustart fehlt eine Markierung, oder Farbe und Breite des Textmarkers sind andere.
+- In Obsidian fehlt `==`, eine Markierung macht eine Aufgabe auf oder zu, oder in Schritt 13 steht die Zeile doppelt da.
+
+- [ ] Klappt
+
 ## 4. Die 1 bis 2 Wochen und die Entscheidung
 
 Im Alltag brauchst du nichts Besonderes zu tun. Schreib im Notizbuch, wie du es später willst, und lass GoodNotes nebenher laufen. Wenn etwas nicht klappt, schreib dir jedes Mal auf:

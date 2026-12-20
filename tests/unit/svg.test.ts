@@ -1363,6 +1363,13 @@ test('a table page with a highlighter is version 4', () => {
   expect(parsePage(svg).meta.art).toBe('tabelle');
 });
 
+test('a highlight alone occupies no field', () => {
+  const m = markerStroke('m'); // mitten im Feld notizen
+  expect(belegteFelder([m], FIELDS)).toEqual(new Set());
+  // Mit Schrift im anderen Feld ist nur dieses belegt.
+  expect(belegteFelder([m, strokeAt(900, 400, 'blau', 'a')], FIELDS)).toEqual(new Set(['aufgaben']));
+});
+
 test('colours only fit their pen', () => {
   expect(strokeColorOf('textmarker', 'gelb')).toBe('gelb');
   expect(strokeColorOf('textmarker', 'schwarz')).toBeNull();

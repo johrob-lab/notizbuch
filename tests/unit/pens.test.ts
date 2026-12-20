@@ -13,6 +13,7 @@ import {
   speedFactor,
   stabilSigmaPx,
   istSchrift,
+  laesstSichUmfaerben,
   markerZuerst,
   PEN_NAMES,
   PENS,
@@ -138,4 +139,8 @@ test('markerZuerst puts highlights first and keeps the order', () => {
   expect(PENS[PENS.length - 1]).toBe('textmarker');
   expect(PEN_NAMES.textmarker).toBe('Textmarker');
   expect(TEXTMARKER_OPACITY).toBe(0.45);
+});
+
+test('laesstSichUmfaerben is false only for the pencil and the highlighter', () => {
+  expect(PENS.filter(laesstSichUmfaerben)).toEqual(['kugel', 'fineliner', 'fueller']);
 });

@@ -36,3 +36,9 @@ test('the newest stroke is the latest t', () => {
   expect(neuesterStrich(page([5, 9]))).toBe(9);
   expect(neuesterStrich(page([]))).toBe(0);
 });
+
+test('neuesterStrich ignores highlights', () => {
+  // Eine Markierung ist kein Eintrag: Sie macht die Seite nicht neuer als die CSV.
+  const page = { strokes: [{ tool: 'kugel', t: 1000 }, { tool: 'textmarker', t: 5000 }] } as unknown as Page;
+  expect(neuesterStrich(page)).toBe(1000);
+});
