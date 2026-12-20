@@ -1,6 +1,6 @@
 import type { GestureFilter } from '../ink/gestures';
 import type { PenKind } from '../ink/pens';
-import type { InkColor, WidthName } from '../ink/types';
+import { INK, type InkColor, type WidthName } from '../ink/types';
 import { todayVienna } from '../lib/dates';
 import type { EraserMode, EraserSize } from '../lib/settings';
 import { fuellerPanel, type ButtonRect } from './FuellerPanel';
@@ -34,7 +34,7 @@ export type InkToolsOptions = {
 export type Choose = { tool(t: Tool): void; pen(p: PenKind, from?: ButtonRect): void; color(c: InkColor): void; width(w: WidthName): void; eraserSize(s: EraserSize): void; eraserMode(m: EraserMode): void };
 
 /** Rad, Lasche und der einfache Schnellwechsel haben dieselben Angaben. */
-export type QuickProps = { tool: Tool; pen: PenKind; partial: boolean; pos?: [number, number]; filter: GestureFilter; onToggle(): void; onMove(pos: [number, number]): void };
+export type QuickProps = { tool: Tool; pen: PenKind; farbe: string; partial: boolean; pos?: [number, number]; filter: GestureFilter; onToggle(): void; onMove(pos: [number, number]): void };
 
 export type InkTools = { choose: Choose; runAction(a: ToolAction): void; actions: { inner: ActionButton[]; outer: ActionButton[] } | null; quick: QuickProps };
 
@@ -121,6 +121,7 @@ export function inkTools(o: InkToolsOptions): InkTools {
   const quick: QuickProps = {
     tool,
     pen,
+    farbe: INK[inkPrefs.value.color],
     partial: eraserMode === 'stueck',
     pos: o.quickSwitchPos,
     filter: o.filter,

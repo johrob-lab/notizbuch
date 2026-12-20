@@ -1,5 +1,5 @@
 import { PEN_CHOICES, PEN_NAMES, type PenKind } from '../ink/pens';
-import type { InkColor, WidthName } from '../ink/types';
+import { INK, type InkColor, type WidthName } from '../ink/types';
 import type { EraserMode, EraserSize, InkPrefs } from '../lib/settings';
 import { COLORS, ERASER_MODES, ERASER_SIZES, WIDTHS, mm, type Tool } from './toolChoices';
 
@@ -21,6 +21,8 @@ export type ActionButton = {
   label: string;
   pressed?: boolean;
   disabled?: boolean;
+  /** Hex für Ring und Spitze des Stiftbilds, bei den Stiften gesetzt. */
+  farbe?: string;
   /** Nach dem Tippen bleibt der Ring offen (Rückgängig und Wiederholen lassen sich mehrmals hintereinander tippen). */
   keepsOpen?: boolean;
   /**
@@ -78,7 +80,7 @@ export function toolActions(o: Options): { inner: ActionButton[]; outer: ActionB
     }
     // Die Stifte in der Reihenfolge von `PEN_CHOICES`, dann der Radierer.
     for (const pen of PEN_CHOICES) {
-      outer.push({ key: `pen:${pen}`, action: { kind: 'pen', pen }, group: 'werkzeug', label: PEN_NAMES[pen], pressed: ink.tool === 'pen' && ink.pen === pen });
+      outer.push({ key: `pen:${pen}`, action: { kind: 'pen', pen }, group: 'werkzeug', label: PEN_NAMES[pen], pressed: ink.tool === 'pen' && ink.pen === pen, farbe: INK[ink.color] });
     }
     outer.push(
       { key: 'tool:eraser', action: { kind: 'tool', tool: 'eraser' }, group: 'werkzeug', label: 'Radierer', pressed: ink.tool === 'eraser' },

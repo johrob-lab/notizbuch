@@ -5,6 +5,7 @@ import { PEN_CHOICES, PEN_NAMES, type PenKind } from '../ink/pens';
 import { INK, type InkColor, type WidthName } from '../ink/types';
 import type { EraserMode, EraserSize } from '../lib/settings';
 import type { ButtonRect } from './FuellerPanel';
+import { PEN_ART, StiftBild } from './StiftBild';
 import { useLeistenKnopf, type Pressable } from './pointerBits';
 import { COLORS, ERASER_MODES, ERASER_SIZES, WIDTHS, mm, type Tool } from './toolChoices';
 
@@ -45,16 +46,6 @@ type Knopf = Pressable & { run(): void };
 /** Symbole als Pfade, 24 x 24. */
 export const ICONS = {
   pen: 'M4 20l1-4L16.5 4.5a2 2 0 0 1 2.8 0l.2.2a2 2 0 0 1 0 2.8L8 19z M14 7l3 3',
-  // schräg wie ein Stift im Griff: Kugelschreiber mit Clip. Die anderen drei stehen aufrecht, damit man sie auch klein auseinanderhält.
-  // Fineliner: Schaft mit Kappenlinie und stumpfer, breiter Spitze
-  fineliner: 'M8 3h8v11l-2.2 6.5h-3.6L8 14z M8 8h8',
-  // Füllfeder: Feder mit Atemloch und Schlitz bis zur Spitze
-  fueller: 'M9 3h6l2.5 8.5c0 3.4-2.6 6.4-5.5 9.5c-2.9-3.1-5.5-6.1-5.5-9.5z M12 9.6a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6 M12 12.2V21',
-  // Bleistift: sechskantiger Schaft (die Kante in der Mitte), gespitzter Kegel mit Mine
-  bleistift: 'M8 3h8v12l-4 6-4-6z M8 7h8 M12 7v8 M10.1 18h3.8',
-  eraser: 'M14.6 4.6a2 2 0 0 1 2.8 0l2 2a2 2 0 0 1 0 2.8L11 17.8H7l-2.4-2.4a2 2 0 0 1 0-2.8z M9.5 9.7l5 5 M11 17.8h8.5',
-  // Lasso: gestrichelte Schlinge mit kurzem Schwanz
-  lasso: 'M20 10A8 5.5 0 0 1 18.1 13.5 M16 14.8A8 5.5 0 0 1 10.6 15.4 M8 14.8A8 5.5 0 0 1 4.5 11.9 M4 10A8 5.5 0 0 1 5.9 6.5 M8 5.2A8 5.5 0 0 1 13.4 4.6 M16 5.2A8 5.5 0 0 1 19.5 8.1 M7.4 15.3c-.9 1.5-1.2 3.1-.6 4.7',
   undo: 'M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   redo: 'M15 14l5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
   // vier Ecken, die nach außen zeigen: die Seite im ganzen Bild
@@ -70,9 +61,6 @@ export const ICONS = {
 };
 
 export type IconName = keyof typeof ICONS;
-
-/** Das Symbol je Stift. Der Kugelschreiber behält `pen`. */
-export const PEN_ICON: Record<PenKind, IconName> = { kugel: 'pen', fineliner: 'fineliner', fueller: 'fueller', bleistift: 'bleistift' };
 
 export function Icon({ name }: { name: IconName }) {
   return (
@@ -113,7 +101,7 @@ export function Toolbar(p: Props) {
               ref={(el) => {
                 stifte.current[k] = el;
               }}
-              class="tb"
+              class="tb stift"
               type="button"
               aria-pressed={chosen}
               aria-expanded={k === 'fueller' && chosen ? p.fuellerOpen : undefined}
@@ -121,29 +109,29 @@ export function Toolbar(p: Props) {
               title={PEN_NAMES[k]}
               {...knopf({ key: `stift-${k}`, run: () => stiftWaehlen(k) })}
             >
-              <Icon name={PEN_ICON[k]} />
+              <StiftBild art={PEN_ART[k]} farbe={INK[p.color]} gewaehlt={chosen} />
             </button>
           );
         })}
         <button
-          class="tb"
+          class="tb stift"
           type="button"
           aria-pressed={p.tool === 'eraser'}
           aria-label="Radierer"
           title="Radierer"
           {...knopf({ key: 'radierer', run: () => p.onTool('eraser') })}
         >
-          <Icon name="eraser" />
+          <StiftBild art="radierer" farbe={INK[p.color]} gewaehlt={p.tool === 'eraser'} />
         </button>
         <button
-          class="tb"
+          class="tb stift"
           type="button"
           aria-pressed={p.tool === 'lasso'}
           aria-label="Lasso"
           title="Lasso"
           {...knopf({ key: 'lasso', run: () => p.onTool('lasso') })}
         >
-          <Icon name="lasso" />
+          <StiftBild art="lasso" farbe={INK[p.color]} gewaehlt={p.tool === 'lasso'} />
         </button>
       </Group>
       <div class="sep" aria-hidden="true" />

@@ -305,6 +305,47 @@ body {
   border-color: var(--gruen);
 }
 
+/*
+ * Die Knöpfe der Werkzeuge zeigen ein Stiftbild: 38 breit und 52 hoch, mit 8 Punkten Rand nach unten (`margin-bottom`), damit die
+ * Leiste 61 hoch bleibt. Der Knopf reicht so bis an die Unterkante der Leiste und der Stift steht darin oben. Mit sechs Werkzeugen
+ * bleibt die Leiste auf dem 11-Zoll-iPad im Hochformat (820 Punkte) einzeilig. Der gewählte Stift steht höher (im Bild), statt des
+ * grünen Kastens; den Rahmen für die Tastatur (`:focus-visible`) behält der Knopf.
+ */
+.tb.stift {
+  align-items: flex-start;
+  width: 38px;
+  height: 52px;
+  margin-bottom: -8px;
+}
+
+.tb.stift[aria-pressed='true'] {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Das Stiftbild setzt seine Farben selbst: Die Regeln für Symbole (Linien in `currentColor`, keine Füllung) gelten für es nicht. */
+.tb svg.stiftbild,
+.ring-knopf svg.stiftbild,
+.lasche-knopf svg.stiftbild,
+.schnellwechsel svg.stiftbild {
+  width: 24px;
+  height: 52px;
+  stroke: none;
+}
+
+.tb svg.stiftbild.klein,
+.ring-knopf svg.stiftbild.klein,
+.lasche-knopf svg.stiftbild.klein,
+.schnellwechsel svg.stiftbild.klein {
+  width: 17px;
+  height: 32px;
+}
+
+/* Auf der dunkelgrünen Scheibe des Schnellwechsels hebt ein heller Rand den dunklen Stift ab. */
+svg.stiftbild.mit-rand {
+  filter: drop-shadow(0 0 0.75px #fff) drop-shadow(0 0 0.75px #fff);
+}
+
 .tb:disabled {
   opacity: 0.35;
   cursor: default;

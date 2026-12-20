@@ -32,6 +32,7 @@ function mount(tool: Tool = 'pen', o: { open?: boolean; partial?: boolean; face?
     h(QuickSwitch, {
       tool,
       pen: 'kugel',
+      farbe: '#1f4fa3',
       partial: o.partial,
       filter,
       onToggle: () => {
@@ -276,7 +277,10 @@ test('it shows the tool that is in use', () => {
   mount('eraser');
   expect(button.dataset.tool).toBe('eraser');
   expect(button.getAttribute('aria-label')).toBe('Werkzeug wechseln');
-  expect(button.querySelector('path')!.getAttribute('d')).toBe(ICONS.eraser);
+  const bild = button.querySelector('svg')!;
+  expect(bild.getAttribute('data-stift')).toBe('radierer');
+  expect(bild.classList.contains('klein')).toBe(true);
+  expect(bild.classList.contains('mit-rand')).toBe(true);
 });
 
 test('with a face it shows that icon and name instead of the tool, and nothing of the tool', () => {

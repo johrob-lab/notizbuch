@@ -14,6 +14,7 @@ const NEUTRAL: { icon: IconName; label: string } = { icon: 'menu', label: 'Blät
 type Props = {
   tool: Tool;
   pen: PenKind;
+  farbe: string;
   partial: boolean;
   pos?: [number, number];
   filter: GestureFilter;
@@ -51,6 +52,7 @@ export function ToolWheel(p: Props) {
       <QuickSwitch
         tool={p.tool}
         pen={p.pen}
+        farbe={p.farbe}
         partial={p.partial}
         pos={p.pos}
         filter={p.filter}

@@ -60,7 +60,7 @@ export function ToolTab({ actions, filter, onAction }: Props) {
                   disabled={b.disabled}
                   {...choose(b)}
                 >
-                  <ActionFace action={b.action} />
+                  <ActionFace action={b.action} farbe={b.farbe} />
                 </button>
               ))}
             </div>

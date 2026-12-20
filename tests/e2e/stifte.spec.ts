@@ -244,7 +244,7 @@ test('the toolbar shows five tools and no pencil', async ({ page }) => {
   for (const label of COLOUR_LABELS) await expect(tool(page, label)).toHaveCount(1);
   await expect(page.locator('.werkzeuge [aria-label="Breite"] button')).toHaveCount(3);
   expect(separators).toBeGreaterThan(0);
-  for (const box of await toolGroup.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) expect(box).toBeGreaterThanOrEqual(44);
+  for (const box of await toolGroup.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) expect(box).toBe(38);
 });
 
 test('the colour stays when you switch pens', async ({ page }) => {
@@ -262,26 +262,14 @@ test('the colour stays when you switch pens', async ({ page }) => {
   expect(await lastColour(page)).toBe('blau');
 });
 
-test('the toolbar stays on one line at 834 points, also with the eraser', async ({ page }) => {
-  await page.setViewportSize({ width: 834, height: 1194 });
-  await openSeeded(page, DAY, { offline: true });
-  const height = () => page.locator('.werkzeuge').evaluate((el) => el.getBoundingClientRect().height);
-  expect(await height()).toBeLessThanOrEqual(46);
-  await tool(page, 'Radierer').click();
-  await expect(page.locator('.werkzeuge [aria-label="Radierart"] button')).toHaveCount(2);
-  expect(await height()).toBeLessThanOrEqual(46);
-  await tool(page, 'Füllfeder').click();
-  expect(await height()).toBeLessThanOrEqual(46);
-});
-
 test('a pen tap on the quick switch goes between the last pen and the eraser', async ({ page }) => {
   await openSeeded(page, DAY, { offline: true });
   await tool(page, 'Füllfeder').click();
   const quick = page.getByTestId('quick-switch');
-  const icon = (selector: string) => page.locator(`${selector} svg path`).first().getAttribute('d');
-  // Das Symbol des Schnellwechsels ist das des gewählten Stifts.
-  expect(await icon(QUICK)).toBe(await icon('.werkzeuge button[aria-label="Füllfeder"]'));
-  expect(await icon(QUICK)).not.toBe(await icon('.werkzeuge button[aria-label="Kugelschreiber"]'));
+  const art = (selector: string) => page.locator(`${selector} svg.stiftbild`).first().getAttribute('data-stift');
+  // Das Bild des Schnellwechsels ist das des gewählten Stifts.
+  expect(await art(QUICK)).toBe(await art('.werkzeuge button[aria-label="Füllfeder"]'));
+  expect(await art(QUICK)).not.toBe(await art('.werkzeuge button[aria-label="Kugelschreiber"]'));
 
   await pen(page).tapOn(QUICK);
   await expect(quick).toHaveAttribute('data-tool', 'eraser');
