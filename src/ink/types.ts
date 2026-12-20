@@ -14,17 +14,53 @@ export type InkColor = 'schwarz' | 'blau' | 'rot' | 'gruen';
 /** Die Farben, die man wählen kann. */
 export const PALETTE: readonly InkColor[] = ['schwarz', 'blau', 'rot', 'gruen'];
 
-/** Die Farbe eines Strichs: eine der gewählten Farben, oder `grau` beim Bleistift (nicht in der Farbwahl). */
-export type StrokeColor = InkColor | 'grau';
+/** Die Farben des Textmarkers (eigene Farbwahl, nicht die der Tinte). */
+export type MarkerColor = 'gelb' | 'hellgruen' | 'rosa' | 'orange';
+
+/** Die Markerfarben in der Reihenfolge der Farbwahl. */
+export const MARKER_COLORS: readonly MarkerColor[] = ['gelb', 'hellgruen', 'rosa', 'orange'];
+
+/** Farbwerte des Textmarkers. Gezeichnet werden sie mit Deckkraft 0,45 und der Mischart `multiply` (`TEXTMARKER_OPACITY`). */
+export const MARKER: Record<MarkerColor, string> = {
+  gelb: '#ffe24a',
+  hellgruen: '#7ee07a',
+  rosa: '#ff8fc4',
+  orange: '#ff9a3c',
+};
+
+/** Breiten des Textmarkers. */
+export type MarkerWidth = 'schmal' | 'mittel' | 'breit';
+
+/** Nennbreiten des Textmarkers in Millimetern. */
+export const MARKER_WIDTH_MM: Record<MarkerWidth, number> = { schmal: 3, mittel: 4.5, breit: 6 };
+
+/** Die Farbe eines Strichs: eine der gewählten Farben, `grau` beim Bleistift (nicht in der Farbwahl) oder eine Markerfarbe beim Textmarker. */
+export type StrokeColor = InkColor | 'grau' | MarkerColor;
 
 /** Farbwerte der Tinte. Rot heißt „offen“, grün „erledigt“. */
-export const INK: Record<StrokeColor, string> = {
+export const INK: Record<InkColor | 'grau', string> = {
   schwarz: '#1c1f26',
   blau: '#1f4fa3',
   rot: '#c62828',
   gruen: '#2e7d32',
   grau: '#4a4e55',
 };
+
+/** Der Farbwert eines Strichs, gleich ob Tinte, Bleistiftgrau oder Marker. */
+export function hexOf(c: StrokeColor): string {
+  return Object.prototype.hasOwnProperty.call(MARKER, c) ? MARKER[c as MarkerColor] : INK[c as InkColor | 'grau'];
+}
+
+/**
+ * Die Farbe `farbe`, wenn sie zum Stift passt, sonst `null`: Der Textmarker hat nur Markerfarben, der Bleistift nur `grau`, alle
+ * anderen Stifte nur Tintenfarben.
+ */
+export function strokeColorOf(tool: PenKind, farbe: string): StrokeColor | null {
+  const has = (o: object) => Object.prototype.hasOwnProperty.call(o, farbe);
+  if (tool === 'textmarker') return has(MARKER) ? (farbe as MarkerColor) : null;
+  if (tool === 'bleistift') return farbe === 'grau' ? 'grau' : null;
+  return PALETTE.includes(farbe as InkColor) ? (farbe as InkColor) : null;
+}
 
 export type WidthName = 'fein' | 'mittel' | 'breit';
 

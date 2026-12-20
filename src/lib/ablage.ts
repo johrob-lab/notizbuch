@@ -1,6 +1,6 @@
 import type { AblageInhalt } from '../ink/lasso';
 import { PENS } from '../ink/pens';
-import { INK, type Bestaetigung, type Pt, type Stroke } from '../ink/types';
+import { strokeColorOf, type Bestaetigung, type Pt, type Stroke } from '../ink/types';
 
 // Das Kopierte des Lassos als JSON (Version 1) im Speicherbereich `meta`. Eine kaputte oder fremde Ablage gilt als leer.
 
@@ -24,7 +24,7 @@ function strich(x: unknown): Stroke | null {
   const { id, tool, color, widthMm, t, w, pts } = x;
   if (!text(id) || id === '') return null;
   if (!text(tool) || !(PENS as readonly string[]).includes(tool)) return null;
-  if (!text(color) || !Object.prototype.hasOwnProperty.call(INK, color)) return null;
+  if (!text(color)) return null;
   if (!zahl(widthMm) || widthMm <= 0 || !zahl(t) || t < 0 || !zahl(w) || w < 0) return null;
   if (!Array.isArray(pts) || pts.length < 1) return null;
   const punkte: Pt[] = [];
@@ -33,7 +33,10 @@ function strich(x: unknown): Stroke | null {
     if (!q) return null;
     punkte.push(q);
   }
-  return { id, tool: tool as Stroke['tool'], color: color as Stroke['color'], widthMm, t, w, pts: punkte };
+  // Die Farbe muss zum Stift passen: Markerfarbe nur am Textmarker, grau nur am Bleistift, sonst nur Tinte. Sonst gilt die Ablage als kaputt.
+  const farbe = strokeColorOf(tool as Stroke['tool'], color);
+  if (!farbe) return null;
+  return { id, tool: tool as Stroke['tool'], color: farbe, widthMm, t, w, pts: punkte };
 }
 
 function bestaetigung(x: unknown): Bestaetigung | null {

@@ -3,11 +3,11 @@ import { cutStroke, ERASER_PX } from '../../src/ink/erase';
 import type { Pt2 } from '../../src/ink/gestures';
 import { outlinePolygons } from '../../src/ink/outline';
 import { StrokeBuilder, toHundredths } from '../../src/ink/stroke';
-import { INK } from '../../src/ink/types';
+import { INK, hexOf, strokeColorOf } from '../../src/ink/types';
 import { DEFAULT_FUELLER, MIN_DIST_PX, stabilSigmaPx, type PenKind } from '../../src/ink/pens';
 import { sperrenLayout, tabelleLayout } from '../../src/pages/layouts';
 import { FORMAT_VERSION, PageTooNewError, belegteFelder, mergePages, parsePage, serializePage, storedForm } from '../../src/ink/svg';
-import type { FieldBox, InkColor, Page, Stroke } from '../../src/ink/types';
+import type { FieldBox, InkColor, MarkerColor, Page, Stroke } from '../../src/ink/types';
 import { medianStep, UPRIGHT } from './repairHelpers';
 
 const DAY = '2026-10-29';
@@ -736,7 +736,7 @@ const version = (svg: string) => /data-notizbuch="(\d+)"/.exec(svg)?.[1];
 
 test('a page with ballpoint strokes only stays version 1 without defs', () => {
   const svg = serializePage(tagPage([penStroke('kugel')]), FIELDS, '');
-  expect(FORMAT_VERSION).toBe(3);
+  expect(FORMAT_VERSION).toBe(4);
   expect(version(svg)).toBe('1');
   expect(svg).not.toContain('<defs>');
   expect(svg).not.toContain('data-linie');
@@ -871,13 +871,13 @@ test('when all new pens are erased the merged page goes back to version 1', () =
   expect(merged).not.toContain('<defs>');
 });
 
-test('a page of version 4 is too new', () => {
-  const svg = svgWith('a').replace('data-notizbuch="1"', 'data-notizbuch="4"');
+test('a page of version 5 is too new', () => {
+  const svg = svgWith('a').replace('data-notizbuch="1"', 'data-notizbuch="5"');
   expect(() => parsePage(svg)).toThrow(PageTooNewError);
   try {
     parsePage(svg);
   } catch (e) {
-    expect((e as PageTooNewError).version).toBe(4);
+    expect((e as PageTooNewError).version).toBe(5);
     expect((e as Error).message).toBe('Diese Seite stammt aus einer neueren Version der App.');
   }
 });
@@ -1284,13 +1284,13 @@ test('a table page is written as version 3, a notes page stays version 1 or 2', 
   expect(version(serializePage(tagPage([penStroke('fueller')]), FIELDS, ''))).toBe('2');
 });
 
-test('a version 3 page is read back, a version 4 page is too new', () => {
+test('a version 3 page is read back, a version 5 page is too new', () => {
   const layout = tabelleLayout(tabellePage([]).meta);
   const svg = serializePage(tabellePage([strokeAt(300, 360, 'blau', 't1')]), layout.fields, '');
   const back = parsePage(svg);
   expect(back.meta.art).toBe('tabelle');
   expect(back.strokes.map((s) => s.id)).toEqual(['t1']);
-  expect(() => parsePage(svg.replace('data-notizbuch="3"', 'data-notizbuch="4"'))).toThrow(PageTooNewError);
+  expect(() => parsePage(svg.replace('data-notizbuch="3"', 'data-notizbuch="5"'))).toThrow(PageTooNewError);
 });
 
 test('the strokes of a table page are grouped by row', () => {
@@ -1312,4 +1312,89 @@ test('a sperren page is written and read back with its kind, key and stroke', ()
   expect(back.kind).toBe('sperren');
   expect(back.key).toBe('IB-2027-01');
   expect(back.strokes.map((s) => s.id)).toEqual(['sp1']);
+});
+
+// ---------- Textmarker ----------
+
+/** Ein Textmarkerstrich wie in der App gebaut: gelb, mittel (4,5 mm), mit wechselndem Druck. */
+function markerStroke(id: string, color: MarkerColor = 'gelb', points = 12): Stroke {
+  const b = new StrokeBuilder({ pen: 'textmarker', color, widthMm: 4.5, sigma: 1, t: 7000 + ++counter, minDist: 0.5 });
+  for (let i = 0; i < points; i++) b.add(100 + i * 8, 300, 0.2 + i * 0.05);
+  return { ...storedForm(b.finish()), id };
+}
+
+test('a highlighter is written as a see-through line before the writing of its field, and the page is version 4', () => {
+  const a = { ...penStroke('kugel', 'schwarz'), id: 'a' };
+  const m = markerStroke('m'); // später geschrieben, steht aber vor der Schrift
+  const svg = serializePage(tagPage([a, m]), FIELDS, '');
+  expect(svg).toContain('data-notizbuch="4"');
+  expect(svg.indexOf('data-id="m"')).toBeLessThan(svg.indexOf('data-id="a"'));
+  expect(lineOf(svg, 'm')?.trim()).toMatch(
+    /^<path data-id="m" data-werkzeug="textmarker" data-farbe="gelb" data-breite="4.5" data-t="\d+" d="[^"]+" fill="none" stroke="#ffe24a" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.45" style="mix-blend-mode:multiply"\/>$/,
+  );
+  expect(svg).not.toContain('<defs>');
+});
+
+test('a highlighter reads back as it was written, also a single dot', () => {
+  for (const points of [12, 1]) {
+    const m = markerStroke('m', 'rosa', points);
+    const svg = serializePage(tagPage([m]), FIELDS, '');
+    const back = parsePage(svg).strokes;
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ id: 'm', tool: 'textmarker', color: 'rosa', widthMm: 4.5, w: 27 });
+    expect(back[0].pts.every((p) => p.w === 27)).toBe(true);
+    if (points === 1) {
+      // Ein Tipp ist `M x y L x y`: Er kommt als zwei gleiche Punkte zurück, wie bei jedem Stift, und bleibt ein runder Fleck.
+      expect(back[0].pts).toEqual([{ x: 100, y: 300, w: 27 }, { x: 100, y: 300, w: 27 }]);
+      expect(lineOf(svg, 'm')).toContain('d="M 100 300 L 100 300"');
+    } else {
+      expect(back[0].pts).toHaveLength(points);
+      expect(back[0].pts.map((p) => [p.x, p.y])).toEqual(m.pts.map((p) => [p.x, p.y]));
+    }
+  }
+});
+
+test('a table page with a highlighter is version 4', () => {
+  const layout = tabelleLayout(tabellePage([]).meta);
+  const m = markerStroke('m');
+  m.pts = m.pts.map((p) => ({ ...p, y: 360 }));
+  const svg = serializePage(tabellePage([m]), layout.fields, '');
+  expect(version(svg)).toBe('4');
+  expect(parsePage(svg).meta.art).toBe('tabelle');
+});
+
+test('colours only fit their pen', () => {
+  expect(strokeColorOf('textmarker', 'gelb')).toBe('gelb');
+  expect(strokeColorOf('textmarker', 'schwarz')).toBeNull();
+  expect(strokeColorOf('kugel', 'gelb')).toBeNull();
+  expect(strokeColorOf('kugel', 'grau')).toBeNull();
+  expect(strokeColorOf('bleistift', 'grau')).toBe('grau');
+  expect(strokeColorOf('bleistift', 'blau')).toBeNull();
+  expect(hexOf('gelb')).toBe('#ffe24a');
+  expect(hexOf('schwarz')).toBe(INK.schwarz);
+  const svg = serializePage(tagPage([markerStroke('m'), { ...penStroke('kugel', 'schwarz'), id: 'k' }]), FIELDS, '');
+  const back = parsePage(svg.replace('data-id="m" data-werkzeug="textmarker" data-farbe="gelb"', 'data-id="m" data-werkzeug="textmarker" data-farbe="blau"').replace('data-id="k" data-werkzeug="kugel" data-farbe="schwarz"', 'data-id="k" data-werkzeug="kugel" data-farbe="rosa"'));
+  expect(back.strokes.map((s) => [s.id, s.color])).toEqual([['m', 'gelb'], ['k', 'schwarz']]);
+});
+
+test('a page of version 5 is too new', () => {
+  expect(FORMAT_VERSION).toBe(4);
+  const svg = serializePage(tagPage([markerStroke('m')]), FIELDS, '');
+  expect(() => parsePage(svg.replace('data-notizbuch="4"', 'data-notizbuch="5"'))).toThrow(PageTooNewError);
+  try {
+    parsePage(svg.replace('data-notizbuch="4"', 'data-notizbuch="5"'));
+  } catch (e) {
+    expect((e as PageTooNewError).version).toBe(5);
+  }
+});
+
+test('merging puts a highlight that only theirs has before the writing of ours', () => {
+  const ours = serializePage(tagPage([{ ...penStroke('kugel', 'schwarz'), id: 'a' }]), FIELDS, '');
+  const theirs = serializePage(tagPage([{ ...penStroke('kugel', 'schwarz'), id: 'a' }, markerStroke('m')]), FIELDS, '');
+  const merged = mergePages(ours, theirs);
+  expect(groupsOf(merged)[0].ids).toEqual(['m', 'a']);
+  expect(version(merged)).toBe('4');
+  expect(mergePages(merged, theirs)).toBe(merged);
+  // Ohne Textmarker bleibt die Reihenfolge, wie sie war.
+  expect(groupsOf(mergePages(svgWith('a', 'b'), svgWith('c')))[0].ids).toEqual(['a', 'b', 'c']);
 });

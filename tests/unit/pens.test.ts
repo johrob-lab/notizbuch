@@ -12,6 +12,11 @@ import {
   speedBlend,
   speedFactor,
   stabilSigmaPx,
+  istSchrift,
+  markerZuerst,
+  PEN_NAMES,
+  PENS,
+  TEXTMARKER_OPACITY,
   START_WAIT,
   taperFactor,
   taperScale,
@@ -119,4 +124,18 @@ test('nibShape is a circle at 100 % roundness and turns with the pen', () => {
   expect(flat.short).toBeCloseTo(0.531 * nomW, 9);
   expect(flat.angle).toBeCloseTo(0.3 + Math.PI / 2, 9);
   expect(nibShape(DEFAULT_FUELLER, nomW, DEFAULT_PEN_ANGLE).angle).toBeCloseTo(DEFAULT_PEN_ANGLE + Math.PI / 2, 9);
+});
+
+test('markerZuerst puts highlights first and keeps the order', () => {
+  const k1 = { id: 'k1', tool: 'kugel' as const };
+  const m1 = { id: 'm1', tool: 'textmarker' as const };
+  const k2 = { id: 'k2', tool: 'fueller' as const };
+  const m2 = { id: 'm2', tool: 'textmarker' as const };
+  expect(markerZuerst([k1, m1, k2, m2]).map((s) => s.id)).toEqual(['m1', 'm2', 'k1', 'k2']);
+  expect(markerZuerst([k1, k2]).map((s) => s.id)).toEqual(['k1', 'k2']);
+  expect(istSchrift(m1)).toBe(false);
+  expect(istSchrift(k1)).toBe(true);
+  expect(PENS[PENS.length - 1]).toBe('textmarker');
+  expect(PEN_NAMES.textmarker).toBe('Textmarker');
+  expect(TEXTMARKER_OPACITY).toBe(0.45);
 });

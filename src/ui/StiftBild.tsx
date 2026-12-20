@@ -10,7 +10,7 @@ import type { Tool } from './toolChoices';
 export type StiftArt = 'kugel' | 'fineliner' | 'fueller' | 'textmarker' | 'radierer' | 'lasso';
 
 /** Die Zeichnung je Stift. Der Bleistift ist nicht wählbar und zeigt den Kugelschreiber. Als `Record`: Ein neuer Stift braucht hier ein Bild. */
-export const PEN_ART: Record<PenKind, StiftArt> = { kugel: 'kugel', fineliner: 'fineliner', fueller: 'fueller', bleistift: 'kugel' };
+export const PEN_ART: Record<PenKind, StiftArt> = { kugel: 'kugel', fineliner: 'fineliner', fueller: 'fueller', bleistift: 'kugel', textmarker: 'textmarker' };
 
 /** Die Zeichnung des Werkzeugs, das gilt: Radierer und Lasso haben ihre eigene, sonst die des Stifts. */
 export function stiftArt(tool: Tool, pen: PenKind): StiftArt {

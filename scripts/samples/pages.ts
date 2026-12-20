@@ -7,7 +7,7 @@
 import type { PenKind } from '../../src/ink/pens';
 import { StrokeBuilder } from '../../src/ink/stroke';
 import { serializePage, storedForm } from '../../src/ink/svg';
-import { SMOOTHING, type InkColor, type Page, type Stroke } from '../../src/ink/types';
+import { SMOOTHING, type InkColor, type MarkerColor, type Page, type Stroke } from '../../src/ink/types';
 import { besprechungPagePath, monatPagePath, sperrenPagePath, tagPagePath, wochePagePath } from '../../src/lib/filenames';
 import { besprechungLayout, monatLayout, sperrenLayout, tabelleLayout, tagLayout, wocheLayout, type Layout, type Rect } from '../../src/pages/layouts';
 import { tabelleGeometrie } from '../../src/pages/tabelle';
@@ -65,7 +65,7 @@ class Scribe {
   }
 
   /** Ein Linienzug als Strich, so wie ihn der Stift liefern würde: dicht abgetastet, leicht zittrig, mit Druck. */
-  stroke(poly: Pt[], color: InkColor, widthMm = 0.2, opts: PenOpts = {}): void {
+  stroke(poly: Pt[], color: InkColor | MarkerColor, widthMm = 0.2, opts: PenOpts = {}): void {
     if (poly.length === 0) return;
     const builder = new StrokeBuilder({ pen: opts.pen, color, widthMm, sigma: SMOOTHING.mittel, t: Math.round(this.t), minDist: 0.9 });
     const step = 2.0 + this.rng() * 0.8;
@@ -213,6 +213,26 @@ function penPage(): Built {
     s.text('Füllfeder', nx, baselineOf(notizen, 2), 'schwarz', 2.2, 0.3, { pen: 'fueller', tiltX: 40, tiltY: 40 });
     s.text('Bleistift', nx, baselineOf(notizen, 3), 'schwarz', 2.2, 0.3, { pen: 'bleistift' });
     return { page: { kind: 'tag', key: PEN_DAY, meta: {}, strokes: s.strokes }, layout };
+  });
+}
+
+const MARKER_DAY = '2026-10-31';
+const MARKER_DAY_START = Date.UTC(2026, 9, 31, 6, 50); // 07:50 Uhr Wiener Zeit
+
+/** Tagesseite mit zwei Zeilen Schrift und einer gelben Markierung über einem Wort, zuletzt geschrieben: In der Datei steht sie vor der Schrift. */
+function markerPage(): Built {
+  const layout = tagLayout(MARKER_DAY);
+  return seeded(20261031, (rng) => {
+    const s = new Scribe(rng, MARKER_DAY_START);
+    const notizen = field(layout, 'notizen');
+    const nx = notizen[0] + 16;
+    s.text('Anruf Muster: Termin verschoben', nx, baselineOf(notizen, 0), 'schwarz');
+    const front = s.text('Bericht Beispiel bis', nx, baselineOf(notizen, 1), 'schwarz');
+    const word = s.text('Freitag', front.x1 + 16, baselineOf(notizen, 1), 'schwarz');
+    // Die Markierung kommt zuletzt: einmal quer über das Wort, mittig in der Zeile.
+    const y = baselineOf(notizen, 1) - 8;
+    s.stroke([[word.x0 - 4, y], [(word.x0 + word.x1) / 2, y + 0.6], [word.x1 + 4, y - 0.4]], 'gelb', 4.5, { pen: 'textmarker' });
+    return { page: { kind: 'tag', key: MARKER_DAY, meta: {}, strokes: s.strokes }, layout };
   });
 }
 
@@ -382,7 +402,7 @@ function monthPage(): Built {
 
 /** Eine fertige Beispielseite: wohin sie im Ausgabeordner gehört und ihr SVG-Text. */
 export type Sample = {
-  /** Unterordner der Ausgabe: `lauf1`, `monat`, `lauf3-nachtrag`, `stifte`, `tabelle` oder `sperren`. */
+  /** Unterordner der Ausgabe: `lauf1`, `monat`, `lauf3-nachtrag`, `stifte`, `tabelle`, `sperren` oder `textmarker`. */
   folder: string;
   /** Pfad im Vault, zum Beispiel `07 Anhänge/Notizbuch/2026/2026-10-29 Tag.svg`. */
   path: string;
@@ -399,6 +419,7 @@ export type Sample = {
  * - `stifte`: Tagesseite vom 30.10.2026 mit je einer Zeile in Kugelschreiber, Fineliner, Füllfeder und Bleistift (Version 2)
  * - `tabelle`: Tabellenseite der Arbeitsvorbereitung vom 30.10.2026 (Version 3)
  * - `sperren`: Sperrenseite IB, Jänner und Februar 2027, mit erfundenen Einträgen
+ * - `textmarker`: Tagesseite vom 31.10.2026, zwei Zeilen Schrift und eine gelbe Markierung über einem Wort (Version 4)
  */
 export function buildSamples(): Sample[] {
   const samples: Sample[] = [];
@@ -418,5 +439,6 @@ export function buildSamples(): Sample[] {
   const table = tablePage();
   add('tabelle', besprechungPagePath(table.layout.key, 1), table);
   add('sperren', sperrenPagePath('IB-2027-01'), sperrenPage());
+  add('textmarker', tagPagePath(MARKER_DAY), markerPage());
   return samples;
 }

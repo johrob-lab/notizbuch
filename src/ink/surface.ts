@@ -50,6 +50,7 @@ import { storedForm } from './svg';
 import type { EraserMode, EraserSize } from '../lib/settings';
 import {
   INK,
+  hexOf,
   MM,
   PAGE_H,
   PAGE_W,
@@ -1040,8 +1041,8 @@ export class InkSurface {
       this.drawShape(ctx, s);
       return;
     }
-    ctx.strokeStyle = INK[s.color];
-    ctx.fillStyle = INK[s.color];
+    ctx.strokeStyle = hexOf(s.color);
+    ctx.fillStyle = hexOf(s.color);
     this.drawLine(ctx, s.pts, this.lineW(s));
   }
 
@@ -1092,8 +1093,8 @@ export class InkSurface {
    */
   private shapePaint(ctx: CanvasRenderingContext2D, color: StrokeColor, { grainy }: { grainy: boolean }): void {
     const grain = grainy ? this.grain(ctx) : null;
-    ctx.fillStyle = grain ?? INK[color];
-    ctx.strokeStyle = grain ?? INK[color];
+    ctx.fillStyle = grain ?? hexOf(color);
+    ctx.strokeStyle = grain ?? hexOf(color);
     ctx.imageSmoothingEnabled = !grain;
   }
 
@@ -1299,7 +1300,7 @@ export class InkSurface {
   }
 
   private inkStyle(ctx: CanvasRenderingContext2D, w: number): void {
-    ctx.strokeStyle = INK[this.drawingColor()];
+    ctx.strokeStyle = hexOf(this.drawingColor());
     ctx.fillStyle = ctx.strokeStyle;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -1482,7 +1483,7 @@ export class InkSurface {
       pad = r + 2 / this.view.s;
     } else {
       const w = this.liveW(d);
-      pctx.strokeStyle = INK[d.color];
+      pctx.strokeStyle = hexOf(d.color);
       pctx.lineCap = 'round';
       pctx.lineWidth = w;
       pctx.beginPath();

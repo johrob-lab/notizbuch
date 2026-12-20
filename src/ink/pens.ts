@@ -3,10 +3,10 @@
  * Alle Startwerte für Breiten, Druck, Feder und Deckkraft stehen hier als benannte Konstanten.
  */
 
-export type PenKind = 'kugel' | 'fineliner' | 'fueller' | 'bleistift';
+export type PenKind = 'kugel' | 'fineliner' | 'fueller' | 'bleistift' | 'textmarker';
 
 /** Alle Stifte, die die App lesen und zeichnen kann (auch den Bleistift alter Seiten). */
-export const PENS: readonly PenKind[] = ['kugel', 'fineliner', 'fueller', 'bleistift'];
+export const PENS: readonly PenKind[] = ['kugel', 'fineliner', 'fueller', 'bleistift', 'textmarker'];
 
 /** Die Stifte, die man wählen kann. Der Bleistift fehlt: Alte Bleistiftstriche bleiben sichtbar, neue entstehen nicht mehr. */
 export const PEN_CHOICES: readonly PenKind[] = ['kugel', 'fineliner', 'fueller'];
@@ -16,11 +16,25 @@ export const PEN_NAMES: Record<PenKind, string> = {
   fineliner: 'Fineliner',
   fueller: 'Füllfeder',
   bleistift: 'Bleistift',
+  textmarker: 'Textmarker',
 };
 
 /** Füllfeder und Bleistift haben je Punkt eine eigene Breite und werden in der Datei als Umriss geschrieben. */
 export function isShape(pen: PenKind): boolean {
   return pen === 'fueller' || pen === 'bleistift';
+}
+
+/** Deckkraft des Textmarkers. Er wird mit der Mischart `multiply` gezeichnet, die Schrift darunter bleibt sichtbar. */
+export const TEXTMARKER_OPACITY = 0.45;
+
+/** Alles außer dem Textmarker ist Schrift: Die Markierung liegt immer darunter. */
+export function istSchrift(s: { tool: PenKind }): boolean {
+  return s.tool !== 'textmarker';
+}
+
+/** Erst alle Textmarker, dann der Rest, je in der alten Reihenfolge. So liegt die Markierung in Seite und Datei vor der Schrift. */
+export function markerZuerst<T extends { tool: PenKind }>(strokes: readonly T[]): T[] {
+  return [...strokes.filter((s) => !istSchrift(s)), ...strokes.filter(istSchrift)];
 }
 
 /** Der Fineliner ist ein Stück breiter als die Nennbreite und ändert sich nicht mit dem Druck. */

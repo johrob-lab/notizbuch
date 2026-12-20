@@ -116,3 +116,26 @@ test('a broken stored Ablage counts as none', async () => {
   await ladeAblage(falsche('kaputt'));
   expect(ablage.value).toBeNull();
 });
+
+test('a copied highlight survives the store, a highlight in ink colour does not', async () => {
+  const marker = { id: 'm1', tool: 'textmarker' as const, color: 'rosa' as const, widthMm: 4.5, t: 1002, w: 27, pts: [{ x: 1, y: 2, w: 27 }, { x: 30, y: 2, w: 27 }] };
+  const mitMarker: AblageInhalt = { ...INHALT, striche: [...INHALT.striche, marker], felder: ['notizen', 'frei', 'notizen'] };
+  await merkeAblage(h.e, mitMarker);
+  ablage.value = null;
+  await ladeAblage(h.e);
+  const geladen = ((): AblageInhalt | null => ablage.value)();
+  expect(geladen).toEqual(mitMarker);
+  expect(geladen?.striche[2]).toMatchObject({ tool: 'textmarker', color: 'rosa' });
+
+  const gut = JSON.parse(ablageText(mitMarker));
+  const kaputt = [
+    { ...gut.striche[2], color: 'schwarz' }, // Textmarker in Tintenfarbe
+    { ...gut.striche[0], color: 'gelb' }, // Kugelschreiber in Markerfarbe
+    { ...gut.striche[1], tool: 'bleistift', color: 'blau' }, // Bleistift nur grau
+  ];
+  for (const s of kaputt) {
+    const text = JSON.stringify({ ...gut, striche: [gut.striche[0], gut.striche[1], s] });
+    expect(ablageAus(text), JSON.stringify(s)).toBeNull();
+  }
+  expect(ablageAus(JSON.stringify({ ...gut, striche: [{ ...gut.striche[0], tool: 'bleistift', color: 'grau' }, gut.striche[1], gut.striche[2]] }))).not.toBeNull();
+});
