@@ -371,6 +371,11 @@ svg.stiftbild.mit-rand {
   background: currentColor;
 }
 
+/* Die Punkte der Markerbreiten: derselbe feine Umriss wie die Farbfelder, damit das helle Gelb auf der Leiste nicht verschwindet. */
+.dot.markerdot {
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.2);
+}
+
 /*
  * Oben: Blättern, Ansichten, Stand des Abgleichs, Einstellungen. Die Leiste hat immer dieselbe Höhe: Wird sie höher
  * (der Status bekommt einen längeren Text, eine Meldung kommt), springt die Seite darunter, auch unter dem Stift.

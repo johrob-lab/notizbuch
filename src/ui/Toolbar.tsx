@@ -204,7 +204,7 @@ export function Toolbar(p: Props) {
                 title={`${w.name} (${markerMm(w.id)})`}
                 {...knopf({ key: `marker-breite-${w.id}`, run: () => p.onMarkerWidth(w.id) })}
               >
-                <span class="dot" style={{ width: `${w.dot}px`, height: `${w.dot}px`, background: MARKER[p.markerColor] }} />
+                <span class="dot markerdot" style={{ width: `${w.dot}px`, height: `${w.dot}px`, background: MARKER[p.markerColor] }} />
               </button>
             ))}
           </Group>

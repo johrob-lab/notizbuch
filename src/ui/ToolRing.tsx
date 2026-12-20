@@ -44,7 +44,7 @@ export function ActionFace({ action, farbe }: { action: ToolAction; farbe?: stri
       return <span class="farbe" style={{ background: MARKER[action.color] }} />;
     case 'markerWidth': {
       const dot = MARKER_BREITEN.find((w) => w.id === action.width)?.dot ?? 12;
-      return <span class="dot" style={{ width: `${dot}px`, height: `${dot}px`, background: farbe }} />;
+      return <span class="dot markerdot" style={{ width: `${dot}px`, height: `${dot}px`, background: farbe }} />;
     }
     case 'eraserSize': {
       const dot = ERASER_SIZES.find((z) => z.id === action.size)?.dot ?? 11;

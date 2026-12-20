@@ -1384,7 +1384,7 @@ test('colours only fit their pen', () => {
   expect(back.strokes.map((s) => [s.id, s.color])).toEqual([['m', 'gelb'], ['k', 'schwarz']]);
 });
 
-test('a page of version 5 is too new', () => {
+test('a page with a highlighter, written as version 4, is too new as version 5', () => {
   expect(FORMAT_VERSION).toBe(4);
   const svg = serializePage(tagPage([markerStroke('m')]), FIELDS, '');
   expect(() => parsePage(svg.replace('data-notizbuch="4"', 'data-notizbuch="5"'))).toThrow(PageTooNewError);
