@@ -37,7 +37,10 @@ import {
   DEFAULT_FUELLER,
   DEFAULT_PEN_ANGLE,
   MIN_DIST_PX,
+  TEXTMARKER_OPACITY,
   isShape,
+  istSchrift,
+  markerZuerst,
   nibShape,
   penAngle,
   type FuellerSettings,
@@ -73,7 +76,8 @@ import {
 // gerade entsteht, Vorhersage mit dem Stück voraus). Die Zeigerlogik stammt aus dem Stift-Test
 // (`docs/reference/stift-test.html`, mit dem Apple Pencil geprüft). Neu gegenüber dem Stift-Test: Geschrieben und
 // radiert wird nur mit dem Stift. Finger und Maus bewegen die Seite, ein Zwei-Finger-Tipp macht rückgängig. Am Firmen-PC
-// zieht die Maus stattdessen einen Rahmen, der auswählt (`rahmen`).
+// zieht die Maus stattdessen einen Rahmen, der auswählt (`rahmen`). Ein Textmarker liegt unter der Schrift: Gezeichnet werden erst
+// alle Markierungen, dann die Schrift (`markerZuerst`), und solange er entsteht, mischt sich die Live-Ebene mit der Seite.
 
 export type SurfaceOptions = {
   /** Nichts schreiben, radieren oder rückgängig machen, nur ansehen. Verschieben und Zoomen gehen weiter. */
@@ -908,6 +912,7 @@ export class InkSurface {
     clearTimeout(this.flashTimer);
     this.flashEl?.remove();
     this.hideTip();
+    this.liveMischen(false); // ein Textmarker, der noch entstand, endet hier ohne `finishDraw`
     this.neighbors = { above: null, below: null }; // ihre Bilder gehen mit (die zuletzt gebrauchten hält `loadedBackgrounds`)
     for (const c of [...this.ebenen(), this.snap, this.zugBild]) {
       c.remove();
@@ -1047,15 +1052,40 @@ export class InkSurface {
     return lineWidth(s, this.pixel());
   }
 
-  /** Ein fertiger Strich: Kugelschreiber und Fineliner als Linie in einer Breite, Füllfeder und Bleistift als Form. */
+  /**
+   * Ein fertiger Strich: Kugelschreiber und Fineliner als Linie in einer Breite, Füllfeder und Bleistift als Form, der Textmarker als
+   * durchscheinende Linie (`drawMarker`).
+   */
   private drawStroke(ctx: CanvasRenderingContext2D, s: Stroke): void {
     if (isShape(s.tool)) {
       this.drawShape(ctx, s);
       return;
     }
+    if (!istSchrift(s)) {
+      this.drawMarker(ctx, s);
+      return;
+    }
     ctx.strokeStyle = hexOf(s.color);
     ctx.fillStyle = hexOf(s.color);
     this.drawLine(ctx, s.pts, this.lineW(s));
+  }
+
+  /**
+   * Ein Textmarker: eine Linie wie beim Kugelschreiber, mit der Deckkraft `TEXTMARKER_OPACITY` und der Mischart `multiply`. So färbt
+   * er das Papier und lässt dunkle Schrift darunter dunkel, und wo zwei Markierungen übereinander liegen, wird es kräftiger. In einem
+   * Pfad gezeichnet, wird er dort, wo er sich selbst überlappt, nicht kräftiger. Ein Tipp steht in der Datei als zwei gleiche Punkte
+   * (`M x y L x y`): Einen Pfad der Länge 0 zeichnet Canvas nicht, darum wird er wieder ein einzelner Punkt, ein runder Fleck.
+   */
+  private drawMarker(ctx: CanvasRenderingContext2D, s: Stroke): void {
+    const p = s.pts;
+    const tipp = p.length > 1 && p.every((q) => q.x === p[0].x && q.y === p[0].y);
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = TEXTMARKER_OPACITY;
+    ctx.strokeStyle = hexOf(s.color);
+    ctx.fillStyle = hexOf(s.color);
+    this.drawLine(ctx, tipp ? p.slice(0, 1) : p, this.lineW(s));
+    ctx.restore();
   }
 
   /**
@@ -1190,10 +1220,13 @@ export class InkSurface {
     if (image) ctx.drawImage(image, 0, 0, PAGE_W, PAGE_H);
   }
 
-  /** Die Striche, die im Bild liegen (`seen`: links, oben, rechts, unten in Seiteneinheiten), die anderen spart es sich. */
+  /**
+   * Die Striche, die im Bild liegen (`seen`: links, oben, rechts, unten in Seiteneinheiten), die anderen spart es sich. Erst alle
+   * Markierungen, dann die Schrift (`markerZuerst`): So liegt ein Textmarker unter der Schrift, gleich welcher von beiden zuerst da war.
+   */
   private drawStrokes(ctx: CanvasRenderingContext2D, strokes: readonly Stroke[], seen: Box): void {
     const [x0, y0, x1, y1] = seen;
-    for (const s of strokes) {
+    for (const s of markerZuerst(strokes)) {
       const { box, maxW } = boundsOf(s);
       const m = Math.max(maxW, this.lineW(s));
       if (box[2] + m < x0 || box[0] - m > x1 || box[3] + m < y0 || box[1] - m > y1) continue;
@@ -1332,6 +1365,7 @@ export class InkSurface {
     const d = this.drawing;
     if (!d) return 0;
     if (isShape(d.pen)) return this.liveShape(d);
+    if (d.pen === 'textmarker') return this.liveMarker(d);
     const b = d.builder;
     const p = b.points();
     const n = p.length;
@@ -1371,9 +1405,39 @@ export class InkSurface {
     return count + this.paintTail(d);
   }
 
+  /**
+   * `liveUpdate` für den Textmarker: Die ganze Live-Ebene wird leer, und der Strich bis hierher kommt in einem Pfad deckend in seiner
+   * Farbe darauf, mit demselben Pfad wie nach dem Abheben (`drawLine`). Durchscheinend und mit der Seite gemischt wird er über die
+   * Ebene selbst (`liveMischen`): So sieht er schon beim Ziehen aus wie fertig, die Schrift darunter bleibt dunkel, und wo er sich
+   * selbst überlappt, wird er nicht kräftiger. Die Vorhersage-Ebene bleibt leer, dort läge er deckend über der Schrift. Weil jede
+   * Bewegung die ganze Ebene neu zeichnet, bleibt auch nach einem Schnitt (`cutStroke`) nichts vom fertigen Stück stehen.
+   */
+  private liveMarker(d: Drawing): number {
+    const p = d.builder.points();
+    this.clearLive(true);
+    if (!p.length) return 0;
+    const ctx = this.lctx;
+    this.setView(ctx);
+    ctx.strokeStyle = hexOf(d.color);
+    ctx.fillStyle = hexOf(d.color);
+    this.drawLine(ctx, p, this.liveW(d));
+    return p.length;
+  }
+
+  /**
+   * Die Live-Ebene für einen Textmarker, der entsteht (`an`), sonst wie immer. Sie ist dann durchscheinend (`TEXTMARKER_OPACITY`) und
+   * mischt sich mit `multiply` mit der Grundebene darunter. Jedes Ende eines Strichs stellt sie zurück (`finishDraw`), sonst tönte sie
+   * den nächsten Strich eines anderen Stifts.
+   */
+  private liveMischen(an: boolean): void {
+    this.live.style.opacity = an ? String(TEXTMARKER_OPACITY) : '';
+    this.live.style.mixBlendMode = an ? 'multiply' : '';
+  }
+
   /** Das Endstück auf der Vorhersage-Ebene: alten Bereich löschen, neu zeichnen. Gibt die Zahl der Punkte zurück. */
   private paintTail(d: Drawing): number {
     if (isShape(d.pen)) return this.paintShapeTail(d);
+    if (d.pen === 'textmarker') return 0; // den ganzen Strich hat schon die Live-Ebene (`liveMarker`)
     const p = d.builder.points();
     const n = p.length;
     this.clearArea(this.pctx, d.tailArea);
@@ -1464,11 +1528,14 @@ export class InkSurface {
     if (this.drawing) this.paintTail(this.drawing);
   }
 
-  /** Zeichnet die Linie ein Stück vor den Stift, damit sie nicht hinterherhinkt. */
+  /**
+   * Zeichnet die Linie ein Stück vor den Stift, damit sie nicht hinterherhinkt. Nicht beim Textmarker: Auf der Vorhersage-Ebene läge
+   * er deckend über der Schrift.
+   */
   private predict(e: PointerEvent): void {
     this.clearPred();
     const d = this.drawing;
-    if (!this.opts.prediction || !d || !d.builder.points().length) return;
+    if (!this.opts.prediction || !d || d.pen === 'textmarker' || !d.builder.points().length) return;
     let target: Pt2 | null = null;
     try {
       const list = e.getPredictedEvents(); // Safari liefert eigene Vorhersagen, wenn es sie kann
@@ -1522,6 +1589,7 @@ export class InkSurface {
     const builder = this.newBuilder(pen);
     const color = builder.stroke().color;
     this.drawing = { id: e.pointerId, builder, pen, color, box: emptyBox(), drawn: nothingDrawn(pen), tailArea: null, hist: [], free };
+    this.liveMischen(pen === 'textmarker');
     this.addSample(e);
     this.liveUpdate();
     if (this.messen) this.startMeter();
@@ -1585,15 +1653,18 @@ export class InkSurface {
    * über Geschriebenem löscht es stattdessen. Gespeichert wird der fertige Strich, bei der Füllfeder mit beiden spitzen Enden. `tUp`
    * ist die Zeit des Abhebens, falls bekannt: Bis dahin klingt bei der Füllfeder das Tempo ab. Der Strich kommt gleich in der
    * Genauigkeit der Datei auf die Seite (`storedForm`): Was nach dem Abheben zu sehen ist, ist genau das, was nach dem Neuladen zu
-   * sehen ist.
+   * sehen ist. Schrift kommt obendrauf auf die Grundebene. Ein Textmarker gehört unter die Schrift, auch unter die, die schon da ist:
+   * Für ihn entsteht die Grundebene neu (`render`).
    */
   private commitStroke(d: Drawing, tUp?: number): void {
     const s = storedForm(d.builder.finish(tUp));
     if (!s.pts.length) return;
     if (this.scribble && this.eraseByScribble(s)) return;
     this.strokes.push(s);
-    this.setView(this.bctx);
-    this.drawStroke(this.bctx, s);
+    if (istSchrift(s)) {
+      this.setView(this.bctx);
+      this.drawStroke(this.bctx, s);
+    } else this.render();
     this.history.push({ type: 'add', stroke: s });
     this.changed();
     this.opts.onStrokeDone?.(s);
@@ -1646,13 +1717,17 @@ export class InkSurface {
     }, 300);
   }
 
-  /** Der Stift hebt ab (zur Zeit `tUp`, falls bekannt), oder der Strich wird abgebrochen (`commit` falsch). */
+  /**
+   * Der Stift hebt ab (zur Zeit `tUp`, falls bekannt), oder der Strich wird abgebrochen (`commit` falsch). Die Live-Ebene ist danach
+   * leer und mischt sich nicht mehr mit der Seite (`liveMischen`).
+   */
   private finishDraw(commit: boolean, tUp?: number): void {
     const d = this.drawing;
     this.drawing = null;
     this.stopMeter();
     this.clearLive(true);
     this.clearPredLayer();
+    this.liveMischen(false);
     if (d && commit) this.commitStroke(d, tUp);
   }
 
@@ -2055,8 +2130,9 @@ export class InkSurface {
   }
 
   /**
-   * Zeichnet die Striche der Auswahl einmal in `zugBild`, wie sie jetzt auf dem Bildschirm stehen, nur den Teil, der zu sehen ist. Gibt
-   * das Rechteck der Seite zurück, das das Bild zeigt, `null`, wenn nichts von der Auswahl zu sehen ist.
+   * Zeichnet die Striche der Auswahl einmal in `zugBild`, wie sie jetzt auf dem Bildschirm stehen, nur den Teil, der zu sehen ist: erst
+   * ihre Markierungen, dann ihre Schrift (`markerZuerst`). Gibt das Rechteck der Seite zurück, das das Bild zeigt, `null`, wenn nichts
+   * von der Auswahl zu sehen ist.
    */
   private zugBildMalen(a: { ids: string[]; box: Box }): Box | null {
     const { dpr, view } = this;
@@ -2073,7 +2149,7 @@ export class InkSurface {
     const ctx = context(bild);
     ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * view.x - links, dpr * view.y - oben);
     const dabei = new Set(a.ids);
-    for (const s of this.strokes) if (dabei.has(s.id)) this.drawStroke(ctx, s);
+    for (const s of markerZuerst(this.strokes.filter((x) => dabei.has(x.id)))) this.drawStroke(ctx, s);
     const lo = this.toPage(links / dpr, oben / dpr);
     const hi = this.toPage(rechts / dpr, unten / dpr);
     return [lo.x, lo.y, hi.x, hi.y];

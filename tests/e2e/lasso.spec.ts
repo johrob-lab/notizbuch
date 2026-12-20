@@ -102,7 +102,7 @@ const abgelegt = (page: Page) =>
 test('the lasso sits right of the eraser, shows no colours or widths and writes nothing', async ({ page }) => {
   await openSeeded(page, DAY);
   const tools = page.getByRole('group', { name: 'Werkzeug' }).getByRole('button');
-  expect(await tools.evaluateAll((b) => b.map((x) => x.getAttribute('aria-label')))).toEqual(['Kugelschreiber', 'Fineliner', 'Füllfeder', 'Radierer', 'Lasso']);
+  expect(await tools.evaluateAll((b) => b.map((x) => x.getAttribute('aria-label')))).toEqual(['Kugelschreiber', 'Fineliner', 'Füllfeder', 'Textmarker', 'Radierer', 'Lasso']);
   await lasso(page);
   await expect(button(page, 'Lasso')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('group', { name: 'Farbe' })).toHaveCount(0);

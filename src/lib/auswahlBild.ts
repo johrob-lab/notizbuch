@@ -1,4 +1,5 @@
 import { auswahlBox } from '../ink/lasso';
+import { markerZuerst } from '../ink/pens';
 import { strokeMarkup } from '../ink/svg';
 import type { Stroke } from '../ink/types';
 import { IMAGE_LIMIT, TOKEN_PX, imageSize, svgImage } from '../ki/pageImage';
@@ -27,8 +28,9 @@ export function auswahlSvg(striche: readonly Stroke[]): { svg: string; w: number
   if (Math.max(w, h) > BILD_MAX_KANTE || kacheln > IMAGE_LIMIT.tokens) {
     ({ w, h } = imageSize(breite, hoehe, { longEdge: BILD_MAX_KANTE, tokens: IMAGE_LIMIT.tokens }));
   }
-  // Der Bleistift kommt ohne Körnung voll deckend, sonst wären seine Striche im Bild löchrig.
-  const innen = striche.map((s) => strokeMarkup(s).replace(KOERNUNG, '')).join('');
+  // Der Bleistift kommt ohne Körnung voll deckend, sonst wären seine Striche im Bild löchrig. Die Markierungen kommen vor die Schrift
+  // (`markerZuerst`): Wie auf der Seite liegt ein Textmarker unter ihr.
+  const innen = markerZuerst(striche).map((s) => strokeMarkup(s).replace(KOERNUNG, '')).join('');
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${breite} ${hoehe}" width="${w}" height="${h}">` +
     `<rect x="${x}" y="${y}" width="${breite}" height="${hoehe}" fill="#ffffff"/>${innen}</svg>`;
