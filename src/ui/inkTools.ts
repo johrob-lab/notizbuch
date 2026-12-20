@@ -1,6 +1,6 @@
 import type { GestureFilter } from '../ink/gestures';
 import type { PenKind } from '../ink/pens';
-import { INK, type InkColor, type WidthName } from '../ink/types';
+import { INK, MARKER, type InkColor, type MarkerColor, type MarkerWidth, type WidthName } from '../ink/types';
 import { todayVienna } from '../lib/dates';
 import type { EraserMode, EraserSize } from '../lib/settings';
 import { fuellerPanel, type ButtonRect } from './FuellerPanel';
@@ -31,7 +31,7 @@ export type InkToolsOptions = {
   pruefen?: Pick<PruefenHooks, 'an' | 'pause' | 'umschalten'>;
 };
 
-export type Choose = { tool(t: Tool): void; pen(p: PenKind, from?: ButtonRect): void; color(c: InkColor): void; width(w: WidthName): void; eraserSize(s: EraserSize): void; eraserMode(m: EraserMode): void };
+export type Choose = { tool(t: Tool): void; pen(p: PenKind, from?: ButtonRect): void; color(c: InkColor): void; width(w: WidthName): void; markerColor(c: MarkerColor): void; markerWidth(w: MarkerWidth): void; eraserSize(s: EraserSize): void; eraserMode(m: EraserMode): void };
 
 /** Rad, Lasche und der einfache Schnellwechsel haben dieselben Angaben. */
 export type QuickProps = { tool: Tool; pen: PenKind; farbe: string; partial: boolean; pos?: [number, number]; filter: GestureFilter; onToggle(): void; onMove(pos: [number, number]): void };
@@ -59,6 +59,9 @@ export function inkTools(o: InkToolsOptions): InkTools {
   const chooseWidth = (w: WidthName) => {
     setInkPrefs({ width: w, tool: 'pen' });
   };
+  // Wer Farbe oder Breite des Textmarkers wählt, will mit ihm markieren: Er ist dann der Stift.
+  const chooseMarkerColor = (c: MarkerColor) => setInkPrefs({ markerColor: c, tool: 'pen', pen: 'textmarker' });
+  const chooseMarkerWidth = (w: MarkerWidth) => setInkPrefs({ markerWidth: w, tool: 'pen', pen: 'textmarker' });
   const chooseEraserSize = (size: EraserSize) => setInkPrefs({ eraserSize: size, tool: 'eraser' });
   const chooseEraserMode = (mode: EraserMode) => setInkPrefs({ eraserMode: mode, tool: 'eraser' });
 
@@ -73,6 +76,10 @@ export function inkTools(o: InkToolsOptions): InkTools {
         return chooseColor(a.color);
       case 'width':
         return chooseWidth(a.width);
+      case 'markerColor':
+        return chooseMarkerColor(a.color);
+      case 'markerWidth':
+        return chooseMarkerWidth(a.width);
       case 'eraserSize':
         return chooseEraserSize(a.size);
       case 'eraserMode':
@@ -121,7 +128,7 @@ export function inkTools(o: InkToolsOptions): InkTools {
   const quick: QuickProps = {
     tool,
     pen,
-    farbe: INK[inkPrefs.value.color],
+    farbe: pen === 'textmarker' ? MARKER[inkPrefs.value.markerColor] : INK[inkPrefs.value.color],
     partial: eraserMode === 'stueck',
     pos: o.quickSwitchPos,
     filter: o.filter,
@@ -129,5 +136,5 @@ export function inkTools(o: InkToolsOptions): InkTools {
     onMove: o.onQuickSwitchMove ?? (() => {}),
   };
 
-  return { choose: { tool: chooseTool, pen: choosePen, color: chooseColor, width: chooseWidth, eraserSize: chooseEraserSize, eraserMode: chooseEraserMode }, runAction, actions, quick };
+  return { choose: { tool: chooseTool, pen: choosePen, color: chooseColor, width: chooseWidth, markerColor: chooseMarkerColor, markerWidth: chooseMarkerWidth, eraserSize: chooseEraserSize, eraserMode: chooseEraserMode }, runAction, actions, quick };
 }

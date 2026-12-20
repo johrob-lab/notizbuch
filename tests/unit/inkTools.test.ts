@@ -218,3 +218,16 @@ test('the quick switch goes back to the last pen', () => {
   expect(inkPrefs.value).toMatchObject({ tool: 'pen', pen: 'bleistift' });
   expect(inkTools(o).quick.pen).toBe('bleistift');
 });
+
+test('choosing a marker colour or width makes the highlighter the pen and leaves the ink alone', () => {
+  const { o } = setup();
+  inkPrefs.value = { ...DEFAULT_INK, tool: 'eraser', color: 'rot' };
+  inkTools(o).choose.markerColor('rosa');
+  expect(inkPrefs.value).toMatchObject({ tool: 'pen', pen: 'textmarker', markerColor: 'rosa', color: 'rot', width: 'mittel' });
+  inkPrefs.value = { ...DEFAULT_INK, tool: 'lasso' };
+  inkTools(o).choose.markerWidth('breit');
+  expect(inkPrefs.value).toMatchObject({ tool: 'pen', pen: 'textmarker', markerWidth: 'breit' });
+  inkTools(o).runAction({ kind: 'markerColor', color: 'orange' });
+  expect(inkPrefs.value.markerColor).toBe('orange');
+  expect(inkTools(o).quick.farbe).toBe('#ff9a3c');
+});

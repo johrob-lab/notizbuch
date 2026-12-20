@@ -2,12 +2,12 @@ import type { ComponentChildren } from 'preact';
 import { useRef } from 'preact/hooks';
 import type { GestureFilter } from '../ink/gestures';
 import { PEN_CHOICES, PEN_NAMES, type PenKind } from '../ink/pens';
-import { INK, type InkColor, type WidthName } from '../ink/types';
+import { INK, MARKER, type InkColor, type MarkerColor, type MarkerWidth, type WidthName } from '../ink/types';
 import type { EraserMode, EraserSize } from '../lib/settings';
 import type { ButtonRect } from './FuellerPanel';
 import { PEN_ART, StiftBild } from './StiftBild';
 import { useLeistenKnopf, type Pressable } from './pointerBits';
-import { COLORS, ERASER_MODES, ERASER_SIZES, WIDTHS, mm, type Tool } from './toolChoices';
+import { COLORS, ERASER_MODES, ERASER_SIZES, MARKER_BREITEN, MARKER_FARBEN, WIDTHS, markerMm, mm, type Tool } from './toolChoices';
 
 export type { Tool };
 
@@ -16,6 +16,9 @@ type Props = {
   pen: PenKind;
   color: InkColor;
   width: WidthName;
+  /** Farbe und Breite des Textmarkers: Sie zeigt die Leiste, solange er der gewählte Stift ist. */
+  markerColor: MarkerColor;
+  markerWidth: MarkerWidth;
   canUndo: boolean;
   canRedo: boolean;
   eraserSize: EraserSize;
@@ -29,6 +32,8 @@ type Props = {
   onEraserMode(mode: EraserMode): void;
   onColor(color: InkColor): void;
   onWidth(width: WidthName): void;
+  onMarkerColor(color: MarkerColor): void;
+  onMarkerWidth(width: MarkerWidth): void;
   onUndo(): void;
   onRedo(): void;
   /**
@@ -109,7 +114,7 @@ export function Toolbar(p: Props) {
               title={PEN_NAMES[k]}
               {...knopf({ key: `stift-${k}`, run: () => stiftWaehlen(k) })}
             >
-              <StiftBild art={PEN_ART[k]} farbe={INK[p.color]} gewaehlt={chosen} />
+              <StiftBild art={PEN_ART[k]} farbe={k === 'textmarker' ? MARKER[p.markerColor] : INK[p.color]} gewaehlt={chosen} />
             </button>
           );
         })}
@@ -166,6 +171,40 @@ export function Toolbar(p: Props) {
               >
                 <span class="lang">{m.name}</span>
                 <span class="kurz">{m.kurz}</span>
+              </button>
+            ))}
+          </Group>
+        </>
+      ) : p.pen === 'textmarker' ? (
+        <>
+          <Group label="Farbe">
+            {MARKER_FARBEN.map((c) => (
+              <button
+                key={c.id}
+                class="tb swatch"
+                type="button"
+                aria-pressed={p.markerColor === c.id}
+                aria-label={c.label}
+                title={c.label}
+                {...knopf({ key: `marker-farbe-${c.id}`, run: () => p.onMarkerColor(c.id) })}
+              >
+                <span style={{ background: MARKER[c.id] }} />
+              </button>
+            ))}
+          </Group>
+          <div class="sep" aria-hidden="true" />
+          <Group label="Breite">
+            {MARKER_BREITEN.map((w) => (
+              <button
+                key={w.id}
+                class="tb"
+                type="button"
+                aria-pressed={p.markerWidth === w.id}
+                aria-label={`${w.name} (${markerMm(w.id)})`}
+                title={`${w.name} (${markerMm(w.id)})`}
+                {...knopf({ key: `marker-breite-${w.id}`, run: () => p.onMarkerWidth(w.id) })}
+              >
+                <span class="dot" style={{ width: `${w.dot}px`, height: `${w.dot}px`, background: MARKER[p.markerColor] }} />
               </button>
             ))}
           </Group>

@@ -334,7 +334,7 @@ export function PageView(p: Props) {
     if (phase === 'zuNeu') checkForUpdate();
   }, [phase]);
   // Die Werkzeugwahl gilt für alle Seiten (siehe `inkPrefs`): Wer radiert und weiterblättert, radiert weiter.
-  const { tool, pen: chosenPen, color, width, eraserSize, eraserMode } = inkPrefs.value;
+  const { tool, pen: chosenPen, color, width, markerColor, markerWidth, eraserSize, eraserMode } = inkPrefs.value;
   const [history, setHistory] = useState<Historie>({ canUndo: false, canRedo: false });
   const [saveFailed, setSaveFailed] = useState(false);
   const [meterText, setMeterText] = useState('');
@@ -497,6 +497,7 @@ export function PageView(p: Props) {
       view.setPen(chosen.pen);
       view.setColor(chosen.color);
       view.setWidth(chosen.width);
+      view.setMarker(chosen.markerColor, chosen.markerWidth);
       view.setEraser(chosen.eraserSize, chosen.eraserMode);
       view.setScribble(chosen.scribble);
       view.setFueller(chosen.fueller);
@@ -844,6 +845,8 @@ export function PageView(p: Props) {
               pen={chosenPen}
               color={color}
               width={width}
+              markerColor={markerColor}
+              markerWidth={markerWidth}
               canUndo={history.canUndo}
               canRedo={history.canRedo}
               eraserSize={eraserSize}
@@ -855,6 +858,8 @@ export function PageView(p: Props) {
               onEraserMode={ink.choose.eraserMode}
               onColor={ink.choose.color}
               onWidth={ink.choose.width}
+              onMarkerColor={ink.choose.markerColor}
+              onMarkerWidth={ink.choose.markerWidth}
               onUndo={() => surface.current?.undo()}
               onRedo={() => surface.current?.redo()}
               onFit={() => surface.current?.zoomToFit()}

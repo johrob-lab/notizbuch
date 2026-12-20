@@ -33,7 +33,7 @@ test('the tool buttons are 38 wide and 52 tall and reach the bottom of the bar',
       return { y: r.y, width: r.width, height: r.height };
     }),
   );
-  expect(boxes).toHaveLength(5);
+  expect(boxes).toHaveLength(6);
   for (const b of boxes) {
     expect(b.width).toBe(38);
     expect(b.height).toBe(52);
@@ -62,7 +62,7 @@ test.describe('on the iPad 11 inch in portrait', () => {
     await expect(page.locator('.frag-claude')).toBeVisible();
     await expect(page.locator('.pruefen')).toBeVisible();
     const height = () => page.locator('.leiste').evaluate((el) => el.getBoundingClientRect().height);
-    for (const label of ['Kugelschreiber', 'Füllfeder', 'Radierer', 'Lasso']) {
+    for (const label of ['Kugelschreiber', 'Füllfeder', 'Textmarker', 'Radierer', 'Lasso']) {
       await tool(page, label).click();
       expect(await height(), label).toBe(61);
     }

@@ -133,3 +133,15 @@ test('eine Wahl, die beim Wechsel des Repositorys noch aufs Speichern wartet, bl
   await vi.advanceTimersByTimeAsync(500);
   await vi.waitFor(async () => expect(await loadSettings(store)).toMatchObject({ repo: 'muster/vault-neu', ink: { color: 'rot' } }));
 });
+
+test('keeps marker colour and width, unknown values fall back', () => {
+  initInkPrefs({ ...settings, ink: { pen: 'textmarker', markerColor: 'lila', markerWidth: 'riesig' } as never });
+  expect(inkPrefs.value.pen).toBe('textmarker');
+  expect(inkPrefs.value.markerColor).toBe('gelb');
+  expect(inkPrefs.value.markerWidth).toBe('mittel');
+  initInkPrefs({ ...settings, ink: { markerColor: 'rosa', markerWidth: 'breit' } as never });
+  expect(inkPrefs.value.markerColor).toBe('rosa');
+  expect(inkPrefs.value.markerWidth).toBe('breit');
+  expect(DEFAULT_INK.markerColor).toBe('gelb');
+  expect(DEFAULT_INK.markerWidth).toBe('mittel');
+});

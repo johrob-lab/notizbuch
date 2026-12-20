@@ -46,6 +46,8 @@ const inkWith = (fueller: FuellerSettings, chosen: PenKind = 'fueller'): InkPref
   pen: chosen,
   color: 'schwarz',
   width: 'mittel',
+  markerColor: 'gelb',
+  markerWidth: 'mittel',
   eraserSize: 'mittel',
   eraserMode: 'strich',
   scribble: true,

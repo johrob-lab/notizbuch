@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { INK, MARKER } from '../../src/ink/types';
 import { DEFAULT_INK } from '../../src/lib/settings';
 import { toolActions } from '../../src/ui/toolActions';
 
@@ -8,16 +9,16 @@ const base = { ink, canWrite: true, canUndo: true, canRedo: false, canBack: true
 test('pen shows colours and widths inside, everything else outside', () => {
   const { inner, outer } = toolActions(base);
   expect(inner.map((b) => b.label)).toEqual(['Schwarz', 'Blau', 'Rot (offen)', 'Grün (erledigt)', 'Fein (0,1 mm)', 'Mittel (0,2 mm)', 'Breit (0,4 mm)']);
-  expect(outer.map((b) => b.label)).toEqual(['Kugelschreiber', 'Fineliner', 'Füllfeder', 'Radierer', 'Lasso', 'Rückgängig', 'Wiederholen', 'Voriger Tag', 'Heute', 'Nächster Tag', 'Ganze Seite', 'Vollbild aus']);
+  expect(outer.map((b) => b.label)).toEqual(['Kugelschreiber', 'Fineliner', 'Füllfeder', 'Textmarker', 'Radierer', 'Lasso', 'Rückgängig', 'Wiederholen', 'Voriger Tag', 'Heute', 'Nächster Tag', 'Ganze Seite', 'Vollbild aus']);
   expect(inner.find((b) => b.label === 'Schwarz')!.pressed).toBe(true);
   expect(outer.find((b) => b.label === 'Wiederholen')!.disabled).toBe(true);
   expect(outer.filter((b) => b.keepsOpen).map((b) => b.label)).toEqual(['Rückgängig', 'Wiederholen']);
 });
 
-test('there are three pens, the eraser and the lasso, and the chosen pen is pressed', () => {
+test('there are four pens, the eraser and the lasso, and the chosen pen is pressed', () => {
   const { outer } = toolActions({ ...base, ink: { ...ink, pen: 'fueller' } });
-  expect(outer.slice(0, 5).map((b) => b.key)).toEqual(['pen:kugel', 'pen:fineliner', 'pen:fueller', 'tool:eraser', 'tool:lasso']);
-  expect(outer).toHaveLength(12);
+  expect(outer.slice(0, 6).map((b) => b.key)).toEqual(['pen:kugel', 'pen:fineliner', 'pen:fueller', 'pen:textmarker', 'tool:eraser', 'tool:lasso']);
+  expect(outer).toHaveLength(13);
   expect(outer.slice(0, 3).map((b) => b.action)).toEqual([
     { kind: 'pen', pen: 'kugel' },
     { kind: 'pen', pen: 'fineliner' },
@@ -89,4 +90,23 @@ test('a paused Prüfen says why in its title', () => {
   const all = toolActions({ ...base, canAsk: true, pruefenAn: true, pruefenPause: 'Pause' });
   const keys = [...all.inner, ...all.outer].map((b) => b.key);
   expect(new Set(keys).size).toBe(keys.length);
+});
+
+test('with the highlighter the inner buttons are its four colours and three widths', () => {
+  const { inner } = toolActions({ ...base, ink: { ...ink, pen: 'textmarker', markerColor: 'rosa', markerWidth: 'breit' } });
+  expect(inner.map((b) => b.key)).toEqual([
+    'markerColor:gelb', 'markerColor:hellgruen', 'markerColor:rosa', 'markerColor:orange', 'markerWidth:schmal', 'markerWidth:mittel', 'markerWidth:breit',
+  ]);
+  expect(inner.map((b) => b.label)).toEqual(['Gelb', 'Grün', 'Rosa', 'Orange', 'Schmal (3 mm)', 'Mittel (4,5 mm)', 'Breit (6 mm)']);
+  expect(inner.map((b) => b.group)).toEqual(['farbe', 'farbe', 'farbe', 'farbe', 'breite', 'breite', 'breite']);
+  expect(inner.filter((b) => b.pressed).map((b) => b.key)).toEqual(['markerColor:rosa', 'markerWidth:breit']);
+  // Mit dem Radierer gilt weiter dessen Wahl, auch wenn der Textmarker der Stift ist.
+  expect(toolActions({ ...base, ink: { ...ink, pen: 'textmarker', tool: 'eraser' } }).inner.map((b) => b.key)[0]).toBe('eraserSize:klein');
+});
+
+test('the pens come in order with the highlighter fourth, each with its colour', () => {
+  const { outer } = toolActions({ ...base, ink: { ...ink, color: 'blau' } });
+  expect(outer.slice(0, 6).map((b) => b.key)).toEqual(['pen:kugel', 'pen:fineliner', 'pen:fueller', 'pen:textmarker', 'tool:eraser', 'tool:lasso']);
+  expect(outer.find((b) => b.key === 'pen:textmarker')!.farbe).toBe(MARKER.gelb);
+  expect(outer.find((b) => b.key === 'pen:kugel')!.farbe).toBe(INK.blau);
 });

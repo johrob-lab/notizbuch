@@ -51,6 +51,7 @@ import type { EraserMode, EraserSize } from '../lib/settings';
 import {
   INK,
   hexOf,
+  MARKER_WIDTH_MM,
   MM,
   PAGE_H,
   PAGE_W,
@@ -59,6 +60,8 @@ import {
   type Bestaetigung,
   type FieldBox,
   type InkColor,
+  type MarkerColor,
+  type MarkerWidth,
   type Page,
   type Pt,
   type Stroke,
@@ -413,6 +416,9 @@ export class InkSurface {
   private pen: PenKind = 'kugel';
   private color: InkColor = 'schwarz';
   private widthMm = WIDTH_MM.mittel;
+  /** Farbe und Breite des Textmarkers für die nächsten Striche, unabhängig von `color` und `widthMm`. */
+  private markerColor: MarkerColor = 'gelb';
+  private markerWidthMm = MARKER_WIDTH_MM.mittel;
   private eraserPx = ERASER_PX.mittel;
   private eraserMode: EraserMode = 'strich';
   private scribble = true;
@@ -680,6 +686,12 @@ export class InkSurface {
 
   setWidth(w: WidthName): void {
     this.widthMm = WIDTH_MM[w];
+  }
+
+  /** Farbe und Breite des Textmarkers für die nächsten Striche. Ein Strich, der gerade entsteht, bleibt bei seinen. */
+  setMarker(c: MarkerColor, w: MarkerWidth): void {
+    this.markerColor = c;
+    this.markerWidthMm = MARKER_WIDTH_MM[w];
   }
 
   /** Kritzeln über Geschriebenem löscht es (an) oder bleibt ein Strich (aus). */
@@ -1518,8 +1530,8 @@ export class InkSurface {
   private newBuilder(pen: PenKind): StrokeBuilder {
     return new StrokeBuilder({
       pen,
-      color: this.color,
-      widthMm: this.widthMm,
+      color: pen === 'textmarker' ? this.markerColor : this.color,
+      widthMm: pen === 'textmarker' ? this.markerWidthMm : this.widthMm,
       // Die Glättung aus den Einstellungen. Die Füllfeder glättet stattdessen mit ihrer Strich-Stabilisierung (aus `fueller` und `pxUnit`).
       sigma: this.opts.sigma,
       t: Date.now(),

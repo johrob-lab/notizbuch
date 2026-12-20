@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { GestureFilter } from '../ink/gestures';
-import { INK } from '../ink/types';
+import { INK, MARKER } from '../ink/types';
 import { RING, ringLayout, type Pt } from './ringLayout';
 import type { ActionButton, ToolAction } from './toolActions';
-import { ERASER_SIZES, WIDTHS } from './toolChoices';
+import { ERASER_SIZES, MARKER_BREITEN, WIDTHS } from './toolChoices';
 import { capturePointer, untilLifted, useActivation } from './pointerBits';
 import { StiftBild, PEN_ART } from './StiftBild';
 import { Icon } from './Toolbar';
@@ -39,6 +39,12 @@ export function ActionFace({ action, farbe }: { action: ToolAction; farbe?: stri
     case 'width': {
       const dot = WIDTHS.find((w) => w.id === action.width)?.dot ?? 5;
       return <span class="dot" style={{ width: `${dot}px`, height: `${dot}px` }} />;
+    }
+    case 'markerColor':
+      return <span class="farbe" style={{ background: MARKER[action.color] }} />;
+    case 'markerWidth': {
+      const dot = MARKER_BREITEN.find((w) => w.id === action.width)?.dot ?? 12;
+      return <span class="dot" style={{ width: `${dot}px`, height: `${dot}px`, background: farbe }} />;
     }
     case 'eraserSize': {
       const dot = ERASER_SIZES.find((z) => z.id === action.size)?.dot ?? 11;
