@@ -104,6 +104,19 @@ test('zeitplanSchluessel', () => {
   expect(zeitplanSchluessel(strich('a', 10, 20, 30, 45), [feld])).toBeNull();
 });
 
+test('a highlight belongs to no line and has no schedule key', () => {
+  // Gelb, mittel (4,5 mm, 27 breit) quer über die Schrift in Zeile 0. Als Schrift läge sie in derselben Zeile.
+  const marker: Stroke = { ...strich('marker', 5, 122, 60, 122), tool: 'textmarker', color: 'gelb', widthMm: 4.5, w: 27 };
+  marker.pts = marker.pts.map((p) => ({ ...p, w: 27 }));
+  const schrift = strich('schrift', 10, 110, 30, 135);
+  const z = zeilenVon([marker, schrift], [feld]);
+  expect(z).toHaveLength(1);
+  expect(z[0].striche).toEqual(['schrift']);
+  expect(z[0].woerter.map((w) => w.striche)).toEqual([['schrift']]);
+  expect(zeilenVon([marker], [feld])).toEqual([]);
+  expect(zeitplanSchluessel(marker, [feld])).toBeNull();
+});
+
 test('ein Komma unter der Grundlinie gehört zur Zeile darüber', () => {
   // Wortstriche im Band 0 (Linien bei 100 und 142), das Komma 6 breit und 8 hoch bei y 141, sein Band wäre das darunter.
   const z = zeilenVon([strich('a', 10, 110, 30, 136), strich('b', 33, 112, 50, 136), strich('k', 55, 141, 61, 149)], [feld]);

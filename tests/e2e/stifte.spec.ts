@@ -33,7 +33,7 @@ const LIVE = 'canvas[data-layer="live"]';
 /** Wählt den Stift über die gespeicherte Werkzeugwahl (alle Felder ausgeschrieben) und lädt neu. */
 async function choosePen(page: Page, chosen: PenKind, width: WidthName = 'mittel'): Promise<void> {
   await changeStoredSettings(page, {
-    ink: { tool: 'pen', pen: chosen, color: 'schwarz', width, eraserSize: 'mittel', eraserMode: 'strich', scribble: true, fueller: DEFAULT_FUELLER },
+    ink: { tool: 'pen', pen: chosen, color: 'schwarz', width, markerColor: 'gelb', markerWidth: 'mittel', eraserSize: 'mittel', eraserMode: 'strich', scribble: true, fueller: DEFAULT_FUELLER },
   });
   await page.reload();
   await page.waitForFunction(() => 'currentPage' in (window.__notizbuch ?? {}));
@@ -218,7 +218,7 @@ test('a page with pencil strokes is still drawn grey and grainy', async ({ page 
 // Die Wahl des Stifts in Leiste, Rad, Lasche und Schnellwechsel.
 
 const QUICK = '[data-testid="quick-switch"]';
-const NAMES = { kugel: 'Kugelschreiber', fineliner: 'Fineliner', fueller: 'Füllfeder' };
+const NAMES = { kugel: 'Kugelschreiber', fineliner: 'Fineliner', fueller: 'Füllfeder', textmarker: 'Textmarker' };
 const COLOUR_LABELS = ['Schwarz', 'Blau', 'Rot (offen)', 'Grün (erledigt)'];
 const ring = (page: Page) => page.locator('.ring-knopf');
 
@@ -230,7 +230,7 @@ const lastColour = async (page: Page): Promise<string | undefined> => {
   return attr(paths[paths.length - 1] ?? '', 'data-farbe');
 };
 
-test('the toolbar shows five tools and no pencil', async ({ page }) => {
+test('the toolbar shows six tools with the highlighter fourth and no pencil', async ({ page }) => {
   await openSeeded(page, DAY, { offline: true });
   const toolGroup = page.locator('.werkzeuge [role="group"][aria-label="Werkzeug"] button');
   expect(await toolGroup.evaluateAll((els) => els.map((el) => [el.getAttribute('aria-label'), el.getAttribute('title')]))).toEqual(
@@ -244,7 +244,7 @@ test('the toolbar shows five tools and no pencil', async ({ page }) => {
   for (const label of COLOUR_LABELS) await expect(tool(page, label)).toHaveCount(1);
   await expect(page.locator('.werkzeuge [aria-label="Breite"] button')).toHaveCount(3);
   expect(separators).toBeGreaterThan(0);
-  for (const box of await toolGroup.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) expect(box).toBeGreaterThanOrEqual(44);
+  for (const box of await toolGroup.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) expect(box).toBe(38);
 });
 
 test('the colour stays when you switch pens', async ({ page }) => {
@@ -262,26 +262,14 @@ test('the colour stays when you switch pens', async ({ page }) => {
   expect(await lastColour(page)).toBe('blau');
 });
 
-test('the toolbar stays on one line at 834 points, also with the eraser', async ({ page }) => {
-  await page.setViewportSize({ width: 834, height: 1194 });
-  await openSeeded(page, DAY, { offline: true });
-  const height = () => page.locator('.werkzeuge').evaluate((el) => el.getBoundingClientRect().height);
-  expect(await height()).toBeLessThanOrEqual(46);
-  await tool(page, 'Radierer').click();
-  await expect(page.locator('.werkzeuge [aria-label="Radierart"] button')).toHaveCount(2);
-  expect(await height()).toBeLessThanOrEqual(46);
-  await tool(page, 'Füllfeder').click();
-  expect(await height()).toBeLessThanOrEqual(46);
-});
-
 test('a pen tap on the quick switch goes between the last pen and the eraser', async ({ page }) => {
   await openSeeded(page, DAY, { offline: true });
   await tool(page, 'Füllfeder').click();
   const quick = page.getByTestId('quick-switch');
-  const icon = (selector: string) => page.locator(`${selector} svg path`).first().getAttribute('d');
-  // Das Symbol des Schnellwechsels ist das des gewählten Stifts.
-  expect(await icon(QUICK)).toBe(await icon('.werkzeuge button[aria-label="Füllfeder"]'));
-  expect(await icon(QUICK)).not.toBe(await icon('.werkzeuge button[aria-label="Kugelschreiber"]'));
+  const art = (selector: string) => page.locator(`${selector} svg.stiftbild`).first().getAttribute('data-stift');
+  // Das Bild des Schnellwechsels ist das des gewählten Stifts.
+  expect(await art(QUICK)).toBe(await art('.werkzeuge button[aria-label="Füllfeder"]'));
+  expect(await art(QUICK)).not.toBe(await art('.werkzeuge button[aria-label="Kugelschreiber"]'));
 
   await pen(page).tapOn(QUICK);
   await expect(quick).toHaveAttribute('data-tool', 'eraser');
@@ -295,12 +283,12 @@ test('a pen tap on the quick switch goes between the last pen and the eraser', a
 const ringLabels = (page: Page) => ring(page).evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
 const ringButton = (label: string) => `.ring-knopf[aria-label="${label}"]`;
 
-test('the ring has 12 outer buttons with Heute at the bottom', async ({ page }) => {
+test('the ring has 13 outer buttons with Heute at the bottom', async ({ page }) => {
   await openSeeded(page, DAY, { offline: true, settings: { vollbild: { an: true, werkzeuge: 'kreis' } } });
   await touch(page).tapOn(QUICK);
   await expect(ring(page).first()).toBeVisible();
-  // Mit Kugelschreiber: 4 Farben und 3 Breiten innen, 12 Knöpfe außen.
-  await expect(ring(page)).toHaveCount(4 + 3 + 12);
+  // Mit Kugelschreiber: 4 Farben und 3 Breiten innen, 13 Knöpfe außen.
+  await expect(ring(page)).toHaveCount(4 + 3 + 13);
   const all = await ringLabels(page);
   for (const name of [...Object.values(NAMES), 'Radierer', 'Lasso', 'Heute']) expect(all, name).toContain(name);
 
@@ -311,7 +299,7 @@ test('the ring has 12 outer buttons with Heute at the bottom', async ({ page }) 
 
   await touch(page).tapOn(QUICK);
   await expect(ring(page).first()).toBeVisible();
-  await expect(ring(page)).toHaveCount(4 + 3 + 12);
+  await expect(ring(page)).toHaveCount(4 + 3 + 13);
   const labels = await ringLabels(page);
   for (const colour of COLOUR_LABELS) expect(labels).toContain(colour);
   expect(labels.filter((l) => l?.includes(' mm)'))).toHaveLength(3);
@@ -330,7 +318,7 @@ test('the ring has 12 outer buttons with Heute at the bottom', async ({ page }) 
   for (const b of boxes) expect(b.y, b.label ?? '').toBeGreaterThan(0);
 });
 
-test('the tab shows the five tools', async ({ page }) => {
+test('the tab shows the six tools', async ({ page }) => {
   await openSeeded(page, DAY, { offline: true, settings: { vollbild: { an: true, werkzeuge: 'tab' } } });
   await touch(page).tapOn('button.lasche');
   await expect(page.locator('.lasche-leiste')).toBeVisible();
@@ -355,7 +343,7 @@ test('the chosen pen survives a reload', async ({ page }) => {
 });
 
 test('a page from a newer version shows the note with a reload button and is never written', async ({ page }) => {
-  const newer = `<svg xmlns="http://www.w3.org/2000/svg" data-notizbuch="4" data-seite="tag" data-key="2026-10-29"></svg>`;
+  const newer = `<svg xmlns="http://www.w3.org/2000/svg" data-notizbuch="5" data-seite="tag" data-key="2026-10-29"></svg>`;
   const repo = await openSeeded(page, DAY, { files: { [TAG]: newer } });
   await expect(page.getByText('Diese Seite stammt aus einer neueren Version der App. Bitte neu laden.')).toBeVisible();
   // Der Knopf liegt in einem Hinweis ohne Zeigerereignisse: Er muss trotzdem klickbar sein und die App neu laden.

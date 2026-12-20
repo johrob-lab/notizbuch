@@ -33,6 +33,15 @@ test('auswahlSvg draws only the given strokes', () => {
   expect(strokeMarkup(c)).toContain('#c62828');
 });
 
+test('the selection image puts highlights before the writing', () => {
+  // Wie auf der Seite liegt die Markierung unter der Schrift, auch wenn sie später entstand und in der Auswahl hinten steht.
+  const schrift = strich('s', [[10, 30], [90, 30]]);
+  const marker = strich('m', [[20, 30], [80, 30]], { tool: 'textmarker', color: 'gelb', widthMm: 4.5, w: 27 });
+  const { svg } = auswahlSvg([schrift, marker]);
+  expect(svg.match(/<path data-id="[^"]*"/g)).toEqual(['<path data-id="m"', '<path data-id="s"']);
+  expect(svg).toContain('style="mix-blend-mode:multiply"');
+});
+
 test('auswahlSvg drops the pencil grain', () => {
   const s = strich('a', [[10, 10], [50, 50]], { tool: 'bleistift', color: 'grau' });
   expect(auswahlSvg([s]).svg).not.toMatch(/filter=|fill-opacity=/);

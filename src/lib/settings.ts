@@ -1,5 +1,5 @@
 import { DEFAULT_FUELLER, type FuellerSettings, type PenKind } from '../ink/pens';
-import type { InkColor, SMOOTHING, WidthName } from '../ink/types';
+import type { InkColor, MarkerColor, MarkerWidth, SMOOTHING, WidthName } from '../ink/types';
 import type { Store } from '../sync/store';
 import type { Day } from './dates';
 
@@ -15,6 +15,9 @@ export type InkPrefs = {
   pen: PenKind;
   color: InkColor;
   width: WidthName;
+  /** Farbe und Breite des Textmarkers: Er behält seine eigenen, unabhängig von `color` und `width` der Schreibstifte. */
+  markerColor: MarkerColor;
+  markerWidth: MarkerWidth;
   eraserSize: EraserSize;
   eraserMode: EraserMode;
   /** Kritzeln über Geschriebenem löscht es. */
@@ -28,6 +31,8 @@ export const DEFAULT_INK: InkPrefs = {
   pen: 'kugel',
   color: 'schwarz',
   width: 'mittel',
+  markerColor: 'gelb',
+  markerWidth: 'mittel',
   eraserSize: 'mittel',
   eraserMode: 'strich',
   scribble: true,

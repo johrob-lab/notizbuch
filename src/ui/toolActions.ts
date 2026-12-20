@@ -1,12 +1,13 @@
 import { PEN_CHOICES, PEN_NAMES, type PenKind } from '../ink/pens';
-import type { InkColor, WidthName } from '../ink/types';
+import { INK, MARKER, type InkColor, type MarkerColor, type MarkerWidth, type WidthName } from '../ink/types';
 import type { EraserMode, EraserSize, InkPrefs } from '../lib/settings';
-import { COLORS, ERASER_MODES, ERASER_SIZES, WIDTHS, mm, type Tool } from './toolChoices';
+import { COLORS, ERASER_MODES, ERASER_SIZES, MARKER_BREITEN, MARKER_FARBEN, WIDTHS, markerMm, mm, type Tool } from './toolChoices';
 
 // Welche Knöpfe Rad und Lasche zeigen, als reine Daten: Innen die Wahl zum Werkzeug, außen alles andere.
 
 export type ToolAction =
   | { kind: 'tool'; tool: Tool } | { kind: 'pen'; pen: PenKind } | { kind: 'color'; color: InkColor } | { kind: 'width'; width: WidthName }
+  | { kind: 'markerColor'; color: MarkerColor } | { kind: 'markerWidth'; width: MarkerWidth }
   | { kind: 'eraserSize'; size: EraserSize } | { kind: 'eraserMode'; mode: EraserMode }
   | { kind: 'undo' } | { kind: 'redo' } | { kind: 'back' } | { kind: 'today' } | { kind: 'forward' } | { kind: 'fit' } | { kind: 'ask' } | { kind: 'pruefen' }
   | { kind: 'exit' };
@@ -21,6 +22,8 @@ export type ActionButton = {
   label: string;
   pressed?: boolean;
   disabled?: boolean;
+  /** Hex für Ring und Spitze des Stiftbilds, bei den Stiften gesetzt. */
+  farbe?: string;
   /** Nach dem Tippen bleibt der Ring offen (Rückgängig und Wiederholen lassen sich mehrmals hintereinander tippen). */
   keepsOpen?: boolean;
   /**
@@ -68,6 +71,13 @@ export function toolActions(o: Options): { inner: ActionButton[]; outer: ActionB
       for (const m of ERASER_MODES) {
         inner.push({ key: `eraserMode:${m.id}`, action: { kind: 'eraserMode', mode: m.id }, group: 'radierart', label: m.name, pressed: ink.eraserMode === m.id });
       }
+    } else if (ink.tool === 'pen' && ink.pen === 'textmarker') {
+      for (const c of MARKER_FARBEN) {
+        inner.push({ key: `markerColor:${c.id}`, action: { kind: 'markerColor', color: c.id }, group: 'farbe', label: c.label, pressed: ink.markerColor === c.id });
+      }
+      for (const w of MARKER_BREITEN) {
+        inner.push({ key: `markerWidth:${w.id}`, action: { kind: 'markerWidth', width: w.id }, group: 'breite', label: `${w.name} (${markerMm(w.id)})`, pressed: ink.markerWidth === w.id, farbe: MARKER[ink.markerColor] });
+      }
     } else {
       for (const c of COLORS) {
         inner.push({ key: `color:${c.id}`, action: { kind: 'color', color: c.id }, group: 'farbe', label: c.label, pressed: ink.color === c.id });
@@ -78,7 +88,7 @@ export function toolActions(o: Options): { inner: ActionButton[]; outer: ActionB
     }
     // Die Stifte in der Reihenfolge von `PEN_CHOICES`, dann der Radierer.
     for (const pen of PEN_CHOICES) {
-      outer.push({ key: `pen:${pen}`, action: { kind: 'pen', pen }, group: 'werkzeug', label: PEN_NAMES[pen], pressed: ink.tool === 'pen' && ink.pen === pen });
+      outer.push({ key: `pen:${pen}`, action: { kind: 'pen', pen }, group: 'werkzeug', label: PEN_NAMES[pen], pressed: ink.tool === 'pen' && ink.pen === pen, farbe: pen === 'textmarker' ? MARKER[ink.markerColor] : INK[ink.color] });
     }
     outer.push(
       { key: 'tool:eraser', action: { kind: 'tool', tool: 'eraser' }, group: 'werkzeug', label: 'Radierer', pressed: ink.tool === 'eraser' },

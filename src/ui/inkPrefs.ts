@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { PEN_CHOICES, type FuellerSettings } from '../ink/pens';
-import { PALETTE, WIDTH_MM } from '../ink/types';
+import { MARKER_COLORS, MARKER_WIDTH_MM, PALETTE, WIDTH_MM } from '../ink/types';
 import { DEFAULT_INK, updateSettings, type InkPrefs, type Settings } from '../lib/settings';
 import type { Store } from '../sync/store';
 
@@ -44,6 +44,8 @@ function sanitize(raw: Partial<InkPrefs> | undefined): InkPrefs {
     pen: oneOf(r.pen, PEN_CHOICES, DEFAULT_INK.pen),
     color: oneOf(r.color, PALETTE, DEFAULT_INK.color),
     width: oneOf(r.width, Object.keys(WIDTH_MM) as InkPrefs['width'][], DEFAULT_INK.width),
+    markerColor: oneOf(r.markerColor, MARKER_COLORS, DEFAULT_INK.markerColor),
+    markerWidth: oneOf(r.markerWidth, Object.keys(MARKER_WIDTH_MM) as InkPrefs['markerWidth'][], DEFAULT_INK.markerWidth),
     eraserSize: oneOf(r.eraserSize, ['klein', 'mittel', 'gross'] as const, DEFAULT_INK.eraserSize),
     eraserMode: oneOf(r.eraserMode, ['strich', 'stueck'] as const, DEFAULT_INK.eraserMode),
     scribble: typeof r.scribble === 'boolean' ? r.scribble : DEFAULT_INK.scribble,

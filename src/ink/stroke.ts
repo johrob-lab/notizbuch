@@ -31,7 +31,7 @@ import {
 } from './pens';
 import { isShape } from './pens';
 import { arcGaussAt } from './smooth';
-import { MM, type InkColor, type Pt, type Stroke } from './types';
+import { MM, type InkColor, type MarkerColor, type Pt, type Stroke } from './types';
 
 /** Punkt zwischen `range.min` und `range.max`, `t` von 0 bis 1. */
 const lerp = (range: { min: number; max: number }, t: number): number => range.min + (range.max - range.min) * t;
@@ -104,7 +104,7 @@ export function newStrokeId(t: number): string {
 export class StrokeBuilder {
   private readonly opts: {
     pen: PenKind;
-    color: InkColor;
+    color: InkColor | MarkerColor;
     widthMm: number;
     sigma: number;
     t: number;
@@ -190,7 +190,7 @@ export class StrokeBuilder {
    */
   constructor(o: {
     pen?: PenKind;
-    color: InkColor;
+    color: InkColor | MarkerColor;
     widthMm: number;
     sigma: number;
     t: number;
@@ -298,11 +298,13 @@ export class StrokeBuilder {
     return { ...s, w: sum / n, pts };
   }
 
-  /** Breite am neuen Rohpunkt bei Kugelschreiber, Fineliner und Bleistift. `pv` ist der Druck, er wird je Punkt geglättet. */
+  /** Breite am neuen Rohpunkt bei Kugelschreiber, Fineliner, Textmarker und Bleistift. `pv` ist der Druck, er wird je Punkt geglättet. */
   private widthAt(pv: number): number {
     const ps = (this.ps = this.ps === null ? pv : this.ps * 0.7 + pv * 0.3);
     const nomW = this.nomW;
     switch (this.opts.pen) {
+      case 'textmarker':
+        return nomW; // der Marker ist überall gleich breit, der Druck wirkt nicht
       case 'fineliner':
         return nomW * FINELINER_FACTOR;
       case 'bleistift':

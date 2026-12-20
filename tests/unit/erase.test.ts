@@ -235,6 +235,17 @@ test('grazing the stroke without removing a point changes nothing', () => {
   expect(cutStroke(straight(), { x: 51.25, y: 5.5 }, 5, freshId)).toBeNull();
 });
 
+test('a piece of a highlight stays a highlight', () => {
+  // Gelb, mittel (4,5 mm, 27 breit), mitten durchradiert: Beide Stücke bleiben Textmarker mit Farbe und Breite, auch an jedem Punkt.
+  const marker: Stroke = { ...line('m', [0, 0], [100, 0], 27), tool: 'textmarker', color: 'gelb', widthMm: 4.5 };
+  const parts = cutStroke(marker, { x: 50, y: 0 }, 5, freshId)!;
+  expect(parts).toHaveLength(2);
+  for (const p of parts) {
+    expect(p).toMatchObject({ tool: 'textmarker', color: 'gelb', widthMm: 4.5, w: 27, t: 1 });
+    expect(p.pts.every((q) => q.w === 27)).toBe(true);
+  }
+});
+
 // ---------- Radieren nach der Breite an jeder Stelle (Füllfeder, Bleistift) ----------
 
 /** Gerade von (0, 0) nach (100, 0) mit 11 Punkten, die Breite steigt gleichmäßig von 1 auf 12. */

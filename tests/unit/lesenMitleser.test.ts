@@ -2102,3 +2102,25 @@ test('a line built anew from the open page goes once while the engine lags behin
   expect(bilder).toEqual(['a b', 'a b1']);
   expect(m.zeilen(PFAD).value.map((z) => z.schluessel)).toEqual(['a b1']);
 });
+
+test('a highlight starts no reading and stays out of the line image', async () => {
+  const { m, aufrufe, bilder } = await mitleser();
+  const s = seite(m);
+  await vi.advanceTimersByTimeAsync(1000);
+  // Gelb, mittel (4,5 mm, 27 breit) quer über Zeile 0, dort, wo gleich „a“ entsteht.
+  const marker: Stroke = { ...strich('m', 0), tool: 'textmarker', color: 'gelb', widthMm: 4.5, w: 27, pts: [{ x: 0, y: 121, w: 27 }, { x: 60, y: 121, w: 27 }] };
+  s.schreibe(marker);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await ruhig();
+  expect(aufrufe).toHaveLength(0);
+  // Eine Markierung ist keine Schrift: Sie verlängert auch den Zeitraum nicht, in dem „Prüfen“ an war.
+  expect(await speicher.zeitraeume()).toEqual([{ von: START.getTime(), bis: START.getTime() }]);
+  const a = strich('a', 0);
+  s.schreibe(a);
+  await vi.advanceTimersByTimeAsync(LESEN.ruheMs);
+  await bis(() => aufrufe.length === 1);
+  expect(linie(aufrufe[0])).toBe('a');
+  expect(bilder).toEqual(['a']);
+  await bis(() => m.zeilen(PFAD).value.length === 1);
+  expect(m.zeilen(PFAD).value[0]).toMatchObject({ schluessel: 'a', striche: ['a'], box: strichBox(a), woerter: ['a'] });
+});

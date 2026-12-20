@@ -1675,3 +1675,15 @@ test('the stabilisation also calms the edges', () => {
   expect(values[2]).toBeLessThanOrEqual(0.75 * before);
   expect(values[3]).toBeLessThanOrEqual(0.5 * before);
 });
+
+test('the highlighter keeps its width whatever the pressure', () => {
+  for (const pressure of [0.1, 1.0]) {
+    const b = new StrokeBuilder({ pen: 'textmarker', color: 'gelb', widthMm: 4.5, sigma: 1.6, t: 1, minDist: 0.6 });
+    for (let i = 0; i < 10; i++) b.add(10 + i * 5, 20, pressure);
+    const s = b.stroke();
+    expect(s.tool).toBe('textmarker');
+    expect(s.color).toBe('gelb');
+    expect(s.pts.every((p) => p.w === 27)).toBe(true);
+    expect(s.w).toBe(27);
+  }
+});

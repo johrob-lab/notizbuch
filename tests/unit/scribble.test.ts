@@ -121,3 +121,11 @@ test('a scribble over fountain pen and pencil writing removes it', () => {
   const s = strokeFrom(zig(4, 60, 20).map((p) => [p.x, p.y]), 'z');
   expect(scribbleTargets(s, [pen, pencil]).sort()).toEqual(['b', 'f']);
 });
+
+test('a scribble never takes a highlight', () => {
+  const gekritzel = strokeFrom(zig(4, 60, 20).map((p) => [p.x, p.y]), 'z');
+  const schrift = strokeFrom([[10, 10], [50, 12]], 'schrift');
+  // Gelb, mittel (4,5 mm), genau unter der Schrift: Wäre sie Schrift, nähme das Gekritzel sie mit wie das Wort darüber.
+  const marker: Stroke = { id: 'marker', tool: 'textmarker', color: 'gelb', widthMm: 4.5, t: 1, w: 27, pts: [{ x: 10, y: 10, w: 27 }, { x: 50, y: 10, w: 27 }] };
+  expect(scribbleTargets(gekritzel, [schrift, marker])).toEqual(['schrift']);
+});

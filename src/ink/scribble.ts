@@ -1,11 +1,12 @@
 import { boundsOf } from './bounds';
 import { densify } from './erase';
-import { isShape } from './pens';
+import { isShape, istSchrift } from './pens';
 import { hitStroke } from './stroke';
 import { MM, type Stroke } from './types';
 
-// Kritzeln zum Löschen: Wer mit dem Stift schnell hin und her über Geschriebenes fährt, löscht es. Hier steht nur die
-// Rechnung: ob ein Strich ein Gekritzel ist, und welche Striche es löscht. Orte in Seiteneinheiten.
+// Kritzeln zum Löschen: Wer mit einem Schreibstift schnell hin und her über Geschriebenes fährt, löscht es. Mit dem Textmarker
+// bleibt das eine Markierung. Hier steht nur die Rechnung: ob ein Strich ein Gekritzel ist, und welche Striche es löscht. Orte in
+// Seiteneinheiten.
 
 /** So klein darf ein Gekritzel höchstens sein (Diagonale seines Rahmens): 4 mm. */
 const MIN_DIAG = 4 * MM;
@@ -112,7 +113,8 @@ function band(path: readonly P[], alongX: boolean): Map<number, [number, number]
 /**
  * Die Striche, die ein Gekritzel löscht: Ihr Rahmen liegt zu mindestens 60 % im Rahmen des Gekritzels, mindestens 80 % ihrer
  * Länge liegen unter der Fläche, die das Gekritzel bedeckt, und das Gekritzel berührt sie. Ein Wort daneben bleibt, ebenso
- * ein Kreis oder Kästchen, das man ausschraffiert: Dessen Rand liegt außen um die Schraffur herum, nicht unter ihr.
+ * ein Kreis oder Kästchen, das man ausschraffiert: Dessen Rand liegt außen um die Schraffur herum, nicht unter ihr. Gelöscht wird
+ * nur Schrift: Eine Markierung darunter bleibt.
  */
 export function scribbleTargets(scribble: Stroke, strokes: readonly Stroke[]): string[] {
   const area = box(scribble.pts);
@@ -122,7 +124,7 @@ export function scribbleTargets(scribble: Stroke, strokes: readonly Stroke[]): s
   const r = scribble.w / 2;
   const hits: string[] = [];
   for (const s of strokes) {
-    if (s.id === scribble.id) continue;
+    if (s.id === scribble.id || !istSchrift(s)) continue;
     const b = boundsOf(s).box;
     if (covered([b[0], b[1], b[2], b[3]], area) < MIN_COVER) continue;
     const m = r + (isShape(s.tool) ? boundsOf(s).maxW : s.w) / 2;

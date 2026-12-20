@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { GestureFilter } from '../ink/gestures';
-import { INK } from '../ink/types';
+import { INK, MARKER } from '../ink/types';
 import { RING, ringLayout, type Pt } from './ringLayout';
 import type { ActionButton, ToolAction } from './toolActions';
-import { ERASER_SIZES, WIDTHS } from './toolChoices';
+import { ERASER_SIZES, MARKER_BREITEN, WIDTHS } from './toolChoices';
 import { capturePointer, untilLifted, useActivation } from './pointerBits';
-import { Icon, PEN_ICON } from './Toolbar';
+import { StiftBild, PEN_ART } from './StiftBild';
+import { Icon } from './Toolbar';
 
 // Der Ring des Rads im Vollbild: zwei Kreise aus Knöpfen um das Rad, darunter ein Schutzfeld über der ganzen Bühne. Was die Knöpfe
 // tun, entscheidet die Seite (`onAction`), hier geht es nur darum, wer sie trifft: Stift, Maus, ein Finger, den das Tor gegen
@@ -27,17 +28,23 @@ type Props = {
 const EXIT = 'M9 4v4a1 1 0 0 1-1 1H4 M15 4v4a1 1 0 0 0 1 1h4 M20 15h-4a1 1 0 0 0-1 1v4 M4 15h4a1 1 0 0 1 1 1v4';
 
 /** Was ein Knopf zeigt: Symbol, Farbe, Punkt oder ein kurzes Wort. Den ganzen Namen tragen `aria-label` und `title`. */
-export function ActionFace({ action }: { action: ToolAction }) {
+export function ActionFace({ action, farbe }: { action: ToolAction; farbe?: string }) {
   switch (action.kind) {
     case 'tool':
-      return <Icon name={action.tool === 'eraser' ? 'eraser' : action.tool === 'lasso' ? 'lasso' : 'pen'} />;
+      return <StiftBild art={action.tool === 'eraser' ? 'radierer' : action.tool === 'lasso' ? 'lasso' : 'kugel'} farbe={farbe ?? INK.schwarz} klein />;
     case 'pen':
-      return <Icon name={PEN_ICON[action.pen]} />;
+      return <StiftBild art={PEN_ART[action.pen]} farbe={farbe ?? INK.schwarz} klein />;
     case 'color':
       return <span class="farbe" style={{ background: INK[action.color] }} />;
     case 'width': {
       const dot = WIDTHS.find((w) => w.id === action.width)?.dot ?? 5;
       return <span class="dot" style={{ width: `${dot}px`, height: `${dot}px` }} />;
+    }
+    case 'markerColor':
+      return <span class="farbe" style={{ background: MARKER[action.color] }} />;
+    case 'markerWidth': {
+      const dot = MARKER_BREITEN.find((w) => w.id === action.width)?.dot ?? 12;
+      return <span class="dot markerdot" style={{ width: `${dot}px`, height: `${dot}px`, background: farbe }} />;
     }
     case 'eraserSize': {
       const dot = ERASER_SIZES.find((z) => z.id === action.size)?.dot ?? 11;
@@ -203,7 +210,7 @@ export function ToolRing({ anchor, area, actions, filter, onAction, onClose }: P
       style={{ left: `${at.x - RING.item / 2}px`, top: `${at.y - RING.item / 2}px`, width: `${RING.item}px`, height: `${RING.item}px` }}
       {...activation(b)}
     >
-      <ActionFace action={b.action} />
+      <ActionFace action={b.action} farbe={b.farbe} />
     </button>
   );
 

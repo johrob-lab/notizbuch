@@ -118,6 +118,13 @@ test('a colour recolours every stroke but the pencil', () => {
   expect(umbauen([strich('a', [[1, 1]]), blei], { umbau: KEIN_UMBAU, farbe: 'blau', felder: [], jetzt: 0, neueId }).striche.map((s) => s.color)).toEqual(['blau', 'grau']);
 });
 
+test('recolouring leaves a highlight in its colour', () => {
+  const schrift = strich('schrift', [[10, 10], [50, 12]]);
+  const marker = strich('marker', [[10, 10], [50, 10]], { tool: 'textmarker', color: 'gelb', widthMm: 4.5, w: 27, pts: [{ x: 10, y: 10, w: 27 }, { x: 50, y: 10, w: 27 }] });
+  const { striche } = umbauen([schrift, marker], { umbau: KEIN_UMBAU, farbe: 'rot', felder: [], jetzt: 0, neueId });
+  expect(striche.map((s) => [s.tool, s.color])).toEqual([['kugel', 'rot'], ['textmarker', 'gelb']]);
+});
+
 test('klemmeVersatz keeps the box on the page but never pushes a box that already sticks out', () => {
   expect(klemmeVersatz([100, 100, 200, 200], 2000, -500)).toEqual({ dx: 992, dy: -100 });
   expect(klemmeVersatz([100, 100, 200, 200], -50, 30)).toEqual({ dx: -50, dy: 30 });

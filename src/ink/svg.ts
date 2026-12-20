@@ -2,11 +2,13 @@ import { isValidDay, weekDays } from '../lib/dates';
 import { istTabelle } from '../lib/meetings';
 import { strichSchluessel } from '../lesen/schluessel';
 import { outlineDOf } from './outline';
-import { BLEISTIFT_OPACITY, PENS, isShape, type PenKind } from './pens';
+import { BLEISTIFT_OPACITY, PENS, TEXTMARKER_OPACITY, isShape, istSchrift, markerZuerst, type PenKind } from './pens';
 import { repairOldLine } from './repair';
 import { fmtCoord, fmtNum, parsePathD, pathD, toHundredths } from './stroke';
 import {
   INK,
+  hexOf,
+  strokeColorOf,
   PAGE_H,
   PAGE_W,
   type Bestaetigung,
@@ -25,9 +27,10 @@ import {
 
 /**
  * Höchste Formatversion, die diese App liest. 1: nur Kugelschreiber, 2: dazu Fineliner, Füllfeder und Bleistift,
- * 3: Tabellenseite der Arbeitsvorbereitung (ältere Apps würden sie falsch lesen und überschreiben).
+ * 3: Tabellenseite der Arbeitsvorbereitung (ältere Apps würden sie falsch lesen und überschreiben),
+ * 4: Textmarker (ältere Apps würden ihn als Tinte lesen, und die Markierung läge dann über der Schrift).
  */
-export const FORMAT_VERSION = 3;
+export const FORMAT_VERSION = 4;
 
 /** Die Seite hat eine höhere Versionsnummer, als diese App kennt. */
 export class PageTooNewError extends Error {
@@ -45,7 +48,6 @@ const PENCIL_FILTER =
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PAGE_KINDS: readonly string[] = ['tag', 'woche', 'monat', 'besprechung', 'sperren'];
-const INK_COLORS: readonly string[] = Object.keys(INK);
 /** Gruppe für Striche, die in keinem Feld liegen. */
 export const FREI = 'frei';
 /** Kopfangaben der Datei. Als Meta-Schlüssel gäben sie doppelte Attribute und machten die Datei unlesbar. */
@@ -135,12 +137,12 @@ export function strokeMarkup(s: Stroke): string {
       ['data-t', fmtNum(s.t)],
       ['data-linie', s.pts.map((p) => `${fmtCoord(p.x)} ${fmtCoord(p.y)} ${fmtWidth(p.w)}`).join(' ')],
       ['d', outlineDOf(s)],
-      ['fill', INK[s.color]],
+      ['fill', hexOf(s.color)],
     ];
     if (s.tool === 'bleistift') list.push(['fill-opacity', String(BLEISTIFT_OPACITY)], ['filter', 'url(#bleistift)']);
     return `<path${attrs(list)}/>`;
   }
-  return `<path${attrs([
+  const list: Attr[] = [
     ['data-id', s.id],
     ['data-werkzeug', s.tool],
     ['data-farbe', s.color],
@@ -148,11 +150,13 @@ export function strokeMarkup(s: Stroke): string {
     ['data-t', fmtNum(s.t)],
     ['d', pathD(s.pts)],
     ['fill', 'none'],
-    ['stroke', INK[s.color]],
+    ['stroke', hexOf(s.color)],
     ['stroke-width', fmtNum(s.w)],
     ['stroke-linecap', 'round'],
     ['stroke-linejoin', 'round'],
-  ])}/>`;
+  ];
+  if (s.tool === 'textmarker') list.push(['stroke-opacity', String(TEXTMARKER_OPACITY)], ['style', 'mix-blend-mode:multiply']);
+  return `<path${attrs(list)}/>`;
 }
 
 /** Index des ersten Feldes, das die Mitte des Rahmens um die Punkte enthält (Ränder zählen mit), sonst -1. */
@@ -206,7 +210,7 @@ function writeSvg(
     ['viewBox', `0 0 ${PAGE_W} ${PAGE_H}`],
     ['width', String(PAGE_W)],
     ['height', String(PAGE_H)],
-    ['data-notizbuch', istTabelle(head.meta) ? '3' : [...tools].some((t) => t !== 'kugel') ? '2' : '1'],
+    ['data-notizbuch', tools.has('textmarker') ? '4' : istTabelle(head.meta) ? '3' : [...tools].some((t) => t !== 'kugel') ? '2' : '1'],
     ['data-seite', head.kind],
     ['data-schluessel', head.key],
   ];
@@ -242,7 +246,7 @@ export function serializePage(p: Page, fields: FieldBox[], background: string): 
   const frei: OutGroup = { feld: FREI, datum: pageDate(p), paths: [] };
   const tools = new Set<PenKind>();
   const ids = new Set<string>();
-  for (const s of p.strokes) {
+  for (const s of markerZuerst(p.strokes)) {
     if (!s.pts.length) continue;
     tools.add(s.tool);
     ids.add(s.id);
@@ -253,13 +257,14 @@ export function serializePage(p: Page, fields: FieldBox[], background: string): 
 }
 
 /**
- * Die `id`s der Felder, in denen Striche liegen, nach derselben Regel wie `serializePage`: Ein Strich gehört zum ersten Feld, das
- * die Mitte seines Rahmens enthält. Striche ohne Punkte und Striche außerhalb aller Felder zählen nicht.
+ * Die `id`s der Felder, in denen Schrift liegt, nach derselben Regel wie `serializePage`: Ein Strich gehört zum ersten Feld, das
+ * die Mitte seines Rahmens enthält. Striche ohne Punkte, Striche außerhalb aller Felder und Textmarker zählen nicht: Eine Markierung
+ * allein ist kein Eintrag.
  */
 export function belegteFelder(strokes: readonly Stroke[], fields: readonly FieldBox[]): Set<string> {
   const belegt = new Set<string>();
   for (const s of strokes) {
-    if (!s.pts.length) continue;
+    if (!s.pts.length || !istSchrift(s)) continue;
     const i = fieldIndex(fields, s.pts);
     if (i >= 0) belegt.add(fields[i].id);
   }
@@ -312,13 +317,14 @@ function readStroke(el: Element): Stroke | null {
   if (!(PENS as readonly string[]).includes(tool)) return null;
   const pen = tool as PenKind;
   const farbe0 = el.getAttribute('data-farbe') ?? '';
-  const color0 = INK_COLORS.includes(farbe0) ? (farbe0 as StrokeColor) : 'schwarz';
+  // Eine Farbe, die nicht zum Stift passt, wird die Grundfarbe des Stifts: gelb beim Textmarker, grau beim Bleistift, sonst schwarz.
+  const color0: StrokeColor = strokeColorOf(pen, farbe0) ?? (pen === 'textmarker' ? 'gelb' : pen === 'bleistift' ? 'grau' : 'schwarz');
   if (isShape(pen)) {
     if (!id || t === null || widthMm === null) return null;
     const line = readLine(el.getAttribute('data-linie'));
     if (!line) return null;
     const pts = repairOldLine(line);
-    return { id, tool: pen, color: pen === 'bleistift' ? 'grau' : color0, widthMm, t, w: meanWidth(pts), pts };
+    return { id, tool: pen, color: color0, widthMm, t, w: meanWidth(pts), pts };
   }
   const w = toNumber(el.getAttribute('stroke-width'));
   const points = parsePathD(el.getAttribute('d') ?? '');
@@ -566,6 +572,14 @@ export function mergePages(oursSvg: string, theirsSvg: string, baseSvg?: string)
       target.paths.push(pathMarkup(item.el));
       target.tools!.push(item.stroke.tool);
     }
+  }
+  // In jeder Gruppe stehen die Markierungen vor der Schrift, auch die, die nur `theirs` hat. Ohne Textmarker bleibt alles, wie es war.
+  for (const g of groups) {
+    const tools = g.tools!;
+    if (!tools.includes('textmarker')) continue;
+    const order = markerZuerst(tools.map((tool, i) => ({ tool, i }))).map((e) => e.i);
+    g.paths = order.map((i) => g.paths[i]);
+    g.tools = order.map((i) => tools[i]);
   }
   const ordered = [...groups.filter((g) => g.feld !== FREI), ...groups.filter((g) => g.feld === FREI)];
   const background = ours.background ? Array.from(ours.background.childNodes, (child) => markup(child)).join('') : '';

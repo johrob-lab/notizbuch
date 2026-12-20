@@ -17,6 +17,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LAUNCHER = join(ROOT, 'scripts', 'make-samples.mjs');
 const DAY = '2026-10-29';
 const PEN_DAY = '2026-10-30';
+const MARKER_DAY = '2026-10-31';
 const MEETING = `${DAY} 0800 Abstimmung Beispiel 2027`;
 
 function find(samples: Sample[], folder: string, path: string): Sample {
@@ -33,7 +34,7 @@ afterEach(() => {
 describe('sample pages', () => {
   const samples = buildSamples();
 
-  test('the set: day, two meeting pages, week, month, the later day page, the pen page and the table page', () => {
+  test('the set: day, two meeting pages, week, month, the later day page, the pen page, the table page, the Sperren page and the highlighter page', () => {
     expect(samples.map((s) => `${s.folder}: ${s.path}`)).toEqual([
       `lauf1: ${tagPagePath(DAY)}`,
       `lauf1: ${besprechungPagePath(MEETING, 1)}`,
@@ -44,6 +45,7 @@ describe('sample pages', () => {
       `stifte: ${tagPagePath(PEN_DAY)}`,
       `tabelle: ${besprechungPagePath('2026-10-30 0900 Abstimmung Muster 2027', 1)}`,
       `sperren: ${sperrenPagePath('IB-2027-01')}`,
+      `textmarker: ${tagPagePath(MARKER_DAY)}`,
     ]);
   });
 
@@ -135,8 +137,23 @@ describe('sample pages', () => {
     expect(buildSamples().find((s) => s.folder === 'sperren')?.svg).toBe(sample.svg);
   });
 
+  test('the highlighter sample is version 4 with the highlight before the writing', () => {
+    const sample = find(samples, 'textmarker', tagPagePath(MARKER_DAY));
+    expect(sample.svg).toContain('data-notizbuch="4"');
+    const page = parsePage(sample.svg);
+    const marker = page.strokes.filter((s) => s.tool === 'textmarker');
+    expect(marker).toHaveLength(1);
+    expect(marker[0]).toMatchObject({ color: 'gelb', widthMm: 4.5 });
+    // Die Markierung ist zuletzt geschrieben (jüngster Strich), steht in der Datei aber vor jeder Schrift.
+    expect(marker[0].t).toBe(Math.max(...page.strokes.map((s) => s.t)));
+    expect(page.strokes.length).toBeGreaterThan(5);
+    expect(page.strokes[0].tool).toBe('textmarker');
+    expect(page.strokes.slice(1).every((s) => s.tool === 'kugel')).toBe(true);
+    expect(sample.svg.indexOf('data-werkzeug="textmarker"')).toBeLessThan(sample.svg.indexOf('data-werkzeug="kugel"'));
+  });
+
   test('the older samples stay ballpoint pages of version 1', () => {
-    const older = samples.filter((s) => s.folder !== 'stifte' && s.folder !== 'tabelle' && s.folder !== 'sperren');
+    const older = samples.filter((s) => s.folder !== 'stifte' && s.folder !== 'tabelle' && s.folder !== 'sperren' && s.folder !== 'textmarker');
     expect(older.length).toBe(6);
     for (const sample of older) {
       expect(new Set(parsePage(sample.svg).strokes.map((s) => s.tool)), sample.path).toEqual(new Set(['kugel']));
