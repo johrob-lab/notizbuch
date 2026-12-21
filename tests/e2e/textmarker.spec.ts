@@ -416,6 +416,8 @@ test('erasing a piece of a highlight leaves highlight pieces under the writing',
     ['textmarker', 'gelb', '4.5', '0.45'],
     ['fineliner', 'schwarz', '0.2', undefined],
   ]);
+  // Nach dem Radieren zeichnet die Fläche erst mit dem nächsten Bild neu (`scheduleRender`): zwei Bilder warten, dann die Farben lesen.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
   const after = await Promise.all(spots.map((at) => colorAt(page, at)));
   expectColour(after[0], marked(before[0]), 3, 'Stück der Markierung');
   expectColour(after[1], before[1], 1, 'Lücke');
