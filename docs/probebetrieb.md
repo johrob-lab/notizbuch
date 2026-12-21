@@ -986,6 +986,36 @@ Als Fehler gilt:
 
 - [ ] Klappt
 
+### 3.36 Gerade Linien (iPad, kurz Firmen-PC)
+
+Neu: Ziehst du einen ungefähr geraden Strich und hältst den Stift am Ende etwa eine halbe Sekunde still, ohne abzuheben, springt er zu einer geraden Linie. Solange der Stift aufliegt, folgt ihr Ende der Spitze. Fast waagrecht oder fast senkrecht liegt sie genau waagrecht oder senkrecht. Das geht mit jedem Stift, auch mit dem Textmarker. Schrift ändert sich dabei nicht: Ein Bogen, ein kurzer Strich oder ein kurzes Innehalten mitten im Wort bleiben, wie sie sind. Dazu sind getippte Punkte (i-Punkte, Satzpunkte) nach dem Neuladen überall zu sehen, auch am Firmen-PC. Wo: iPad mit Apple Pencil, danach kurz der Firmen-PC mit Edge. Dauer: am iPad etwa 5 Minuten, am Firmen-PC 1 Minute. Mach die Schritte 2 bis 10 nicht zwischen 18:45 und 19:15 Uhr. Schreib nur die erfundenen Probewörter von unten, am Ende radierst du alles wieder weg.
+
+1. Neue Version holen: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm.
+2. Linie ziehen: Öffne die Tagesseite von heute und tippe oben in der Werkzeugleiste auf **Kugelschreiber**. Schreib ins Feld **Notizen** das Wort „Probe“. Zieh darunter von links nach rechts eine Linie und halte den Stift am Ende etwa eine halbe Sekunde still, ohne abzuheben. Erwartet: Die Linie springt gerade, vom Anfang bis zur Spitze. Zieh die Spitze, weiter ohne abzuheben, schräg nach unten. Erwartet: Das Ende folgt der Spitze, der Anfang bleibt, wo er ist. Zieh sie zurück, bis die Linie fast waagrecht ist. Erwartet: Sie liegt genau waagrecht. Heb ab. Erwartet: Die Linie bleibt so stehen.
+3. Senkrecht: Zieh rechts neben „Probe“ eine fast senkrechte Linie nach unten, wie den Rand einer Spalte, und halte am Ende still. Erwartet: Sie springt gerade und steht genau senkrecht. Heb ab.
+4. Schrift bleibt: Schreib darunter „Probe Bogen“ und halte mitten im „o“ von „Bogen“ eine Sekunde still, dann schreib weiter. Erwartet: Nichts springt, das „o“ und das Wort sehen aus wie geschrieben.
+5. Füllfeder und Textmarker: Tippe in der Leiste auf **Füllfeder** und zieh eine Linie, mit Halten am Ende. Erwartet: Die Linie ist überall gleich breit. Tippe auf **Textmarker** und markiere „Probe“ aus Schritt 2 von links nach rechts, mit Halten am Ende. Erwartet: Die Markierung springt gerade, schon beim Ziehen liegt sie durchscheinend über dem Wort, und die Schrift bleibt dunkel, auch nach dem Abheben.
+6. Rückgängig: Tippe auf den Pfeil **Rückgängig**. Erwartet: Die Markierung aus Schritt 5 ist in einem Schritt ganz weg. Tippe auf den Pfeil **Wiederholen**. Erwartet: Sie ist wieder da. Tippe auf **Kugelschreiber**.
+7. Karte: Setz im Feld **Notizen** etwa zwei Finger breit unter der Karte **Morgenbriefing** an, zieh senkrecht nach oben auf die Karte zu und halte still, bis die Linie springt. Zieh die Spitze dann, ohne abzuheben, bis in die Karte hinein und heb dort ab. Erwartet: Die Linie endet vor der Karte, nichts davon liegt unter ihr.
+8. Schalter: Tippe oben auf das Zahnrad, dann bei **Gerade Linien** (gleich unter **Kritzeln löscht**) auf **aus** und oben auf **Heute**. Zieh eine Linie und halte am Ende eine Sekunde still. Erwartet: Nichts springt, die Linie bleibt so, wie du sie gezogen hast. Stell den Schalter wieder auf **an** (Zahnrad, **Gerade Linien**, **an**, dann **Heute**).
+9. Messung: Tippe auf das Zahnrad, dann bei **Messung anzeigen** auf **an** und oben auf **Heute**. Schreib zügig eine Zeile, zum Beispiel „Probe Linie eins“, und heb den Stift ab. Unten links über der Seite steht jetzt eine kleine Zeile, die mit „Arbeit“ beginnt. Erwartet: Die Zahl nach **Arbeit** ist wie bisher, etwa 0,1 ms, und die Linie folgt der Spitze ohne Stocken. Stell **Messung anzeigen** wieder auf **aus** (Zahnrad, **Messung anzeigen**, **aus**, dann **Heute**).
+10. Aufräumen, damit die Abendroutine nichts davon abtippt: Tippe oben in der Werkzeugleiste auf den **Radierer**, rechts in der Leiste auf die Radierart **Ganzer Strich** und streiche über alles, was du in dieser Probe geschrieben und gezogen hast. Hast du zu viel erwischt, tippe auf den Pfeil **Rückgängig**. Tippe zum Schluss auf **Kugelschreiber** und warte, bis oben **Gesichert** steht.
+11. Firmen-PC: Öffne das Notizbuch in Edge und darin eine Seite, auf der getippte Punkte stehen (i-Punkte oder Satzpunkte), zum Beispiel einen Tag der letzten Woche. Drücke **F5**. Erwartet: Nach dem Neuladen sind alle Punkte da, als kleine runde Punkte.
+12. Passt etwas nicht, mach ein Bildschirmfoto (am iPad obere Taste und eine Lautstärketaste gleichzeitig kurz drücken, am Firmen-PC Windows-Taste, Umschalt und S gleichzeitig drücken, dann ein Rechteck aufziehen) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit auf.
+
+Als Fehler gilt:
+
+- In Schritt 2, 3 oder 5 springt die Linie nicht, oder sie liegt anders als vom Anfang bis zur Spitze.
+- In Schritt 4 springt etwas, oder ein Wort sieht anders aus als geschrieben.
+- Die Linie der Füllfeder läuft spitz aus, oder unter der Markierung wird die Schrift blass.
+- In Schritt 6 bleibt nach **Rückgängig** ein Stück stehen, oder es verschwindet mehr als die Markierung.
+- In Schritt 7 liegt ein Stück der Linie unter der Karte.
+- In Schritt 8 springt eine Linie, obwohl **Gerade Linien** aus ist.
+- In Schritt 9 ist **Arbeit** deutlich höher als bisher, oder die Linie hängt beim Schreiben spürbar hinter der Spitze her.
+- In Schritt 11 fehlt ein Punkt.
+
+- [ ] Klappt
+
 ## 4. Die 1 bis 2 Wochen und die Entscheidung
 
 Im Alltag brauchst du nichts Besonderes zu tun. Schreib im Notizbuch, wie du es später willst, und lass GoodNotes nebenher laufen. Wenn etwas nicht klappt, schreib dir jedes Mal auf:

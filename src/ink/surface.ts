@@ -2,6 +2,7 @@ import { boundsOf, emptyBox, growBox, lineWidth, type Box, type Kasten } from '.
 import { chainSpan, enteredSide, neighborOffset, settledSide, sideAt, SIDES, type Present, type Side } from './chain';
 import { verdeckt } from './deckt';
 import { cutStroke, ERASER_PX, ERASER_STEP_PX, hitIndexes, pointsAlong, takeOut, takeOutIds } from './erase';
+import { bisZurKarte, einrasten, GERADE, linie, ungefaehrGerade } from './gerade';
 import { clampView, GestureFilter, gestureView, isFingerTap, isTwoFingerTap, SIDE_MARGIN_PX, TAP_SLOP_PX, zoomAround, type FingerEvent, type Pt2, type TouchMark, type View, type ZoomLimits } from './gestures';
 import { GRAIN, GRAIN_MIN_PX, grainMask } from './grain';
 import { History, restore, type Removed } from './history';
@@ -185,6 +186,9 @@ type Neighbor = { strokes: Stroke[]; svg: string; image: HTMLImageElement | null
  * nicht unter einer Karte (`verdeckt`): Läuft der Stift von dort unter eine Karte, endet der Strich an ihrem Rand. Ein Aufsetzen
  * unter einer Karte nimmt sonst die Karte selbst an. Kommt es doch hier an, lief der Strich nicht von der Seite hinein: Er endet
  * erst, wenn er nach dem Verlassen der Karte wieder unter eine läuft.
+ * `halt` ist der Anker des Haltens (Bildschirmpunkte wie `local`): Erst wenn die Spitze weiter als `GERADE.haltPx` von ihm wegkommt,
+ * beginnt das Warten neu (`addSample`). `gerade` steht, sobald der Strich eingerastet ist (`einrastenNachHalten`): Anfang und Ende der
+ * Linie (Seiteneinheiten) und der Strich, wie er beim Einrasten war (`builder.stroke()`). Von da an folgt nur noch das Ende der Spitze.
  */
 type Drawing = {
   id: number;
@@ -196,6 +200,8 @@ type Drawing = {
   tailArea: Box | null;
   hist: { x: number; y: number; t: number }[];
   free: boolean;
+  halt: Pt2 | null;
+  gerade: { a: Pt2; e: Pt2; s: Stroke } | null;
 };
 /**
  * Ein Radiervorgang. Ganze Striche: `removed` sind die herausgenommenen. Nur das Stück: `before` ist die Liste vom Beginn
@@ -499,6 +505,11 @@ export class InkSurface {
   private liveArea: Box | null = null;
   private predArea: Box | null = null;
   private predTimer = 0;
+  /**
+   * Läuft ab, wenn die Spitze `GERADE.haltMs` lang ruhig liegt (siehe `addSample`): Dann prüft `einrastenNachHalten`, ob der Strich
+   * eine Linie wird. Ein Zeitgeber, weil der Apple Pencil beim Stillhalten oft gar keine Bewegungen schickt.
+   */
+  private halteUhr = 0;
   /** Läuft ab, wenn das Mausrad `WHEEL_SETTLE_MS` lang stillsteht (siehe `onWheel`). */
   private wheelTimer = 0;
   /** Welcher Nachbar die Mitte bedeckte, als das Rad zu drehen begann (`settledSide`), siehe `wheelSettled`. */
@@ -907,6 +918,7 @@ export class InkSurface {
   }
 
   destroy(): void {
+    clearTimeout(this.halteUhr);
     this.destroyed = true;
     this.einfuegenSchliessen(); // das Menü „Einfügen“ gehört zur Fläche
     for (const stop of this.cleanups) stop();
@@ -1370,6 +1382,7 @@ export class InkSurface {
   private liveUpdate(): number {
     const d = this.drawing;
     if (!d) return 0;
+    if (d.gerade) return this.liveGerade(d);
     if (isShape(d.pen)) return this.liveShape(d);
     if (d.pen === 'textmarker') return this.liveMarker(d);
     const b = d.builder;
@@ -1431,6 +1444,26 @@ export class InkSurface {
   }
 
   /**
+   * `liveUpdate` nach dem Einrasten: Die ganze Live-Ebene wird leer, und die Linie (`linie`) kommt darauf, so wie sie nach dem Abheben
+   * aussieht. Der Textmarker deckend in seiner Farbe wie in `liveMarker`, durchscheinend und unter der Schrift macht ihn die Ebene
+   * selbst (`liveMischen`). Gibt die Zahl der Punkte zurück.
+   */
+  private liveGerade(d: Drawing): number {
+    this.clearLive(true);
+    const g = d.gerade;
+    if (!g) return 0;
+    const ctx = this.lctx;
+    this.setView(ctx);
+    const s = linie(g.s, g.a, g.e);
+    if (d.pen === 'textmarker') {
+      ctx.strokeStyle = hexOf(d.color);
+      ctx.fillStyle = hexOf(d.color);
+      this.drawLine(ctx, s.pts, this.lineW(s));
+    } else this.drawStroke(ctx, s);
+    return 2;
+  }
+
+  /**
    * Die Live-Ebene für einen Textmarker, der entsteht (`an`), sonst wie immer. Sie ist dann durchscheinend (`TEXTMARKER_OPACITY`) und
    * mischt sich mit `multiply` mit der Grundebene darunter. Jedes Ende eines Strichs stellt sie zurück (`finishDraw`), sonst tönte sie
    * den nächsten Strich eines anderen Stifts.
@@ -1442,6 +1475,7 @@ export class InkSurface {
 
   /** Das Endstück auf der Vorhersage-Ebene: alten Bereich löschen, neu zeichnen. Gibt die Zahl der Punkte zurück. */
   private paintTail(d: Drawing): number {
+    if (d.gerade) return 0; // die ganze Linie steht auf der Live-Ebene (`liveGerade`)
     if (isShape(d.pen)) return this.paintShapeTail(d);
     if (d.pen === 'textmarker') return 0; // den ganzen Strich hat schon die Live-Ebene (`liveMarker`)
     const p = d.builder.points();
@@ -1594,7 +1628,7 @@ export class InkSurface {
     const pen = this.pen;
     const builder = this.newBuilder(pen);
     const color = builder.stroke().color;
-    this.drawing = { id: e.pointerId, builder, pen, color, box: emptyBox(), drawn: nothingDrawn(pen), tailArea: null, hist: [], free };
+    this.drawing = { id: e.pointerId, builder, pen, color, box: emptyBox(), drawn: nothingDrawn(pen), tailArea: null, hist: [], free, halt: null, gerade: null };
     this.liveMischen(pen === 'textmarker');
     this.addSample(e);
     this.liveUpdate();
@@ -1635,11 +1669,49 @@ export class InkSurface {
     if (d.hist.length > 12) d.hist.shift();
     // Jedes Ereignis mit seiner eigenen Zeit, auch die zusammengefassten: Daraus misst die Füllfeder das Tempo.
     if (d.builder.add(pt.x, pt.y, ev.pressure, ev.tiltX ?? 0, ev.tiltY ?? 0, ev.timeStamp)) growBox(d.box, pt);
+    // Halten: Das Warten beginnt erst neu, wenn die Spitze weiter als `haltPx` vom Anker wegkommt, auch mit einem Punkt, den der Strich
+    // als zu nah verworfen hat. So zählt leichtes Zittern als Stillhalten. Je Bewegung nur ein Abstand und höchstens eine neue Uhr.
+    if (this.geradeAn && !d.gerade && (!d.halt || Math.hypot(pos.x - d.halt.x, pos.y - d.halt.y) > GERADE.haltPx)) {
+      d.halt = pos;
+      clearTimeout(this.halteUhr);
+      this.halteUhr = window.setTimeout(() => this.einrastenNachHalten(d), GERADE.haltMs);
+    }
+  }
+
+  /**
+   * Die Spitze lag `GERADE.haltMs` lang ruhig (`halteUhr`): Ist der Strich bis zu ihr ungefähr gerade (`ungefaehrGerade`), wird er eine
+   * Linie vom ersten Punkt, wie der Stift ihn lieferte, bis zur Spitze, eingerastet (`einrasten`) und vor der ersten Karte auf ihrem
+   * Weg gekürzt (`bisZurKarte`). Die Spitze ist der letzte Ort des Stifts, auch einer, den der Strich als zu nah verwarf. Die Linie
+   * ersetzt den Strich auf der Live-Ebene, die Vorhersage-Ebene wird leer. Nur für den Strich, für den die Uhr lief, und einmal je Strich.
+   */
+  private einrastenNachHalten(d: Drawing): void {
+    if (this.drawing !== d || d.gerade || !this.geradeAn) return;
+    const a = d.builder.anfang();
+    const h = d.hist[d.hist.length - 1];
+    if (!a || !h) return;
+    const spitze = this.toPage(h.x, h.y);
+    if (!ungefaehrGerade(d.builder.points(), a, spitze)) return;
+    d.gerade = { a, e: bisZurKarte(a, einrasten(a, spitze), this.opts.noInk ?? []), s: d.builder.stroke() };
+    this.clearPredLayer();
+    d.tailArea = null;
+    this.liveUpdate();
+  }
+
+  /**
+   * Nach dem Einrasten: Das Ende der Linie folgt der Spitze, eingerastet und vor der ersten Karte auf ihrem Weg gekürzt wie beim
+   * Einrasten. Der Anfang bleibt, und der Strich bekommt keine Punkte mehr.
+   */
+  private linieNachziehen(d: Drawing, ev: PointerEvent): void {
+    const g = d.gerade;
+    if (!g) return;
+    const pos = this.local(ev);
+    g.e = bisZurKarte(g.a, einrasten(g.a, this.toPage(pos.x, pos.y)), this.opts.noInk ?? []);
   }
 
   /**
    * Der Stift kommt in ein Rechteck ohne Tinte: Der Strich bis hierher ist fertig, und der nächste beginnt, wo der Stift das
-   * Rechteck verlässt. Ohne den Schnitt zöge die Linie quer durch das Rechteck von dem Punkt davor zu dem Punkt danach.
+   * Rechteck verlässt. Ohne den Schnitt zöge die Linie quer durch das Rechteck von dem Punkt davor zu dem Punkt danach. Das Halten
+   * beginnt mit dem nächsten Strich neu.
    */
   private cutStroke(): void {
     const d = this.drawing;
@@ -1650,6 +1722,7 @@ export class InkSurface {
     d.drawn = nothingDrawn(d.pen);
     d.tailArea = null;
     d.hist = [];
+    d.halt = null;
     this.clearLive(true);
     this.clearPredLayer();
   }
@@ -1660,12 +1733,14 @@ export class InkSurface {
    * Strich, bei der Füllfeder mit beiden spitzen Enden. `tUp` ist die Zeit des Abhebens, falls bekannt: Bis dahin klingt bei der
    * Füllfeder das Tempo ab. Der Strich kommt gleich in der Genauigkeit der Datei auf die Seite (`storedForm`): Was nach dem Abheben zu
    * sehen ist, ist genau das, was nach dem Neuladen zu sehen ist. Schrift kommt obendrauf auf die Grundebene. Ein Textmarker gehört
-   * unter die Schrift, auch unter die, die schon da ist: Für ihn entsteht die Grundebene neu (`render`).
+   * unter die Schrift, auch unter die, die schon da ist: Für ihn entsteht die Grundebene neu (`render`). Ist der Strich eingerastet
+   * (`gerade`), kommt statt seiner die Linie auf die Seite (`linie`), und sie ist nie ein Gekritzel.
    */
   private commitStroke(d: Drawing, tUp?: number): void {
-    const s = storedForm(d.builder.finish(tUp));
+    const g = d.gerade;
+    const s = storedForm(g ? linie(g.s, g.a, g.e) : d.builder.finish(tUp));
     if (!s.pts.length) return;
-    if (this.scribble && istSchrift(s) && this.eraseByScribble(s)) return;
+    if (!g && this.scribble && istSchrift(s) && this.eraseByScribble(s)) return;
     this.strokes.push(s);
     if (istSchrift(s)) {
       this.setView(this.bctx);
@@ -1725,9 +1800,10 @@ export class InkSurface {
 
   /**
    * Der Stift hebt ab (zur Zeit `tUp`, falls bekannt), oder der Strich wird abgebrochen (`commit` falsch). Die Live-Ebene ist danach
-   * leer und mischt sich nicht mehr mit der Seite (`liveMischen`).
+   * leer und mischt sich nicht mehr mit der Seite (`liveMischen`). Die Uhr des Haltens (`halteUhr`) läuft nicht weiter.
    */
   private finishDraw(commit: boolean, tUp?: number): void {
+    clearTimeout(this.halteUhr);
     const d = this.drawing;
     this.drawing = null;
     this.stopMeter();
@@ -2591,10 +2667,12 @@ export class InkSurface {
           this.finishDraw(true, ev.timeStamp);
           return;
         }
-        this.addSample(ev);
+        // Eingerastet bekommt der Strich keine Punkte mehr, nur das Ende der Linie folgt der Spitze.
+        if (d.gerade) this.linieNachziehen(d, ev);
+        else this.addSample(ev);
       }
       const pts = this.liveUpdate();
-      this.predict(e);
+      if (!d.gerade) this.predict(e); // die Linie folgt nur der echten Spitze, ohne Vorhersage
       this.liveEvents++;
       this.livePtsMax = Math.max(this.livePtsMax, pts);
       // Ohne Messung zählt die Seite nichts mit (siehe `setMessen`).
