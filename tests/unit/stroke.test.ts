@@ -1695,3 +1695,14 @@ test('istTipp: alle Punkte an einer Stelle, auch ein einzelner', () => {
   expect(istTipp([{ x: 5, y: 7 }, { x: 5, y: 7 }, { x: 5, y: 7 }])).toBe(true);
   expect(istTipp([{ x: 5, y: 7 }, { x: 5, y: 7.01 }])).toBe(false);
 });
+
+test('anfang is the first point as the pen sent it, null without points', () => {
+  const b = builder(2);
+  expect(b.anfang()).toBeNull();
+  b.add(10, 10, 0.5);
+  b.add(20, 10, 0.5);
+  b.add(30, 12, 0.5);
+  const a = b.anfang()!;
+  expect(a.x).toBe(10);
+  expect(a.y).toBe(10);
+});

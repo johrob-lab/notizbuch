@@ -535,6 +535,12 @@ export class StrokeBuilder {
     return this.K ? Math.max(0, n - 1 - this.K) : n;
   }
 
+  /** Der erste Punkt, wie der Stift ihn geliefert hat (nicht geglättet), als Kopie. `null` ohne Punkte. */
+  anfang(): Pt | null {
+    const p = this.raw[0];
+    return p ? { x: p.x, y: p.y, w: p.w } : null;
+  }
+
   /** Die geglätteten Punkte, ohne Kopie. Nur lesen: Die Liste wächst mit jedem Punkt weiter. */
   points(): readonly Pt[] {
     return this.out;
