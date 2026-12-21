@@ -13,6 +13,8 @@ export const GERADE = {
   anteil: 0.15,
   /** Dieser Abstand ist immer erlaubt (Einheiten der Seite). */
   minAbweichung: 9,
+  /** Der Weg des Strichs bis zur Spitze ist höchstens so oft so lang wie die gerade Verbindung vom Anfang zur Spitze. */
+  wegFaktor: 1.25,
   /** Unter diesem Winkel zur Waagrechten oder Senkrechten rastet die Linie ein (Grad). */
   rastGrad: 5,
   /** Eine Linie unter dieser Länge wird ein Punkt am Anfang (Einheiten der Seite). */
@@ -34,15 +36,26 @@ function abstandZurStrecke(p: Pt2, a: Pt2, e: Pt2): number {
 }
 
 /**
- * Ist der Strich ungefähr gerade? Die Länge vom Anfang `a` zur Spitze muss mindestens `minLaenge` sein, und kein Punkt von `pts`
- * liegt weiter von der Strecke `a` bis `spitze` als `max(anteil × Länge, minAbweichung)`. Ein Punkt hinter der Spitze zählt mit
- * seinem Abstand zur Spitze.
+ * Ist der Strich ungefähr gerade? Die Länge vom Anfang `a` zur Spitze muss mindestens `minLaenge` sein, kein Punkt von `pts`
+ * liegt weiter von der Strecke `a` bis `spitze` als `max(anteil × Länge, minAbweichung)`, und der Weg von `a` über alle Punkte bis
+ * zur Spitze ist höchstens `wegFaktor` × Länge. Ein Punkt hinter der Spitze zählt mit seinem Abstand zur Spitze. Der Weg ist nötig,
+ * weil der Abstand nur prüft, wie weit der Strich zur Seite ausweicht: Ein Wort in einem Zug, ein Zickzack oder ein Hin und Her
+ * entlang einer Linie bleiben nah an der Strecke, und Schrift in einem Zug soll nie gerade werden.
  */
 export function ungefaehrGerade(pts: readonly Pt2[], a: Pt2, spitze: Pt2): boolean {
   const len = Math.hypot(spitze.x - a.x, spitze.y - a.y);
   if (len < GERADE.minLaenge) return false;
   const erlaubt = Math.max(GERADE.anteil * len, GERADE.minAbweichung);
-  return pts.every((p) => abstandZurStrecke(p, a, spitze) <= erlaubt);
+  if (!pts.every((p) => abstandZurStrecke(p, a, spitze) <= erlaubt)) return false;
+  // Der Weg: von `a` zum ersten Punkt, von Punkt zu Punkt und vom letzten zur Spitze (ohne Punkte von `a` zur Spitze).
+  let weg = 0;
+  let vorher = a;
+  for (const p of pts) {
+    weg += Math.hypot(p.x - vorher.x, p.y - vorher.y);
+    vorher = p;
+  }
+  weg += Math.hypot(spitze.x - vorher.x, spitze.y - vorher.y);
+  return weg <= GERADE.wegFaktor * len;
 }
 
 /**

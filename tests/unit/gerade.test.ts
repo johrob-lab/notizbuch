@@ -14,16 +14,17 @@ test('shorter than 30 units never counts', () => {
   expect(ungefaehrGerade([{ x: 0, y: 0 }, { x: 30, y: 0 }], nullpunkt, { x: 30, y: 0 })).toBe(true);
 });
 
+// In den nächsten beiden Tests liegt der Punkt neben der Linie auf dem Weg zwischen Anfang und Ende: Der Weg ist dann höchstens
+// 1,11-mal die Verbindung, es zählt nur der Abstand zur Seite. Hinter dem Ende angehängt wäre es ein Hin und Her mit doppeltem Weg.
+
 test('a point more than 15 percent beside the line fails', () => {
-  const basis = [{ x: 0, y: 0 }, { x: 100, y: 0 }];
-  expect(ungefaehrGerade([...basis, { x: 50, y: 15 }], nullpunkt, { x: 100, y: 0 })).toBe(true);
-  expect(ungefaehrGerade([...basis, { x: 50, y: 15.5 }], nullpunkt, { x: 100, y: 0 })).toBe(false);
+  expect(ungefaehrGerade([{ x: 0, y: 0 }, { x: 50, y: 15 }, { x: 100, y: 0 }], nullpunkt, { x: 100, y: 0 })).toBe(true);
+  expect(ungefaehrGerade([{ x: 0, y: 0 }, { x: 50, y: 15.5 }, { x: 100, y: 0 }], nullpunkt, { x: 100, y: 0 })).toBe(false);
 });
 
 test('short lines allow at least 9 units', () => {
-  const basis = [{ x: 0, y: 0 }, { x: 40, y: 0 }];
-  expect(ungefaehrGerade([...basis, { x: 20, y: 9 }], nullpunkt, { x: 40, y: 0 })).toBe(true);
-  expect(ungefaehrGerade([...basis, { x: 20, y: 9.5 }], nullpunkt, { x: 40, y: 0 })).toBe(false);
+  expect(ungefaehrGerade([{ x: 0, y: 0 }, { x: 20, y: 9 }, { x: 40, y: 0 }], nullpunkt, { x: 40, y: 0 })).toBe(true);
+  expect(ungefaehrGerade([{ x: 0, y: 0 }, { x: 20, y: 9.5 }, { x: 40, y: 0 }], nullpunkt, { x: 40, y: 0 })).toBe(false);
 });
 
 test('an arch like a letter fails', () => {
@@ -34,6 +35,25 @@ test('an arch like a letter fails', () => {
 test('overshooting the tip counts as distance to the tip', () => {
   const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 130, y: 0 }];
   expect(ungefaehrGerade(pts, nullpunkt, { x: 100, y: 0 })).toBe(false);
+});
+
+test('a word written in one go along a line never counts', () => {
+  // Wie Schrift in einem Zug: x in Schritten von 5, y abwechselnd 0 und -15. Kein Punkt liegt zu weit neben der Strecke (erlaubt sind
+  // 22,5), aber der Weg ist gut dreimal so lang wie die Verbindung.
+  const pts = Array.from({ length: 31 }, (_, i) => ({ x: 5 * i, y: i % 2 ? -15 : 0 }));
+  expect(ungefaehrGerade(pts, nullpunkt, { x: 150, y: 0 })).toBe(false);
+});
+
+test('going back and forth along one line never counts', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 10, y: 0 }, { x: 100, y: 0 }];
+  expect(ungefaehrGerade(pts, nullpunkt, { x: 100, y: 0 })).toBe(false);
+});
+
+test('a path up to 1.25 times the line counts, a longer one does not', () => {
+  // x von 0 bis 100 in Schritten von 10, y abwechselnd 0 und h, Ende bei (100, 0): Der Weg ist 10 × √(100 + h²).
+  const zacken = (h: number) => Array.from({ length: 11 }, (_, i) => ({ x: 10 * i, y: i % 2 ? h : 0 }));
+  expect(ungefaehrGerade(zacken(7.3), nullpunkt, { x: 100, y: 0 })).toBe(true); // 1,238-mal die Verbindung
+  expect(ungefaehrGerade(zacken(7.6), nullpunkt, { x: 100, y: 0 })).toBe(false); // 1,256-mal
 });
 
 test('under 5 degrees from horizontal snaps to the horizontal through the start', () => {
