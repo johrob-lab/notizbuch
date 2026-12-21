@@ -373,7 +373,10 @@ test('zoomed in, a finished stroke is drawn with the curves of the file', async 
 
 test('the ends taper only after lifting the pen', async ({ page }) => {
   await openSeeded(page, DAY, { offline: true });
-  await choose(page, { schaerfe: 1, druck: 0.25, rundung: 0.33, stabil: 0.14 });
+  // Gerade Linien aus: Der Stift liegt am Ende still, während der Test Bildpunkte liest. Dauert das länger als 0,5 s, würde der Strich
+  // eine gerade Linie, überall gleich breit, und sein Ende liefe nach dem Abheben nicht mehr spitz aus.
+  const spitz: FuellerSettings = { schaerfe: 1, druck: 0.25, rundung: 0.33, stabil: 0.14 };
+  await choose(page, spitz, { ink: { ...inkWith(spitz), gerade: false } });
   // Hineingezoomt ist die Linie gut zehn Bildpunkte breit.
   await wheel(page, [440, 1010], { dy: -800, ctrl: true });
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
