@@ -49,7 +49,7 @@ import {
 } from './pens';
 import { extrapolate } from './predict';
 import { isScribble, scribbleTargets } from './scribble';
-import { newStrokeId, StrokeBuilder } from './stroke';
+import { istTipp, newStrokeId, StrokeBuilder } from './stroke';
 import { storedForm } from './svg';
 import type { EraserMode, EraserSize } from '../lib/settings';
 import {
@@ -1074,24 +1074,23 @@ export class InkSurface {
   /**
    * Ein Textmarker: eine Linie wie beim Kugelschreiber, mit der Deckkraft `TEXTMARKER_OPACITY` und der Mischart `multiply`. So färbt
    * er das Papier und lässt dunkle Schrift darunter dunkel, und wo zwei Markierungen übereinander liegen, wird es kräftiger. In einem
-   * Pfad gezeichnet, wird er dort, wo er sich selbst überlappt, nicht kräftiger. Ein Tipp steht in der Datei als zwei gleiche Punkte
-   * (`M x y L x y`): Einen Pfad der Länge 0 zeichnet Canvas nicht, darum wird er wieder ein einzelner Punkt, ein runder Fleck.
+   * Pfad gezeichnet, wird er dort, wo er sich selbst überlappt, nicht kräftiger. Ein Tipp zeichnet `drawLine` als Punkt.
    */
   private drawMarker(ctx: CanvasRenderingContext2D, s: Stroke): void {
     const p = s.pts;
-    const tipp = p.length > 1 && p.every((q) => q.x === p[0].x && q.y === p[0].y);
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
     ctx.globalAlpha = TEXTMARKER_OPACITY;
     ctx.strokeStyle = hexOf(s.color);
     ctx.fillStyle = hexOf(s.color);
-    this.drawLine(ctx, tipp ? p.slice(0, 1) : p, this.lineW(s));
+    this.drawLine(ctx, p, this.lineW(s));
     ctx.restore();
   }
 
   /**
    * Ein einziger glatter Pfad in der Breite `w`, derselbe wie in der SVG-Datei (`pathD`): zu jedem Punkt eine Kurve bis zur
-   * Mitte zum nächsten, zuletzt eine Linie zum Endpunkt. Ein einzelner Punkt ist ein Kreis. Die Farbe setzt, wer ruft.
+   * Mitte zum nächsten, zuletzt eine Linie zum Endpunkt. Ein Tipp ist ein Kreis: Er kommt aus der Datei als zwei gleiche Punkte (`M x y L x y`),
+   * und einen Pfad der Länge 0 zeichnet Canvas in Chrome und Edge nicht. Die Farbe setzt, wer ruft.
    */
   private drawLine(ctx: CanvasRenderingContext2D, p: readonly Pt[], w: number): void {
     const n = p.length;
@@ -1099,7 +1098,7 @@ export class InkSurface {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    if (n === 1) {
+    if (istTipp(p)) {
       ctx.arc(p[0].x, p[0].y, w / 2, 0, Math.PI * 2);
       ctx.fill();
       return;

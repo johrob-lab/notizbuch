@@ -19,7 +19,7 @@ import {
   V_SLOW,
   type FuellerSettings,
 } from '../../src/ink/pens';
-import { fmtCoord, fmtNum, hitStroke, parsePathD, pathD, StrokeBuilder, toHundredths } from '../../src/ink/stroke';
+import { fmtCoord, fmtNum, hitStroke, istTipp, parsePathD, pathD, StrokeBuilder, toHundredths } from '../../src/ink/stroke';
 import { SMOOTHING, type InkColor, type Pt, type Stroke } from '../../src/ink/types';
 
 function builder(sigma = 1.6) {
@@ -1686,4 +1686,12 @@ test('the highlighter keeps its width whatever the pressure', () => {
     expect(s.pts.every((p) => p.w === 27)).toBe(true);
     expect(s.w).toBe(27);
   }
+});
+
+test('istTipp: alle Punkte an einer Stelle, auch ein einzelner', () => {
+  expect(istTipp([])).toBe(false);
+  expect(istTipp([{ x: 5, y: 7 }])).toBe(true);
+  expect(istTipp([{ x: 5, y: 7 }, { x: 5, y: 7 }])).toBe(true);
+  expect(istTipp([{ x: 5, y: 7 }, { x: 5, y: 7 }, { x: 5, y: 7 }])).toBe(true);
+  expect(istTipp([{ x: 5, y: 7 }, { x: 5, y: 7.01 }])).toBe(false);
 });

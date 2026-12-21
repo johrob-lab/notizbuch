@@ -1017,3 +1017,18 @@ test('mit Messung zählt sie die Bilder und zeigt die Zeile wie bisher', async (
   expect(s.events).toBeGreaterThan(0);
   expect(s.ptsMax).toBeGreaterThan(0);
 });
+
+function tapStroke(id: string, tool: 'kugel' | 'fineliner' | 'fueller', x: number, w: number, widthMm: number): Stroke {
+  return { id, tool, color: 'schwarz', widthMm, t: 1000, w, pts: [{ x, y: 900, w }, { x, y: 900, w }] };
+}
+
+test('a saved tap of the ballpoint and of the fineliner shows as a dot', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: pageWith(tapStroke('a', 'kugel', 300, 3, 0.5), tapStroke('b', 'fineliner', 400, 3, 0.5)) } });
+  expect(await inkNear(page, [300, 900], 3)).toBeGreaterThan(0);
+  expect(await inkNear(page, [400, 900], 3)).toBeGreaterThan(0);
+});
+
+test('a saved tap of the fountain pen shows as a dot', async ({ page }) => {
+  await openSeeded(page, DAY, { files: { [TAG]: pageWith(tapStroke('a', 'fueller', 500, 3, 0.5)) } });
+  expect(await inkNear(page, [500, 900], 3)).toBeGreaterThan(0);
+});

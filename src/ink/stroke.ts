@@ -603,6 +603,14 @@ export class StrokeBuilder {
 }
 
 /**
+ * Ein Tipp: mindestens ein Punkt, und alle haben genau den Ort des ersten. So steht er in der Datei (`pathD` schreibt
+ * `M x y L x y`). Eine Linie der Länge 0 zeichnet Canvas in Chrome und Edge nicht, darum wird ein Tipp als Punkt gezeichnet.
+ */
+export function istTipp(pts: readonly { x: number; y: number }[]): boolean {
+  return pts.length > 0 && pts.every((q) => q.x === pts[0].x && q.y === pts[0].y);
+}
+
+/**
  * Pfad eines Strichs: `M x0 y0`, dann für jeden Punkt von 1 bis n-2 `Q xi yi mx my` (m ist die Mitte von Punkt i
  * und i+1), zuletzt `L` zum letzten Punkt. So ist der Strich ein glatter Pfad in einer Breite. Ein einzelner Punkt
  * wird `M x y L x y` und bleibt mit runder Linienkappe als Punkt sichtbar. Ohne Punkte kommt ein leerer Text zurück.
