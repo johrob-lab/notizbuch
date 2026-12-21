@@ -202,6 +202,47 @@ test('the line never reaches under a card', async ({ page }) => {
   expect(ende.y).toBeGreaterThan(by + bh);
 });
 
+// Das Morgenbriefing liegt als Element über der Seite: Läuft die Spitze hinein, ist die Linie schon an ihm fertig (`entersCard`, Test
+// davor). Versteckt (wie in textmarker.spec.ts) fängt es nichts mehr ab, sein Rechteck bleibt aber ein Rechteck ohne Tinte. So kommt
+// die Linie bis zum Schnitt an der Karte der Seite (`bisZurKarte`).
+const [BX, BY, , BH] = tagLayout('2026-10-29').cards.find((c) => c.id === 'briefing')!.rect;
+const UNTEN = BY + BH; // unterer Rand der Karte
+
+/** Versteckt das Morgenbriefing, setzt wie im Test davor darunter an, zieht senkrecht nach oben auf die Karte zu und hält. */
+async function unterVersteckterKarteEinrasten(page: Page): Promise<void> {
+  await page.addStyleTag({ content: 'section.briefing { visibility: hidden !important; }' });
+  await haltenAmEnde(page, [[BX + 100, UNTEN + 160], [BX + 101, UNTEN + 120], [BX + 100, UNTEN + 80]]);
+}
+
+/** Ein Strich mit zwei Punkten: Das Ende liegt senkrecht über dem Anfang, von unten kommend eine halbe Einheit vor dem Rand der Karte. */
+async function expectVorDerKarte(page: Page): Promise<void> {
+  const s = await einStrich(page);
+  expect(s.pts).toHaveLength(2);
+  expectAt(s.pts[0], [BX + 100, UNTEN + 160], 'Anfang');
+  expect(s.pts[1].x, 'Ende: x').toBe(s.pts[0].x);
+  expect(s.pts[1].y, 'Ende: y').toBeCloseTo(UNTEN + 0.5, 2);
+}
+
+test('a tip inside a hidden card ends the line half a unit before its edge', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await unterVersteckterKarteEinrasten(page);
+  await pen(page).move(BX + 100, UNTEN + 20);
+  await pen(page).move(BX + 100, UNTEN - 40); // in der Karte
+  await pen(page).up(BX + 100, UNTEN - 40);
+  await expectVorDerKarte(page);
+});
+
+test('a tip behind a hidden card ends the line half a unit before the card', async ({ page }) => {
+  await openSeeded(page, DAY);
+  await unterVersteckterKarteEinrasten(page);
+  // Über die Karte hinweg bis in den Kopf der Seite darüber: Die Verbindung kreuzt die ganze Karte, dahinter entsteht nichts.
+  await pen(page).move(BX + 100, UNTEN + 20);
+  await pen(page).move(BX + 100, BY + BH / 2);
+  await pen(page).move(BX + 100, BY - 40);
+  await pen(page).up(BX + 100, BY - 40);
+  await expectVorDerKarte(page);
+});
+
 test('cancelled by the system after snapping, the line is set', async ({ page }) => {
   await openSeeded(page, DAY);
   await haltenAmEnde(page, WACKLIG);
