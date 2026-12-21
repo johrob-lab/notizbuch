@@ -51,6 +51,7 @@ const inkWith = (fueller: FuellerSettings, chosen: PenKind = 'fueller'): InkPref
   eraserSize: 'mittel',
   eraserMode: 'strich',
   scribble: true,
+  gerade: true,
   fueller,
 });
 

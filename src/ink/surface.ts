@@ -427,6 +427,7 @@ export class InkSurface {
   private eraserPx = ERASER_PX.mittel;
   private eraserMode: EraserMode = 'strich';
   private scribble = true;
+  private geradeAn = true;
   /** Die Regler der Füllfeder für die nächsten Striche. */
   private fueller: FuellerSettings = DEFAULT_FUELLER;
   private flashTimer = 0;
@@ -702,6 +703,11 @@ export class InkSurface {
   /** Kritzeln über Geschriebenem löscht es (an) oder bleibt ein Strich (aus). */
   setScribble(on: boolean): void {
     this.scribble = on;
+  }
+
+  /** Ob Halten am Ende eines Strichs ihn gerade macht, gilt ab dem nächsten Halten. */
+  setGerade(on: boolean): void {
+    this.geradeAn = on;
   }
 
   /** Größe und Art des Radierers. Ein Radiervorgang, der gerade läuft, behält seine Art. */

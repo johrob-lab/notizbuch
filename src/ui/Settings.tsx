@@ -294,6 +294,13 @@ export function SettingsPage({ settings, warning, passive, onChange, onAccess, o
               onPick={(next) => setInkPrefs({ scribble: next === 'an' })}
             />
             <Choice
+              title="Gerade Linien"
+              name="gerade-linien"
+              value={inkPrefs.value.gerade ? 'an' : 'aus'}
+              options={ON_OFF}
+              onPick={(next) => setInkPrefs({ gerade: next === 'an' })}
+            />
+            <Choice
               title="Messung anzeigen"
               name="messung"
               value={settings.messung ? 'an' : 'aus'}

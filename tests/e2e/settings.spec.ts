@@ -185,6 +185,18 @@ test('smoothing applies at once to the next stroke and is saved', async ({ page 
   expect(amplitude(strokes[1])).toBeLessThan(amplitude(rough) * 0.6); // ohne Neuladen: die neue Glättung gilt
 });
 
+test('the switch Gerade Linien sits under Kritzeln löscht, starts on and saves off', async ({ page }) => {
+  await open(page);
+  await toSettings(page);
+  const names = await page.getByRole('group').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? el.querySelector('legend')?.textContent ?? ''));
+  const i = names.indexOf('Kritzeln löscht');
+  expect(i).toBeGreaterThanOrEqual(0);
+  expect(names[i + 1]).toBe('Gerade Linien');
+  await expect(group(page, 'Gerade Linien').getByRole('radio', { name: 'an', exact: true })).toBeChecked();
+  await choose(page, 'Gerade Linien', 'aus');
+  await expect.poll(async () => ((await savedSettings(page))?.ink as { gerade?: boolean } | undefined)?.gerade).toBe(false);
+});
+
 test('prediction and device are saved, and the device applies at once', async ({ page }) => {
   const repo = await open(page);
   await toSettings(page);

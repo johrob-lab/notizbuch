@@ -29,6 +29,15 @@ test('initInkPrefs fills gaps and ignores garbage', () => {
   expect(inkPrefs.value).toEqual({ ...DEFAULT_INK, tool: 'eraser' });
 });
 
+test('straight lines are on unless saved off', () => {
+  initInkPrefs({ ...settings, ink: { tool: 'pen' } as never });
+  expect(inkPrefs.value.gerade).toBe(true);
+  initInkPrefs({ ...settings, ink: { gerade: false } as never });
+  expect(inkPrefs.value.gerade).toBe(false);
+  initInkPrefs({ ...settings, ink: { gerade: 'nein' } as never });
+  expect(inkPrefs.value.gerade).toBe(true);
+});
+
 test('a stored lasso stays the lasso, an unknown tool becomes the pen', () => {
   initInkPrefs({ ...settings, ink: { tool: 'lasso' } as never });
   expect(inkPrefs.value.tool).toBe('lasso');
