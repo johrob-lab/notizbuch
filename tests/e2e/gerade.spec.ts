@@ -137,7 +137,7 @@ test('a short stroke never becomes a line', async ({ page }) => {
 test('pulled back to the start, the line becomes a dot', async ({ page }) => {
   await openSeeded(page, DAY);
   // Breit statt mittel: Ein Punkt der mittleren Breite (1,2 Einheiten) fällt hier auf eine Ecke von vier Bildpunkten und färbt keinen
-  // so dunkel, wie `inkNear` es verlangt (gemessen: RGB-Summe höchstens 524, verlangt unter 450). Gezeichnet wird er trotzdem.
+  // so dunkel, wie `inkNear` es verlangt (gemessen: am dunkelsten RGB-Summe 524, verlangt unter 450). Gezeichnet wird er trotzdem.
   await button(page, 'Breit (0,4 mm)').click();
   await haltenAmEnde(page, WACKLIG);
   // 3 Einheiten vom Anfang: kürzer als 6, die Linie wird ein Punkt am Anfang.
