@@ -2,14 +2,15 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { HANDSCHRIFT_PFAD } from '../../src/lib/filenames';
-import { VORSCHAU_SATZ, grundlinieY, kaestchen } from '../../src/pages/handschrift';
-import { handschriftLayout } from '../../src/pages/layouts';
-import { networkBack, openSeeded, queued } from './helpers/app';
+import { VORSCHAU_SATZ, ZEICHEN, grundlinieY, kaestchen } from '../../src/pages/handschrift';
+import { besprechungLayout, handschriftLayout } from '../../src/pages/layouts';
+import { bringToForeground, changeStoredSettings, networkBack, openSeeded, queued, sendToBackground } from './helpers/app';
 import { mockClaude } from './helpers/claude';
 import { pen, type PathPoint } from './helpers/pointer';
 
 // Das Alphabet-Blatt „Eigene Handschrift“: Aus den Strichen in seinen Kästchen baut die App eine Schrift. Die Vorschau unten auf
-// dem Blatt zeigt den Probesatz darin, die Einstellungen zählen die Zeichen und öffnen das Blatt. Das Blatt geht nie an Claude.
+// dem Blatt zeigt den Probesatz darin, die Einstellungen zählen die Zeichen und öffnen das Blatt, und die vorbereiteten Punkte der
+// Besprechungen stehen in ihr. Das Blatt geht nie an Claude.
 // GitHub antwortet aus einem Repo im Speicher (tests/e2e/helpers/app.ts), Claude aus tests/e2e/helpers/claude.ts: Es geht keine
 // Anfrage ins Netz. Alles hier ist erfunden. Heute ist in allen Tests der 29.10.2026 (Wiener Zeit).
 
@@ -243,4 +244,194 @@ test('nothing on the sheet goes to Claude', async ({ page }) => {
   await expect(menue.getByRole('button', { name: 'Als Bild kopieren', exact: true })).toBeVisible();
   await expect(menue.getByRole('button', { name: 'Als Text kopieren', exact: true })).toHaveCount(0);
   await expect(menue.getByRole('button', { name: 'Claude fragen', exact: true })).toHaveCount(0);
+});
+
+// ---------- Vorbereitete Punkte ----------
+
+test.describe('vorbereitete Punkte', () => {
+  // Besprechung, Seiten und Tagesnotiz wie in vorbereitet.spec.ts. Die Karte „Vorbereitete Punkte“ steht in der eigenen Schrift,
+  // wenn das Blatt Zeichen hat und der Schalter an ist, sonst in der fertigen.
+  const TODAY = '2026-10-29';
+  const BASE = `${TODAY} 0800 Abstimmung Beispiel 2027`;
+  const PAGE1 = `07 Anhänge/Notizbuch/2026/${BASE} S1.svg`;
+  const PAGE2 = `07 Anhänge/Notizbuch/2026/${BASE} S2.svg`;
+  const NOTE = `05 Daily Notes/${TODAY}.md`;
+  const TASK = '- [ ] Liste der Sperren prüfen';
+  /** Die Tagesnotiz mit diesen Zeilen im Block der Besprechung. */
+  const notiz = (zeilen: string[]) =>
+    ['---', `date: ${TODAY}`, '---', `# ${TODAY}`, '', '## Besprechungen (vorbereitet)', '', '### 08:00 Abstimmung Beispiel 2027', ...zeilen, ''].join('\n');
+  const NOTE_TEXT = notiz(['Quelle: Einladung', '**Sperren 2027**', TASK, '- [x] Termin fixiert', '- Hinweis ohne Kästchen']);
+
+  function pageText(n: number): string {
+    const meta = { thema: 'Abstimmung Beispiel 2027', datum: TODAY, zeit: '08:00', ort: '', projekt: '', seitennr: String(n) };
+    const layout = besprechungLayout(meta);
+    return serializePage({ kind: 'besprechung', key: BASE, meta, strokes: [] }, layout.fields, layout.background());
+  }
+
+  const files = { [PAGE1]: pageText(1), [PAGE2]: pageText(2), [NOTE]: NOTE_TEXT };
+
+  /** Ein Strich durch diese Punkte (Seiteneinheiten), mit dem Kugelschreiber, wenn `stift` nichts anderes sagt. */
+  function strich(id: string, punkte: PathPoint[], stift: Partial<Stroke> = {}): Stroke {
+    const w = stift.w ?? 1.2;
+    return { id, tool: 'kugel', color: 'schwarz', widthMm: 0.2, t: 1000, w, ...stift, pts: punkte.map(([x, y]) => ({ x, y, w })) };
+  }
+
+  /** Ein volles Blatt: in jedem Kästchen ein senkrechter Strich, jedes Zeichen gleich schmal. */
+  const VOLL = blattText(ZEICHEN.map((_, i) => senkrecht(`blatt-${i}`, i)));
+  /** Ein breites „a“: ein waagrechter Strich, 70 Einheiten lang, auf der Grundlinie von Kästchen 0. */
+  const BREITES_A = strich('blatt-breit', [imKaestchen(0, 7, 0), imKaestchen(0, 77, 0)]);
+  /** Knapp unter der letzten Reihe der Kästchen, über der Vorschau. */
+  const UNTER_DEM_RASTER = kaestchen(ZEICHEN.length - 1)[1] + kaestchen(ZEICHEN.length - 1)[3] + 12;
+  /** Ein Blatt ohne Zeichen: Ein Textmarker zählt nie, und ein Strich unter dem Raster liegt in keinem Kästchen. */
+  const OHNE_ZEICHEN = blattText([
+    strich('blatt-marker', [imKaestchen(0, 10, 10), imKaestchen(0, 70, 10)], { tool: 'textmarker', color: 'gelb', widthMm: 4.5, w: 27 }),
+    strich('blatt-unten', [
+      [300, UNTER_DEM_RASTER],
+      [360, UNTER_DEM_RASTER],
+    ]),
+  ]);
+
+  const hashOf = (n: number) => `#/besprechung/${encodeURIComponent(BASE)}/${n}`;
+  const checkbox = (page: Page, name: string) => page.getByRole('checkbox', { name, exact: true });
+  const karte = (page: Page) => page.getByRole('region', { name: 'Vorbereitete Punkte' });
+  const weiterAufSeite2 = (page: Page) => karte(page).getByText('weiter auf Seite 2');
+  /** Die Familie, die die Karte selbst setzt (`style.fontFamily`): leer ohne eigene Schrift. */
+  const familieDerKarte = (page: Page) => karte(page).evaluate((el) => (el as HTMLElement).style.fontFamily);
+  /** Die eigene Familie der Karte, wie CSS sie schreibt (`"Eigene Handschrift 1"`), `null` ohne eigene Schrift. */
+  const eigeneDerKarte = async (page: Page) => EIGENE.exec(await familieDerKarte(page))?.[0] ?? null;
+
+  /** Oberkante (vom oberen Rand der Karte), Höhe und Breite des Texts `text` in der Karte in Bildschirmpunkten, an einem `Range` um ihn. */
+  const rahmen = (page: Page, text: string) =>
+    karte(page).evaluate((el, t) => {
+      const span = [...el.querySelectorAll('li > span')].find((s) => s.textContent === t)!;
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      const r = range.getBoundingClientRect();
+      return { top: r.top - el.getBoundingClientRect().top, height: r.height, width: r.width };
+    }, text);
+
+  const zurBesprechung = async (page: Page, n: number) => {
+    await go(page, hashOf(n));
+    await page.waitForFunction((nr) => window.__notizbuch?.currentPage?.().meta.seitennr === nr, String(n));
+  };
+  const schalteAuf = (page: Page, wahl: 'an' | 'aus') => schalter(page).getByRole('radio', { name: wahl, exact: true }).check();
+
+  /**
+   * Wie ein neues Gerät: Die App vergisst alles, was sie auf dieser Seite gespeichert hat (Einstellungen, Kopien der Dateien,
+   * Warteschlange). Sonst läse sie das Blatt beim nächsten Start aus ihrer Kopie statt aus dem Repo.
+   */
+  async function vergessen(page: Page): Promise<void> {
+    // Eine Datei des Preview-Servers, auf der keine App läuft (wie in `openSeeded`).
+    await page.goto('/notizbuch/icons/icon-192.png');
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const request = indexedDB.deleteDatabase('notizbuch');
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+        }),
+    );
+  }
+
+  test('prepared points use the own font on the same baseline', async ({ page }) => {
+    await openSeeded(page, hashOf(1), { files: { ...files, [HANDSCHRIFT_PFAD]: VOLL } });
+    await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
+    const eigen = await rahmen(page, 'Liste der Sperren prüfen');
+
+    // Schalter aus: Die Punkte stehen in der fertigen Schrift, breiter als die schmalen eigenen Zeichen, aber auf derselben Linie.
+    await zuDenEinstellungen(page);
+    await schalteAuf(page, 'aus');
+    await zurBesprechung(page, 1);
+    await expect(karte(page)).toBeVisible();
+    await expect.poll(() => familieDerKarte(page)).toBe('');
+    // Gemessen wird erst, wenn die fertige Schrift sicher geladen ist.
+    await page.evaluate(() => document.fonts.load('500 32px Caveat'));
+    const fertig = await rahmen(page, 'Liste der Sperren prüfen');
+    expect(fertig.width).toBeGreaterThan(eigen.width + 20);
+    expect(Math.abs(fertig.top - eigen.top)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(fertig.height - eigen.height)).toBeLessThanOrEqual(0.5);
+
+    // Wieder an: die eigene Schrift, und ein Kästchen hakt ab wie sonst.
+    await zuDenEinstellungen(page);
+    await schalteAuf(page, 'an');
+    await zurBesprechung(page, 1);
+    await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
+    await checkbox(page, 'Liste der Sperren prüfen').click();
+    await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeChecked();
+    await expect.poll(async () => (await queued(page))[NOTE]).toBe(NOTE_TEXT.replace(TASK, '- [x] Liste der Sperren prüfen'));
+  });
+
+  test('switched off, empty or broken sheet: the ready-made font', async ({ page }) => {
+    // Geprüft wird erst nach der Pause (500 ms) und einem Bau: So lange hätte die App Zeit, eine Schrift zu laden, die sie nicht soll.
+    const fertigeSchrift = async () => {
+      await expect(karte(page)).toBeVisible();
+      await page.waitForTimeout(1500);
+      expect(await familieDerKarte(page)).toBe('');
+      expect(await eigeneSchriften(page)).toEqual([]);
+    };
+
+    // (a) Schalter aus: Das volle Blatt ist gelesen, eine Schrift entsteht nicht. Die Besprechung geht direkt auf, nicht über das
+    // Blatt (dort entstünde sie für die Vorschau).
+    await openSeeded(page, hashOf(1), { files: { ...files, [HANDSCHRIFT_PFAD]: VOLL }, settings: { handschrift: false } });
+    await fertigeSchrift();
+    await zuDenEinstellungen(page);
+    await zaehlt(page, '89 von 89 Zeichen geschrieben.');
+    expect(await eigeneSchriften(page)).toEqual([]);
+
+    // (b) Nur ein Textmarker und ein Strich unter dem Raster: kein Zeichen.
+    await vergessen(page);
+    await openSeeded(page, hashOf(1), { files: { ...files, [HANDSCHRIFT_PFAD]: OHNE_ZEICHEN } });
+    await fertigeSchrift();
+    await zuDenEinstellungen(page);
+    await zaehlt(page, '0 von 89 Zeichen geschrieben.');
+    await expect(schalter(page)).toHaveAccessibleDescription('Noch keine Zeichen auf dem Blatt: Die Punkte stehen in der fertigen Schrift.');
+
+    // (c) Eine Datei, die kein Blatt ist.
+    await vergessen(page);
+    await openSeeded(page, hashOf(1), { files: { ...files, [HANDSCHRIFT_PFAD]: 'kaputt' } });
+    await fertigeSchrift();
+    await zuDenEinstellungen(page);
+    await expect(schalter(page)).toHaveAccessibleDescription('Die eigene Schrift geht gerade nicht. Die Punkte stehen in der fertigen Schrift.');
+  });
+
+  test('the card measures again when the font arrives', async ({ page }) => {
+    // Seite 1 fasst 31 Zeilen. In der fertigen Schrift ist jede der 30 Aufgaben eine Zeile, mit dem breiten „a“ sind es zwei. Ein
+    // Wort allein bräche nie um, es liefe rechts aus der Karte: Darum zwei Wörter.
+    const AUFGABE = 'aaaaaaaa aaaaaaaa';
+    const viele = notiz(Array.from({ length: 30 }, () => `- [ ] ${AUFGABE}`));
+    const repoFiles = { ...files, [NOTE]: viele, [HANDSCHRIFT_PFAD]: blattText([BREITES_A]) };
+    await openSeeded(page, hashOf(1), { files: repoFiles, settings: { handschrift: false } });
+    await expect(checkbox(page, AUFGABE)).toHaveCount(30);
+    await expect(weiterAufSeite2(page)).toHaveCount(0);
+
+    // Schalter an und neu laden: Die Karte steht und hat in der fertigen Schrift gemessen, die eigene kommt erst nach der Pause.
+    await changeStoredSettings(page, { handschrift: true });
+    await page.reload();
+    await expect(karte(page)).toBeVisible();
+    expect(await familieDerKarte(page)).toBe('');
+    await expect(weiterAufSeite2(page)).toHaveCount(0);
+    await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
+    await expect(weiterAufSeite2(page)).toBeAttached();
+
+    // Seite 2 zeigt die Karte (stünde dort nichts mehr, wäre sie unsichtbar).
+    await zurBesprechung(page, 2);
+    await expect(karte(page)).toBeVisible();
+  });
+
+  test('a change from another device reaches the open meeting', async ({ page }) => {
+    const a = senkrecht('blatt-a', 0);
+    const repo = await openSeeded(page, hashOf(1), { files: { ...files, [HANDSCHRIFT_PFAD]: blattText([a]) } });
+    await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
+    const vorher = await eigeneDerKarte(page);
+
+    // Ein anderes Gerät schreibt ein „b“ dazu. Die App holt es, sobald sie wieder im Vordergrund ist, ohne Neustart.
+    const b = senkrecht('blatt-b', 1);
+    repo.commit(HANDSCHRIFT_PFAD, blattText([a, b]));
+    await sendToBackground(page);
+    await bringToForeground(page);
+    // Die Karte bekommt eine neue eigene Schrift, und darin ist das „b“ so breit wie sein Strich.
+    await expect.poll(async () => [null, vorher].includes(await eigeneDerKarte(page))).toBe(false);
+    const neu = (await eigeneDerKarte(page))!;
+    expect(Math.abs((await breite(page, neu, 'b')) - breiteAus(b))).toBeLessThanOrEqual(0.5);
+  });
 });
