@@ -229,9 +229,14 @@ test('nothing on the sheet goes to Claude', async ({ page }) => {
   const leiste = page.locator('.leiste');
   await expect(leiste.getByRole('button', { name: 'Frag Claude', exact: true })).toHaveCount(1);
   await expect(leiste.getByRole('button', { name: 'Prüfen', exact: true })).toHaveCount(1);
+  // Ein offenes Fenster „Frag Claude“ ist auf dem Blatt weg, wie in den Einstellungen.
+  const fenster = page.locator('.frag-fenster');
+  await leiste.getByRole('button', { name: 'Frag Claude', exact: true }).click();
+  await expect(fenster).toBeVisible();
 
   await go(page, BLATT);
   await amBlatt(page);
+  await expect(fenster).toBeHidden();
   await expect(page.getByRole('toolbar', { name: 'Werkzeuge' })).toBeVisible();
   await expect(button(page, 'Frag Claude')).toHaveCount(0);
   await expect(button(page, 'Prüfen')).toHaveCount(0);

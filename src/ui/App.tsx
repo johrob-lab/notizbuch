@@ -697,7 +697,7 @@ export function App() {
               />
             )}
             {monthTabs && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}
-            {/* Außerhalb der Seite: Beim Blättern bleibt es offen. In den Einstellungen und der Liste der Besprechungen ist es versteckt. */}
+            {/* Außerhalb der Seite: Beim Blättern bleibt es offen. In den Einstellungen, der Liste der Besprechungen und auf dem Blatt „Eigene Handschrift“ ist es versteckt. */}
             {canAsk && (
               <AskWindow
                 engine={boot.engine}
@@ -706,7 +706,7 @@ export function App() {
                 kiKey={askKey}
                 model={kiModelOf(boot.settings)}
                 page={askPage}
-                away={route.view === 'einstellungen' || route.view === 'besprechungen'}
+                away={route.view === 'einstellungen' || route.view === 'besprechungen' || route.view === 'handschrift'}
                 control={askControl}
               />
             )}

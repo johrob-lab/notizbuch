@@ -25,8 +25,9 @@ import { unterDieLeiste } from './unterDerLeiste';
 import { KOPIE_WARTEN_MS, useKopie } from './useKopie';
 
 // Das Fenster „Frag Claude“: eine Frage tippen oder diktieren, die offene Seite mitschicken, die Antwort lesen. Es gehört der App,
-// nicht der Seite, und bleibt beim Blättern offen (in Einstellungen und Liste der Besprechungen versteckt, `away`). Es liegt außerhalb
-// der Bühne: Ein Stiftstrich darauf wird nie Tinte, vor der aufliegenden Hand schützt dasselbe Tor wie die Seite (`watchHand`).
+// nicht der Seite, und bleibt beim Blättern offen (in Einstellungen, Liste der Besprechungen und auf dem Blatt „Eigene Handschrift“
+// versteckt, `away`). Es liegt außerhalb der Bühne: Ein Stiftstrich darauf wird nie Tinte, vor der aufliegenden Hand schützt dasselbe
+// Tor wie die Seite (`watchHand`).
 // Gefragt wird nur mit „Fragen“ oder Enter. Öffnen und Fragen frischen nur die Kopie des Vaults bei GitHub auf (useKopie.ts).
 // „Claude fragen“ an der Auswahl des Lassos öffnet es mit dem Bild der Auswahl: Das geht dann statt der Seite mit der nächsten Frage.
 
@@ -50,7 +51,7 @@ type Props = {
   model: KiModel;
   /** Die offene Seite, sobald sie gelesen ist und sich angemeldet hat. Sonst `null`. */
   page: AskPage | null;
-  /** Einstellungen oder Liste der Besprechungen: Das Fenster ist versteckt und behält alles. */
+  /** Einstellungen, Liste der Besprechungen oder Blatt „Eigene Handschrift“: Das Fenster ist versteckt und behält alles. */
   away: boolean;
   /** Hier legt das Fenster ab, wie die App es öffnet. */
   control: { current: AskControl | null };
