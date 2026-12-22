@@ -64,8 +64,15 @@ export function browserBauer(): SchriftBauer {
 
 export const eigeneSchrift: Schrift = createSchrift(browserBauer());
 
-/** Die Seite des Blatts meldet hier ihre Striche, so wie sie gerade sind. */
+/**
+ * Zählt jedes Lesen des Blatts und jede Meldung seiner Seite. Die Antwort eines Lesens gilt nur, wenn seit seinem Beginn nichts
+ * Neueres kam: kein späteres Lesen und kein Strich auf dem Blatt.
+ */
+let neueste = 0;
+
+/** Die Seite des Blatts meldet hier ihre Striche, so wie sie gerade sind. Ein Lesen, das vorher begann, zählt danach nicht mehr. */
 export function blattGeaendert(striche: readonly Stroke[]): void {
+  neueste++;
   eigeneSchrift.setzeBlatt(striche);
 }
 
@@ -88,8 +95,6 @@ export function useEigeneSchrift(engine: SyncEngine | null, an: boolean): void {
       return;
     }
     let aktuell = true;
-    // Zählt die Anfragen: Antwortet eine frühere erst nach einer späteren, gilt die spätere.
-    let neueste = 0;
     let stopCues: (() => void) | null = null;
     const lesen = async () => {
       const meine = ++neueste;
@@ -102,6 +107,7 @@ export function useEigeneSchrift(engine: SyncEngine | null, an: boolean): void {
       } catch {
         blatt = 'unlesbar';
       }
+      // Kam seit dem Beginn Neueres (ein späteres Lesen oder ein Strich auf dem Blatt), gilt diese Antwort nicht mehr.
       if (!aktuell || meine !== neueste) return;
       if (blatt === null) {
         // Ohne Netz und ohne Kopie: nichts ändern, später noch einmal fragen.
