@@ -166,6 +166,17 @@ test('a character on the sheet turns into the own font', async ({ page }) => {
   await zaehlt(page, '1 von 89 Zeichen geschrieben.');
 });
 
+test('with the switch off the sheet still shows the own font, and leaving it takes the font away', async ({ page }) => {
+  // Der Schalter gilt nur für die vorbereiteten Punkte: Auf dem Blatt zeigt die Vorschau die eigene Schrift trotzdem.
+  await openSeeded(page, BLATT, { settings: { handschrift: false } });
+  await pen(page).stroke(SENKRECHT);
+  await aFolgtDemStrich(page);
+  // Wer das Blatt verlässt, hat wieder nur die fertige Schrift.
+  await go(page, DAY);
+  await page.waitForFunction(() => window.__notizbuch?.currentPage?.().kind === 'tag');
+  await expect.poll(() => eigeneSchriften(page)).toEqual([]);
+});
+
 test('undo and the eraser take a character out again', async ({ page }) => {
   await openSeeded(page, BLATT);
   await pen(page).stroke(SENKRECHT);

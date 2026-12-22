@@ -483,9 +483,13 @@ export function App() {
   const sperrenKey = sperrenZiel(lastSperren, today);
 
   // Die eigene Schrift aus dem Blatt „Eigene Handschrift“: Die App liest das Blatt beim Start und wenn ein anderes Gerät es ändert,
-  // die Seite des Blatts meldet jede Änderung selbst. Der Schalter kommt aus den Einstellungen des Geräts. Am iPhone gibt es weder
-  // das Blatt noch vorbereitete Punkte, also auch keine Schrift.
-  useEigeneSchrift(boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? boot.engine : null, boot.phase === 'bereit' && handschriftAn(boot.settings));
+  // die Seite des Blatts meldet jede Änderung selbst. Der Schalter kommt aus den Einstellungen des Geräts und gilt nur für die
+  // vorbereiteten Punkte: Auf dem Blatt entsteht die Schrift für die Vorschau immer, und steht der Schalter auf „aus“, geht sie
+  // beim Verlassen des Blatts wieder weg. Am iPhone gibt es weder das Blatt noch vorbereitete Punkte, also auch keine Schrift.
+  useEigeneSchrift(
+    boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? boot.engine : null,
+    boot.phase === 'bereit' && (handschriftAn(boot.settings) || route.view === 'handschrift'),
+  );
 
   // Vollbild gilt nur auf Seiten, nie in den Einstellungen und in der Liste der Besprechungen, und nie am iPhone (der Merker bleibt für das iPad gespeichert).
   const vollbild = boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? vollbildOf(boot.settings) : null;
