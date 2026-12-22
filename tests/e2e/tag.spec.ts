@@ -1190,6 +1190,8 @@ test('a Termin with a blocked title opens the question with the error and the ti
 
 test('a Termin whose page can not be looked up opens the question with a message instead of doing nothing', async ({ page }) => {
   const repo = await openSeeded(page, DAY);
+  // Steht der Knopf des Termins da, sind die Termine gelesen: Erst danach darf jede Anfrage scheitern.
+  await expect(meetings(page).getByRole('button', { name: /Abstimmung Beispiel 2027/ })).toBeVisible();
   // GitHub antwortet auf jede Anfrage nach einer Datei mit einem Serverfehler: Ob es die Seite schon gibt, ist nicht zu klären.
   repo.failReads = true;
   await meetings(page).getByRole('button', { name: /Abstimmung Beispiel 2027/ }).click();

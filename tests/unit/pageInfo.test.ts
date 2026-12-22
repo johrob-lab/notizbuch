@@ -77,3 +77,8 @@ test('an unknown note comes from the copy or is said to be unloadable', () => {
   );
   expect(dayExtras('2026-10-29', look, [], null)).toBe('Die Tagesnotiz dieses Tages ließ sich gerade nicht laden.\n\nKarte „Besprechungen“ dieses Tages: keine Termine.');
 });
+
+test('the alphabet sheet has a name and a header', () => {
+  expect(pageLabel('handschrift', 'blatt', {})).toBe('Eigene Handschrift');
+  expect(pageHeader('handschrift', 'blatt', {})).toBe('Alphabet-Blatt Eigene Handschrift');
+});

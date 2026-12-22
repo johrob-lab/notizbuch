@@ -87,7 +87,7 @@ export type Stroke = {
   pts: Pt[];
 };
 
-export type PageKind = 'tag' | 'woche' | 'monat' | 'besprechung' | 'sperren';
+export type PageKind = 'tag' | 'woche' | 'monat' | 'besprechung' | 'sperren' | 'handschrift';
 
 /**
  * Ein Wort, das die Schreiberin bestätigt hat, nachdem Claude es unsicher gelesen hatte. `wort` ist die bestätigte Lesung,

@@ -4,11 +4,11 @@ import { addDays, isValidDay, isoWeekKey, monthKey, todayVienna, weekDays, type 
 // Die Adresse (`window.location.hash`) bestimmt, welche Seite offen ist. Jede Seite hat genau eine gültige Adresse,
 // und `parseRoute` liest nur Adressen mit einem Schlüssel, den es gibt: Alles andere zeigt den heutigen Tag.
 
-export type View = 'tag' | 'woche' | 'monat' | 'besprechung' | 'besprechungen' | 'einstellungen' | 'sperren';
+export type View = 'tag' | 'woche' | 'monat' | 'besprechung' | 'besprechungen' | 'einstellungen' | 'sperren' | 'handschrift';
 
 /**
  * Eine Seite des Notizbuchs. Der Schlüssel ist je nach Ansicht der Tag (`2026-10-29`), die Woche (`2026-W44`),
- * der Monat (`2026-10`) oder der Name der Besprechung ohne Seitennummer, bei den Sperren die Seite mit zwei Monaten einer Fachlinie, benannt nach dem ersten Monat (`IB-2027-03`). Die Einstellungen und die Liste der Besprechungen haben keinen Schlüssel.
+ * der Monat (`2026-10`) oder der Name der Besprechung ohne Seitennummer, bei den Sperren die Seite mit zwei Monaten einer Fachlinie, benannt nach dem ersten Monat (`IB-2027-03`). Die Einstellungen, die Liste der Besprechungen und das Alphabet-Blatt haben keinen Schlüssel.
  */
 export type Route = { view: View; key: string; n?: number };
 
@@ -50,6 +50,7 @@ function isValidMeeting(base: string): boolean {
 function read(hash: string): Route | null {
   if (hash === '#/einstellungen') return { view: 'einstellungen', key: '' };
   if (hash === '#/besprechungen') return { view: 'besprechungen', key: '' };
+  if (hash === '#/handschrift') return { view: 'handschrift', key: '' };
 
   const page = PAGE_ADDRESS.exec(hash);
   if (page) {
@@ -84,6 +85,7 @@ export function parseRoute(hash: string): Route {
 export function routeHash(r: Route): string {
   if (r.view === 'einstellungen') return '#/einstellungen';
   if (r.view === 'besprechungen') return '#/besprechungen';
+  if (r.view === 'handschrift') return '#/handschrift';
   if (r.view === 'besprechung') return `#/besprechung/${encodeURIComponent(r.key)}/${r.n ?? 1}`;
   return `#/${r.view}/${r.key}`;
 }
@@ -95,10 +97,10 @@ function stepMonth(key: string, delta: number): string {
 }
 
 // Einen Tag, eine Woche oder einen Monat weiter. Am Rand des Kalenders (Jahr 1000 und 9998) und bei Besprechung, Liste
-// der Besprechungen und Einstellungen bleibt die Seite, wo sie ist, statt einen Schlüssel zu erfinden, den es nicht gibt. Die Seiten einer
+// der Besprechungen, Alphabet-Blatt und Einstellungen bleibt die Seite, wo sie ist, statt einen Schlüssel zu erfinden, den es nicht gibt. Die Seiten einer
 // Besprechung blättert die Seite selbst (siehe `Steps`): Welche Seiten es gibt, steht nicht in der Adresse.
 function step(r: Route, delta: 1 | -1): Route {
-  if (r.view === 'besprechung' || r.view === 'besprechungen' || r.view === 'einstellungen') return r;
+  if (r.view === 'besprechung' || r.view === 'besprechungen' || r.view === 'einstellungen' || r.view === 'handschrift') return r;
   if (r.view === 'sperren') return { view: 'sperren', key: stepSperrenKey(r.key, delta) };
   let key: string;
   if (r.view === 'tag') key = addDays(r.key, delta);
@@ -117,7 +119,7 @@ export function nextRoute(r: Route): Route {
 
 /**
  * Der Tag, den die Seite zeigt, wenn man die Ansicht wechselt: bei einer Woche oder einem Monat mit heute der heutige
- * Tag, sonst der Montag bzw. der Erste. Eine Besprechung zeigt den Tag aus ihrem Namen, die Einstellungen heute.
+ * Tag, sonst der Montag bzw. der Erste. Eine Besprechung zeigt den Tag aus ihrem Namen, die Einstellungen und das Alphabet-Blatt heute.
  */
 export function shownDay(r: Route, today: Day = todayVienna()): Day {
   if (r.view === 'tag') return r.key;
@@ -161,6 +163,7 @@ export const STEP_LABELS: Record<Route['view'], [string, string]> = {
   besprechungen: ['Vorige Seite', 'Nächste Seite'],
   sperren: ['Vorige zwei Monate', 'Nächste zwei Monate'],
   einstellungen: ['Vorige Seite', 'Nächste Seite'],
+  handschrift: ['Vorige Seite', 'Nächste Seite'],
 };
 
 /**

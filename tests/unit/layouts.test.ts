@@ -5,11 +5,13 @@ import { monthGrid, weekDays } from '../../src/lib/dates';
 import type { Geburtstag } from '../../src/lib/geburtstage';
 import type { Termin } from '../../src/lib/termine';
 import { textWidth } from '../../src/pages/agenda';
+import { ZEICHEN, kaestchen, kaestchenId } from '../../src/pages/handschrift';
 import { SPERREN_MARKER } from '../../src/pages/sperren';
 import {
   agendaMarks,
   besprechungLayout,
   calendarTargets,
+  handschriftLayout,
   monatLayout,
   sperrenLayout,
   tabelleLayout,
@@ -934,4 +936,23 @@ test('strokes on the right of the week go to goals, tasks, notes or frei, and an
   const again = serializePage(parsePage(old), l.fields, l.background());
   expect(parsePage(again).strokes.map((s) => s.id).sort()).toEqual(['e', 'f']);
   expect([...again.matchAll(/<g data-feld="([^"]+)"/g)].map((m) => m[1])).toEqual(['aufgaben', 'frei']);
+});
+
+test('the alphabet sheet has one box per character, none overlapping', () => {
+  const l = handschriftLayout();
+  expect([l.kind, l.key, l.cards]).toEqual(['handschrift', 'blatt', []]);
+  expect(l.fields).toHaveLength(89);
+  l.fields.forEach((f, i) => {
+    expect(f).toEqual({ id: kaestchenId(i), rect: kaestchen(i), paper: 'blanko', label: `Zeichen ${ZEICHEN[i]}`, datum: '' });
+  });
+  for (const [i, a] of l.fields.entries()) {
+    for (const b of l.fields.slice(i + 1)) {
+      const [ax, ay, aw, ah] = a.rect;
+      const [bx, by, bw, bh] = b.rect;
+      const flaeche = Math.max(0, Math.min(ax + aw, bx + bw) - Math.max(ax, bx)) * Math.max(0, Math.min(ay + ah, by + bh) - Math.max(ay, by));
+      expect(flaeche).toBe(0);
+    }
+  }
+  const bg = l.background();
+  for (const s of ['Eigene Handschrift', 'VORSCHAU', '>§<', '>&amp;<']) expect(bg).toContain(s);
 });

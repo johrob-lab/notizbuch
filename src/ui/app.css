@@ -918,6 +918,34 @@ svg.stiftbild.mit-rand {
   margin-top: 16px;
 }
 
+/* Der Abschnitt „Eigene Handschrift“ (Settings.tsx) steht vor dem Zugang und ist abgesetzt wie er. */
+.handschrift {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--linie);
+}
+
+.handschrift h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.handschrift-stand {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+/* „Blatt öffnen“ führt zu einer Seite und ist darum ein Link, sieht aber aus wie die anderen Knöpfe. */
+.handschrift a.knopf {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.handschrift .wahl {
+  margin-top: 16px;
+}
+
 .zugang-formular {
   display: flex;
   flex-direction: column;
@@ -2983,9 +3011,11 @@ svg.stiftbild.mit-rand {
 /*
  * Die vorbereiteten Punkte auf Seite 1 einer Besprechung (VorbereitetCard.tsx): Handschrift in der Farbe des blauen Stifts,
  * jede Zeile auf einer Linie der Seite (42 Einheiten = 7 mm). Die Karte ist durchsichtig und lässt Stift und Finger durch,
- * nur die Kästchen nehmen einen Tipp an.
+ * nur die Kästchen nehmen einen Tipp an. Die Vorschau auf dem Blatt „Eigene Handschrift“ (HandschriftPage.tsx) zeigt den
+ * Probesatz genauso, wie die Punkte aussehen werden.
  */
-.karte.vorbereitet {
+.karte.vorbereitet,
+.karte.vorschau-handschrift {
   padding: 0;
   background: transparent;
   pointer-events: none;
@@ -2996,9 +3026,35 @@ svg.stiftbild.mit-rand {
   color: #1f4fa3;
 }
 
+.karte.vorschau-handschrift p {
+  margin: 0;
+}
+
+/*
+ * Ein Wort, das breiter ist als die Zeile, bricht um, statt rechts abgeschnitten zu werden: So bleibt jeder Punkt lesbar, auch in
+ * der eigenen Schrift, die viel breiter sein kann als die fertige. `anywhere`, nicht `break-word`: Nur so wird der Text neben dem
+ * Kästchen (ein Flex-Element) schmaler als sein längstes Wort. Die Vorschau bricht genauso um.
+ */
+.karte.vorbereitet li > span,
+.karte.vorschau-handschrift p {
+  overflow-wrap: anywhere;
+}
+
 .karte.vorbereitet .zeilen {
   overflow: hidden;
   overflow: clip;
+}
+
+/*
+ * Auf Seite 1 darf die Schrift oben eine Linie (42 Einheiten) über die Karte hinaus, links, rechts und unten wird geschnitten wie
+ * sonst: So bleibt ein hoher Buchstabe in der ersten Zeile ganz (die eigene Schrift ist so hoch, wie auf dem Blatt geschrieben).
+ * Karte und Zeilen schneiden dafür mit `clip-path` statt mit `overflow: clip`, das an allen Seiten gleich schneidet. Die
+ * Folgeseiten schneiden oben am Rand weiter: Darüber stünden die Unterlängen der letzten Zeile der Seite davor.
+ */
+.karte.vorbereitet.erste-seite,
+.karte.vorbereitet.erste-seite .zeilen {
+  overflow: visible;
+  clip-path: inset(-42px 0 0 0);
 }
 
 .karte.vorbereitet ul {
