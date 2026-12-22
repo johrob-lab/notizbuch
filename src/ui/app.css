@@ -3030,6 +3030,16 @@ svg.stiftbild.mit-rand {
   margin: 0;
 }
 
+/*
+ * Ein Wort, das breiter ist als die Zeile, bricht um, statt rechts abgeschnitten zu werden: So bleibt jeder Punkt lesbar, auch in
+ * der eigenen Schrift, die viel breiter sein kann als die fertige. `anywhere`, nicht `break-word`: Nur so wird der Text neben dem
+ * Kästchen (ein Flex-Element) schmaler als sein längstes Wort. Die Vorschau bricht genauso um.
+ */
+.karte.vorbereitet li > span,
+.karte.vorschau-handschrift p {
+  overflow-wrap: anywhere;
+}
+
 .karte.vorbereitet .zeilen {
   overflow: hidden;
   overflow: clip;

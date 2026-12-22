@@ -3,7 +3,7 @@ import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { HANDSCHRIFT_PFAD } from '../../src/lib/filenames';
 import { VORSCHAU_SATZ, ZEICHEN, grundlinieY, kaestchen } from '../../src/pages/handschrift';
-import { besprechungLayout, handschriftLayout } from '../../src/pages/layouts';
+import { MEETING_LINE, besprechungLayout, handschriftLayout } from '../../src/pages/layouts';
 import { bringToForeground, changeStoredSettings, networkBack, openSeeded, queued, sendToBackground } from './helpers/app';
 import { mockClaude } from './helpers/claude';
 import { pen, type PathPoint } from './helpers/pointer';
@@ -395,9 +395,8 @@ test.describe('vorbereitete Punkte', () => {
   });
 
   test('the card measures again when the font arrives', async ({ page }) => {
-    // Seite 1 fasst 31 Zeilen. In der fertigen Schrift ist jede der 30 Aufgaben eine Zeile, mit dem breiten „a“ sind es zwei. Ein
-    // Wort allein bräche nie um, es liefe rechts aus der Karte: Darum zwei Wörter.
-    const AUFGABE = 'aaaaaaaa aaaaaaaa';
+    // Seite 1 fasst 31 Zeilen. In der fertigen Schrift ist jede der 30 Aufgaben eine Zeile, mit dem breiten „a“ sind es zwei.
+    const AUFGABE = 'aaaaaaaaaaaaaaaa';
     const viele = notiz(Array.from({ length: 30 }, () => `- [ ] ${AUFGABE}`));
     const repoFiles = { ...files, [NOTE]: viele, [HANDSCHRIFT_PFAD]: blattText([BREITES_A]) };
     await openSeeded(page, hashOf(1), { files: repoFiles, settings: { handschrift: false } });
@@ -416,6 +415,21 @@ test.describe('vorbereitete Punkte', () => {
     // Seite 2 zeigt die Karte (stünde dort nichts mehr, wäre sie unsichtbar).
     await zurBesprechung(page, 2);
     await expect(karte(page)).toBeVisible();
+  });
+
+  test('a word wider than the line wraps instead of being cut off', async ({ page }) => {
+    // 16 breite „a“ ohne Lücke (je 77,2 Einheiten, zusammen 1235) sind breiter als die ganze Karte (954). Das Wort bricht um und
+    // bleibt ganz in der Karte, statt rechts abgeschnitten zu werden.
+    const WORT = 'a'.repeat(16);
+    const repoFiles = { ...files, [NOTE]: notiz([`- [ ] ${WORT}`]), [HANDSCHRIFT_PFAD]: blattText([BREITES_A]) };
+    await openSeeded(page, hashOf(1), { files: repoFiles });
+    await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
+    const lage = await karte(page).evaluate((el, t) => {
+      const text = [...el.querySelectorAll<HTMLElement>('li > span')].find((s) => s.textContent === t)!;
+      return { rechts: text.getBoundingClientRect().right, karteRechts: el.getBoundingClientRect().right, hoehe: text.parentElement!.offsetHeight };
+    }, WORT);
+    expect(lage.rechts).toBeLessThanOrEqual(lage.karteRechts + 0.5);
+    expect(lage.hoehe).toBeGreaterThanOrEqual(2 * MEETING_LINE);
   });
 
   test('a change from another device reaches the open meeting', async ({ page }) => {
