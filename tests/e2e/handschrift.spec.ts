@@ -223,6 +223,25 @@ test('opening the sheet does not build the font again', async ({ page }) => {
   expect(await familieDerVorschau(page)).toMatch(/^"Eigene Handschrift 1"/);
 });
 
+test('erasing every stroke of a sheet read from the file takes the font away', async ({ page }) => {
+  // Beim Öffnen meldet die Seite die leere Seite, bevor die Datei gelesen ist: Die zählt nicht. Ist danach alles radiert, zählt sie.
+  await openSeeded(page, BLATT, { files: { [HANDSCHRIFT_PFAD]: blattText([senkrecht('blatt-a', 0)]) } });
+  await eigeneFamilie(page);
+  await expect.poll(async () => (await striche(page)).length).toBe(1);
+
+  await button(page, 'Radierer').click();
+  await button(page, 'Ganzer Strich').click();
+  await expect(button(page, 'Ganzer Strich')).toHaveAttribute('aria-pressed', 'true');
+  await pen(page).stroke(QUER);
+  await expect.poll(async () => (await striche(page)).length).toBe(0);
+  await expect.poll(() => familieDerVorschau(page)).toBe('');
+  await expect.poll(() => eigeneSchriften(page)).toEqual([]);
+
+  await zuDenEinstellungen(page);
+  await zaehlt(page, '0 von 89 Zeichen geschrieben.');
+  await expect(schalter(page)).toHaveAccessibleDescription('Noch keine Zeichen auf dem Blatt: Die Punkte stehen in der fertigen Schrift.');
+});
+
 test('nothing on the sheet goes to Claude', async ({ page }) => {
   await mockClaude(page);
   await openSeeded(page, DAY, { settings: { kiKey: KI_KEY, pruefen: true } });
