@@ -500,6 +500,7 @@ export function PageView(p: Props) {
       view.setMarker(chosen.markerColor, chosen.markerWidth);
       view.setEraser(chosen.eraserSize, chosen.eraserMode);
       view.setScribble(chosen.scribble);
+      view.setGerade(chosen.gerade);
       view.setFueller(chosen.fueller);
     });
     surface.current = view;

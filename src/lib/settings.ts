@@ -22,6 +22,8 @@ export type InkPrefs = {
   eraserMode: EraserMode;
   /** Kritzeln über Geschriebenem löscht es. */
   scribble: boolean;
+  /** Hält der Stift am Ende eines ungefähr geraden Strichs still, wird der Strich eine gerade Linie. */
+  gerade: boolean;
   /** Die Regler der Füllfeder. Sie gelten für die Striche, die danach entstehen. */
   fueller: FuellerSettings;
 };
@@ -36,6 +38,7 @@ export const DEFAULT_INK: InkPrefs = {
   eraserSize: 'mittel',
   eraserMode: 'strich',
   scribble: true,
+  gerade: true,
   fueller: DEFAULT_FUELLER,
 };
 

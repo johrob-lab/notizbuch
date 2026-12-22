@@ -144,7 +144,9 @@ test('a change from another device shows up without rebuilding the page', async 
 });
 
 test('a stroke in progress goes on when new priorities come in', async ({ page }) => {
-  const repo = await openSeeded(page, WEEK, { files: FILES });
+  // Gerade Linien aus: Der Stift liegt hier still, solange die Seite im Hintergrund neu lädt. Mit dem Schalter an würde der Strich nach
+  // 0,5 s eine gerade Linie, und der Test prüfte nicht mehr, dass seine Punkte bleiben.
+  const repo = await openSeeded(page, WEEK, { files: FILES, settings: { ink: { gerade: false } } });
   await expect.poll(() => screenBackground(page)).toContain('▸ Sperren 2027 abstimmen');
   await expect.poll(() => lastHead(page)).not.toBeNull();
   const [x, y, , h] = fieldOf(WOCHE, 'tag-2026-10-30');

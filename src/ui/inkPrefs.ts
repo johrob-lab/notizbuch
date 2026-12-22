@@ -49,6 +49,7 @@ function sanitize(raw: Partial<InkPrefs> | undefined): InkPrefs {
     eraserSize: oneOf(r.eraserSize, ['klein', 'mittel', 'gross'] as const, DEFAULT_INK.eraserSize),
     eraserMode: oneOf(r.eraserMode, ['strich', 'stueck'] as const, DEFAULT_INK.eraserMode),
     scribble: typeof r.scribble === 'boolean' ? r.scribble : DEFAULT_INK.scribble,
+    gerade: typeof r.gerade === 'boolean' ? r.gerade : DEFAULT_INK.gerade,
     fueller: fuellerOf(r.fueller),
   };
 }

@@ -535,6 +535,12 @@ export class StrokeBuilder {
     return this.K ? Math.max(0, n - 1 - this.K) : n;
   }
 
+  /** Der erste Punkt, wie der Stift ihn geliefert hat (nicht geglättet), als Kopie. `null` ohne Punkte. */
+  anfang(): Pt | null {
+    const p = this.raw[0];
+    return p ? { x: p.x, y: p.y, w: p.w } : null;
+  }
+
   /** Die geglätteten Punkte, ohne Kopie. Nur lesen: Die Liste wächst mit jedem Punkt weiter. */
   points(): readonly Pt[] {
     return this.out;
@@ -600,6 +606,14 @@ export class StrokeBuilder {
       out[i] = { x: sx / sw, y: sy / sw, w: raw[i].w };
     }
   }
+}
+
+/**
+ * Ein Tipp: mindestens ein Punkt, und alle haben genau den Ort des ersten. So steht er in der Datei (`pathD` schreibt
+ * `M x y L x y`). Eine Linie der Länge 0 zeichnet Canvas in Chrome und Edge nicht, darum wird ein Tipp als Punkt gezeichnet.
+ */
+export function istTipp(pts: readonly { x: number; y: number }[]): boolean {
+  return pts.length > 0 && pts.every((q) => q.x === pts[0].x && q.y === pts[0].y);
 }
 
 /**
