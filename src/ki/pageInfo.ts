@@ -21,6 +21,7 @@ export function pageLabel(kind: PageKind, key: string, meta: Record<string, stri
   if (kind === 'woche') return `KW ${weekNumber(key)} ${key.slice(0, 4)}`;
   if (kind === 'monat') return monthName(key);
   if (kind === 'sperren') return sperrenTitel(key);
+  if (kind === 'handschrift') return 'Eigene Handschrift';
   return `${meta.thema || 'Besprechung'}, Seite ${meta.seitennr || 1}`;
 }
 
@@ -37,6 +38,7 @@ export function pageHeader(kind: PageKind, key: string, meta: Record<string, str
     if (!s) return `Sperrenkalender ${key}`;
     return `Sperrenkalender ${s.fachlinie}, ${sperrenZeitraum(s)}`;
   }
+  if (kind === 'handschrift') return 'Alphabet-Blatt Eigene Handschrift';
   let text = 'Besprechung';
   if (meta.thema) text += ` „${meta.thema}“`;
   if (meta.datum && isValidDay(meta.datum)) text += ` am ${formatDayLong(meta.datum)}`;

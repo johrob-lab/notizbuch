@@ -5,6 +5,7 @@ import { besprechungBase } from '../lib/filenames';
 import { holidaysAT } from '../lib/holidays';
 import { istTabelle } from '../lib/meetings';
 import { parseSperrenKey, seitenMonate, sperrenMonatsname, sperrenZeitraum } from '../lib/sperren';
+import { BLATT, VORSCHAU_RAHMEN, ZEICHEN, grundlinieY, kaestchen, kaestchenId } from './handschrift';
 import { PLAETZE, SPERREN_GEOMETRIE, SPERREN_KOPF, SPERREN_MARKER, sperrenFeldId } from './sperren';
 import { TABELLE_SPALTEN, TABELLE_ZEILEN, tabelleGeometrie, zeilenFeld } from './tabelle';
 import { fitLines, geburtstagItem, moreLabel, prioItems, SEPARATOR, terminItems, textWidth, withHead, type AgendaDay, type AgendaItem } from './agenda';
@@ -586,6 +587,40 @@ export function sperrenLayout(key: string): Layout {
         out += rect([x, g.zeile0, g.breite, bottom - g.zeile0], { fill: 'none', stroke: COLOR.frame, 'stroke-width': 1.5 });
       });
       return out + fills + `<path d="${lines}" fill="none" stroke="${COLOR.line}" stroke-width="1.2"/>` + labels + SPERREN_MARKER;
+    }),
+  };
+}
+
+// ---------- Eigene Handschrift ----------
+
+/** Das Alphabet-Blatt: je Zeichen ein Kästchen mit oberer Linie und Grundlinie, darunter der Rahmen der Vorschau. */
+export function handschriftLayout(): Layout {
+  return {
+    kind: 'handschrift',
+    key: 'blatt',
+    fields: ZEICHEN.map((z, i) => ({ id: kaestchenId(i), rect: kaestchen(i), datum: '', label: `Zeichen ${z}`, paper: 'blanko' as const })),
+    cards: [],
+    background: once(() => {
+      const boxes = ZEICHEN.map((z, i) => {
+        const r = kaestchen(i);
+        const [x, y, w] = r;
+        return (
+          rect(r, { fill: 'none', stroke: COLOR.frame, 'stroke-width': 1.5 }) +
+          rect([x, y + BLATT.obereLinie, w, 1.2], { fill: COLOR.line }) +
+          rect([x, grundlinieY(i), w, 1.5], { fill: COLOR.ruled }) +
+          text(x + 8, y + 22, z, { 'font-size': 16, fill: COLOR.dim })
+        );
+      });
+      return (
+        paper() +
+        text(BLATT.links, 80, 'Eigene Handschrift', { 'font-size': 40, 'font-weight': 700, fill: COLOR.text }) +
+        text(BLATT.links, 112, 'Ein Zeichen je Kästchen, auf die untere Linie. Neu schreiben: radieren und noch einmal schreiben.', {
+          'font-size': 20,
+          fill: COLOR.muted,
+        }) +
+        boxes.join('') +
+        frame(VORSCHAU_RAHMEN, 'Vorschau')
+      );
     }),
   };
 }
