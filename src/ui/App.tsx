@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Kopie } from '../gehirn/kopie';
+import { useEigeneSchrift } from '../handschrift/eigeneSchrift';
 import { SMOOTHING } from '../ink/types';
 import { checkKey, FAILURE_TEXT } from '../ki/claude';
 import { Mitleser } from '../lesen/mitleser';
@@ -9,7 +10,7 @@ import { MONTHS, monthKey, todayVienna, type Day } from '../lib/dates';
 import { sperrenZiel } from '../lib/sperren';
 import { expiryWarning, knownExpiry } from '../lib/expiry';
 import { pageName } from '../lib/filenames';
-import { kiModelOf, loadSettings, pruefenAn, updateSettings, vollbildOf, type Settings, type Vollbild } from '../lib/settings';
+import { handschriftAn, kiModelOf, loadSettings, pruefenAn, updateSettings, vollbildOf, type Settings, type Vollbild } from '../lib/settings';
 import { initInkPrefs } from './inkPrefs';
 import { SyncEngine } from '../sync/engine';
 import { GitHubClient, type ListDir, type ReadFile } from '../sync/github';
@@ -20,6 +21,7 @@ import type { AskHooks, AskPage } from './ask';
 import { AskWindow, type AskControl } from './AskWindow';
 import { BesprechungenPage } from './BesprechungenPage';
 import { BesprechungPage } from './BesprechungPage';
+import { HandschriftPage } from './HandschriftPage';
 import { lassoSchritte, type PruefenHooks } from './Lesemarken';
 import { MonatPage } from './MonatPage';
 import { MonthTabs } from './MonthTabs';
@@ -114,6 +116,8 @@ function Seite({ route, listDir, readFile, onSteps, onSperrenOpen, ...page }: { 
       return <BesprechungPage base={route.key} n={route.n ?? 1} listDir={listDir} readFile={readFile} onSteps={onSteps} {...page} />;
     case 'sperren':
       return <SperrenPage sperrenKey={route.key} readFile={readFile} onOpen={onSperrenOpen} {...page} />;
+    case 'handschrift':
+      return <HandschriftPage {...page} />;
     case 'besprechungen':
     case 'einstellungen':
       return null; // Einstellungen und Liste der Besprechungen sind keine Seite zum Schreiben, die App zeigt sie selbst
@@ -311,7 +315,7 @@ export function App() {
   // ---------- Einstellungen ----------
 
   /** Eine Wahl der Einstellungen gilt sofort und wird gespeichert, ausgehend vom Stand im Speicher: Nichts anderes geht dabei verloren. */
-  const choose = async (patch: Partial<Pick<Settings, 'smoothing' | 'prediction' | 'device' | 'messung' | 'vollbild' | 'kiModel'>>): Promise<void> => {
+  const choose = async (patch: Partial<Pick<Settings, 'smoothing' | 'prediction' | 'device' | 'messung' | 'vollbild' | 'kiModel' | 'handschrift'>>): Promise<void> => {
     const now = bootNow.current;
     if (now.phase !== 'bereit' || !now.window.active) return;
     const before = Object.fromEntries(Object.keys(patch).map((key) => [key, now.settings[key as keyof Settings]])) as Partial<Settings>;
@@ -478,6 +482,11 @@ export function App() {
   const lastSperren = boot.phase === 'bereit' ? boot.settings.sperren : undefined;
   const sperrenKey = sperrenZiel(lastSperren, today);
 
+  // Die eigene Schrift aus dem Blatt „Eigene Handschrift“: Die App liest das Blatt beim Start und wenn ein anderes Gerät es ändert,
+  // die Seite des Blatts meldet jede Änderung selbst. Der Schalter kommt aus den Einstellungen des Geräts. Am iPhone gibt es weder
+  // das Blatt noch vorbereitete Punkte, also auch keine Schrift.
+  useEigeneSchrift(boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? boot.engine : null, boot.phase === 'bereit' && handschriftAn(boot.settings));
+
   // Vollbild gilt nur auf Seiten, nie in den Einstellungen und in der Liste der Besprechungen, und nie am iPhone (der Merker bleibt für das iPad gespeichert).
   const vollbild = boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? vollbildOf(boot.settings) : null;
   const fullscreen = vollbild !== null && vollbild.an && route.view !== 'einstellungen' && route.view !== 'besprechungen';
@@ -487,9 +496,10 @@ export function App() {
   const { back, forward } = stepTargets(route, steps);
   const nav = { back, forward, labels: STEP_LABELS[route.view], canBack: routeHash(back) !== here, canForward: routeHash(forward) !== here };
 
-  // Die Reiter gehören zum Jahr und Monat der Seite, bei einer Woche zu denen ihres Donnerstags. Die Einstellungen sind keine
-  // Seite des Kalenders und haben keine.
+  // Die Reiter gehören zum Jahr und Monat der Seite, bei einer Woche zu denen ihres Donnerstags. Die Einstellungen, die Liste der
+  // Besprechungen, die Sperren und das Alphabet-Blatt sind keine Seiten des Kalenders und haben keine.
   const shown = shownMonth(route);
+  const monthTabs = route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && route.view !== 'handschrift';
 
   // „Frag Claude“ gibt es nur am iPad mit gespeichertem Schlüssel, in dem Fenster, das schreiben darf, und nicht, während der Zugang
   // umgestellt wird. Sonst gibt es weder Knopf noch Fenster.
@@ -682,7 +692,7 @@ export function App() {
                 ki={canAsk && askKey && kiModel ? { key: askKey, model: kiModel } : undefined}
               />
             )}
-            {route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}
+            {monthTabs && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}
             {/* Außerhalb der Seite: Beim Blättern bleibt es offen. In den Einstellungen und der Liste der Besprechungen ist es versteckt. */}
             {canAsk && (
               <AskWindow

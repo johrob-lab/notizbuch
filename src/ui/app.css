@@ -918,6 +918,34 @@ svg.stiftbild.mit-rand {
   margin-top: 16px;
 }
 
+/* Der Abschnitt „Eigene Handschrift“ (Settings.tsx) steht vor dem Zugang und ist abgesetzt wie er. */
+.handschrift {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--linie);
+}
+
+.handschrift h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.handschrift-stand {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+/* „Blatt öffnen“ führt zu einer Seite und ist darum ein Link, sieht aber aus wie die anderen Knöpfe. */
+.handschrift a.knopf {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.handschrift .wahl {
+  margin-top: 16px;
+}
+
 .zugang-formular {
   display: flex;
   flex-direction: column;
@@ -2983,9 +3011,11 @@ svg.stiftbild.mit-rand {
 /*
  * Die vorbereiteten Punkte auf Seite 1 einer Besprechung (VorbereitetCard.tsx): Handschrift in der Farbe des blauen Stifts,
  * jede Zeile auf einer Linie der Seite (42 Einheiten = 7 mm). Die Karte ist durchsichtig und lässt Stift und Finger durch,
- * nur die Kästchen nehmen einen Tipp an.
+ * nur die Kästchen nehmen einen Tipp an. Die Vorschau auf dem Blatt „Eigene Handschrift“ (HandschriftPage.tsx) zeigt den
+ * Probesatz genauso, wie die Punkte aussehen werden.
  */
-.karte.vorbereitet {
+.karte.vorbereitet,
+.karte.vorschau-handschrift {
   padding: 0;
   background: transparent;
   pointer-events: none;
@@ -2994,6 +3024,10 @@ svg.stiftbild.mit-rand {
   font-size: 32px;
   line-height: 42px;
   color: #1f4fa3;
+}
+
+.karte.vorschau-handschrift p {
+  margin: 0;
 }
 
 .karte.vorbereitet .zeilen {
