@@ -1,7 +1,10 @@
+import { parse } from 'opentype.js';
 import { expect, test } from 'vitest';
-import { glyphenAusStrichen } from '../../src/handschrift/glyphen';
+import { glyphenAusStrichen, MAX_ECKEN } from '../../src/handschrift/glyphen';
+import { baueSchrift } from '../../src/handschrift/schrift';
 import type { Pt2 } from '../../src/ink/gestures';
 import { outlinePolygons } from '../../src/ink/outline';
+import { kaestchen } from '../../src/pages/handschrift';
 import { bogen, linie, strich } from './handschriftStriche';
 
 /** Fläche nach der Gaußschen Trapezformel. */
@@ -56,6 +59,19 @@ test('all strokes of a box make one glyph, the highlighter and empty boxes do no
   const g = glyphenAusStrichen([stamm, punkt, marker]);
   expect(g.map((x) => x.zeichen)).toEqual(['i']);
   expect(g[0].konturen).toHaveLength(outlinePolygons(stamm.pts).length + 1);
+});
+
+test('a box scribbled too full is left out, the other characters stay', () => {
+  // Kästchen 0 („a“) voller Gekritzel: ein Zickzack mit 700 Punkten, jede Spitze ein Knick, also je Stück ein eigenes Vieleck.
+  const [x, y] = kaestchen(0);
+  const kritzel = strich('kritzel', Array.from({ length: 700 }, (_, k) => [x + 10 + (k * 64) / 699, y + 40 + (k % 2) * 40] as const));
+  expect(outlinePolygons(kritzel.pts).flat().length).toBeGreaterThan(MAX_ECKEN);
+  const glyphen = glyphenAusStrichen([kritzel, bogen('normal', 1)]);
+  expect(glyphen.map((g) => g.zeichen)).toEqual(['b']);
+  // Die Schrift aus dem Rest lässt sich lesen. Das „a“ fehlt darin: Der Browser nimmt dafür die fertige Schrift.
+  const font = parse(baueSchrift(glyphen));
+  expect(font.charToGlyph('b').index).toBeGreaterThan(0);
+  expect(font.charToGlyph('a').index).toBe(0);
 });
 
 test('all contours turn the same way and the order follows ZEICHEN', () => {

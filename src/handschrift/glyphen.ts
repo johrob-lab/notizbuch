@@ -16,6 +16,13 @@ export const SCHRIFT = { em: 1000, groesse: 32, rand: 3, wortabstand: 15 } as co
 /** Ein Zeichen in Schrift-Einheiten: ganzzahlig, y nach oben, die Grundlinie bei 0. */
 export type Glyphe = { zeichen: string; breite: number; konturen: Pt2[][] };
 
+/**
+ * So viele Ecken dürfen die Umrisse eines Zeichens zusammen höchstens haben. Ein dicht vollgekritzeltes Kästchen hat mehr, und dann
+ * lehnte der Browser die ganze Schrift ab (Chromium ab etwa 13000 Ecken in einem Zeichen, ab etwa 26000 scheitert schon das Schreiben
+ * der Datei). Ein Zeichen mit mehr Ecken fehlt darum in der Schrift: Nur dafür nimmt der Browser die fertige.
+ */
+export const MAX_ECKEN = 6000;
+
 /** Die Vielecke eines Strichs, so breit wie auf dem Blatt: je Punkt (Füllfeder, Bleistift) oder überall gleich. */
 function umriss(s: Stroke): Pt2[][] {
   if (isShape(s.tool)) return outlinePolygons(s.pts);
@@ -23,21 +30,24 @@ function umriss(s: Stroke): Pt2[][] {
   return outlinePolygons(s.pts.map((p) => ({ x: p.x, y: p.y, w })));
 }
 
-/** Je geschriebenes Zeichen eine Glyphe, in der Reihenfolge von `ZEICHEN`. */
+/** Je geschriebenes Zeichen eine Glyphe, in der Reihenfolge von `ZEICHEN`. Ein Zeichen mit mehr als `MAX_ECKEN` Ecken fehlt. */
 export function glyphenAusStrichen(striche: readonly Stroke[]): Glyphe[] {
   const k = SCHRIFT.em / SCHRIFT.groesse;
-  return [...zeichenStriche(striche)].map(([i, imKaestchen]) => {
+  return [...zeichenStriche(striche)].flatMap(([i, imKaestchen]) => {
     const vielecke = imKaestchen.flatMap(umriss);
+    if (vielecke.reduce((ecken, vieleck) => ecken + vieleck.length, 0) > MAX_ECKEN) return [];
     const rahmen = emptyBox();
     for (const vieleck of vielecke) for (const p of vieleck) growBox(rahmen, p);
     const [minX, , maxX] = rahmen;
     const grund = grundlinieY(i);
-    return {
-      zeichen: ZEICHEN[i],
-      breite: Math.round((maxX - minX + 2 * SCHRIFT.rand) * k),
-      konturen: vielecke.map((vieleck) =>
-        vieleck.map((p) => ({ x: Math.round((p.x - minX + SCHRIFT.rand) * k), y: Math.round((grund - p.y) * k) })),
-      ),
-    };
+    return [
+      {
+        zeichen: ZEICHEN[i],
+        breite: Math.round((maxX - minX + 2 * SCHRIFT.rand) * k),
+        konturen: vielecke.map((vieleck) =>
+          vieleck.map((p) => ({ x: Math.round((p.x - minX + SCHRIFT.rand) * k), y: Math.round((grund - p.y) * k) })),
+        ),
+      },
+    ];
   });
 }
