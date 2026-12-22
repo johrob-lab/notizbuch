@@ -72,6 +72,11 @@ export function pruefenAn(s: { pruefen?: unknown } | null | undefined): boolean 
   return s?.pruefen !== false;
 }
 
+/** Ob die vorbereiteten Punkte in eigener Handschrift stehen: aus nur bei genau `false`, ohne Angabe und bei jedem anderen Wert an. */
+export function handschriftAn(s: { handschrift?: unknown } | null | undefined): boolean {
+  return s?.handschrift !== false;
+}
+
 /** Einstellungen dieses Geräts. Sie liegen nur in der IndexedDB des Geräts, der Token nirgends sonst. */
 export type Settings = {
   token: string;
@@ -97,6 +102,8 @@ export type Settings = {
   kiModel?: KiModel;
   /** „Prüfen“: Claude liest neu geschriebene Zeilen mit und markiert unsichere Wörter und Schreibfehler. Ohne Angabe an, siehe `pruefenAn`. */
   pruefen?: boolean;
+  /** „Vorbereitete Punkte in eigener Handschrift“. Ohne Angabe an, siehe `handschriftAn`. */
+  handschrift?: boolean;
 };
 
 /** Unter diesem Schlüssel liegen die Einstellungen im Bereich `settings` der IndexedDB. */
