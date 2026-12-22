@@ -19,6 +19,7 @@
     "idb": "^8.0.4",
     "markdown-it": "^15.0.3",
     "node-diff3": "^3.2.1",
+    "opentype.js": "2.0.2",
     "preact": "^11.1.0"
   },
   "devDependencies": {
