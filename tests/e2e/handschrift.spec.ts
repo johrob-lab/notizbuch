@@ -280,6 +280,8 @@ test.describe('vorbereitete Punkte', () => {
   const VOLL = blattText(ZEICHEN.map((_, i) => senkrecht(`blatt-${i}`, i)));
   /** Ein breites „a“: ein waagrechter Strich, 70 Einheiten lang, auf der Grundlinie von Kästchen 0. */
   const BREITES_A = strich('blatt-breit', [imKaestchen(0, 7, 0), imKaestchen(0, 77, 0)]);
+  /** Ein hohes „l“: ein senkrechter Strich in Kästchen 11, 4 Einheiten breit, von der Grundlinie bis 40 Einheiten darüber. */
+  const HOHES_L = strich('blatt-hoch', [imKaestchen(11, 42, 40), imKaestchen(11, 42, 0)], { w: 4 });
   /** Knapp unter der letzten Reihe der Kästchen, über der Vorschau. */
   const UNTER_DEM_RASTER = kaestchen(ZEICHEN.length - 1)[1] + kaestchen(ZEICHEN.length - 1)[3] + 12;
   /** Ein Blatt ohne Zeichen: Ein Textmarker zählt nie, und ein Strich unter dem Raster liegt in keinem Kästchen. */
@@ -309,6 +311,38 @@ test.describe('vorbereitete Punkte', () => {
       const r = range.getBoundingClientRect();
       return { top: r.top - el.getBoundingClientRect().top, height: r.height, width: r.width };
     }, text);
+
+  /**
+   * Wie viele Bildpunkte in der Farbe der Punkte (#1f4fa3) direkt über der ersten Zeile der Karte auf dieser Seite stehen, in einem
+   * Streifen 20 Einheiten hoch und so breit wie ihr Text: Dort steht nur, was oben über die Zeile hinausgeht. Gezählt wird auf einem
+   * Bildschirmfoto des Streifens, im Browser über ein Canvas.
+   */
+  async function tinteUeberDerErstenZeile(page: Page): Promise<number> {
+    const streifen = await karte(page).evaluate((el) => {
+      const rahmen = el.getBoundingClientRect();
+      const s = rahmen.height / (el as HTMLElement).offsetHeight;
+      // Die erste Zeile dieser Seite. Auf einer Folgeseite stehen die Zeilen davor, nach oben geschoben, über der Karte.
+      const zeile = [...el.querySelectorAll('li')].find((li) => li.getBoundingClientRect().bottom > rahmen.top + 1)!;
+      const text = zeile.lastElementChild!.getBoundingClientRect();
+      return { x: text.left, y: zeile.getBoundingClientRect().top - 20 * s, width: text.width, height: 20 * s };
+    });
+    const bild = (await page.screenshot({ clip: streifen })).toString('base64');
+    return page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const nahe = (wert: number, soll: number) => Math.abs(wert - soll) <= 40;
+      let anzahl = 0;
+      for (let i = 0; i < px.length; i += 4) if (nahe(px[i], 0x1f) && nahe(px[i + 1], 0x4f) && nahe(px[i + 2], 0xa3)) anzahl++;
+      return anzahl;
+    }, bild);
+  }
 
   const zurBesprechung = async (page: Page, n: number) => {
     await go(page, hashOf(n));
@@ -430,6 +464,22 @@ test.describe('vorbereitete Punkte', () => {
     }, WORT);
     expect(lage.rechts).toBeLessThanOrEqual(lage.karteRechts + 0.5);
     expect(lage.hoehe).toBeGreaterThanOrEqual(2 * MEETING_LINE);
+  });
+
+  test('a tall letter in the first line keeps its top on page 1', async ({ page }) => {
+    // Die Grundlinie der ersten Zeile liegt knapp 25 Einheiten unter dem oberen Rand der Karte, das hohe „l“ reicht 42 darüber (mit
+    // dem runden Ende). Auf Seite 1 steht es ganz da. Auf Seite 2 bleibt über der ersten Zeile nichts zu sehen: Dort stünde sonst
+    // das Ende der Zeile davor, die schon auf Seite 1 steht. 40 Aufgaben, Seite 1 fasst 31.
+    const repoFiles = { ...files, [NOTE]: notiz(Array.from({ length: 40 }, () => '- [ ] lll')), [HANDSCHRIFT_PFAD]: blattText([HOHES_L]) };
+    await openSeeded(page, hashOf(1), { files: repoFiles });
+    await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
+    await expect(weiterAufSeite2(page)).toBeAttached();
+    await expect.poll(() => tinteUeberDerErstenZeile(page)).toBeGreaterThan(0);
+
+    await zurBesprechung(page, 2);
+    await expect(karte(page)).toBeVisible();
+    expect(await eigeneDerKarte(page)).not.toBeNull();
+    expect(await tinteUeberDerErstenZeile(page)).toBe(0);
   });
 
   test('a change from another device reaches the open meeting', async ({ page }) => {

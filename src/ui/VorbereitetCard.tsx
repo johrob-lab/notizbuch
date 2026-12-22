@@ -53,8 +53,9 @@ export function VorbereitetCard({ engine, base, seite, rect }: Props) {
 
   if (!block || block.zeilen.length === 0) return null;
 
+  // Auf Seite 1 darf die Schrift oben über die Karte hinaus (app.css, `erste-seite`), auf den Folgeseiten nicht.
   return (
-    <section class="karte vorbereitet" aria-label="Vorbereitete Punkte" style={{ ...cardStyle(rect), ...(familie ? { fontFamily: schriftStapel(familie) } : {}), ...(fill.leer ? { visibility: 'hidden' } : {}) }}>
+    <section class={seite === 1 ? 'karte vorbereitet erste-seite' : 'karte vorbereitet'} aria-label="Vorbereitete Punkte" style={{ ...cardStyle(rect), ...(familie ? { fontFamily: schriftStapel(familie) } : {}), ...(fill.leer ? { visibility: 'hidden' } : {}) }}>
       <div class="zeilen" style={{ height: `${room}px` }}>
       <ul ref={list} style={offset > 0 ? { transform: `translateY(-${offset}px)` } : undefined}>
         <VorbereitetZeilen zeilen={block.zeilen} gesperrt={locked || phase !== 'bereit'} kaestchen="hand" onToggle={onToggle} />

@@ -3045,6 +3045,18 @@ svg.stiftbild.mit-rand {
   overflow: clip;
 }
 
+/*
+ * Auf Seite 1 darf die Schrift oben eine Linie (42 Einheiten) über die Karte hinaus, links, rechts und unten wird geschnitten wie
+ * sonst: So bleibt ein hoher Buchstabe in der ersten Zeile ganz (die eigene Schrift ist so hoch, wie auf dem Blatt geschrieben).
+ * Karte und Zeilen schneiden dafür mit `clip-path` statt mit `overflow: clip`, das an allen Seiten gleich schneidet. Die
+ * Folgeseiten schneiden oben am Rand weiter: Darüber stünden die Unterlängen der letzten Zeile der Seite davor.
+ */
+.karte.vorbereitet.erste-seite,
+.karte.vorbereitet.erste-seite .zeilen {
+  overflow: visible;
+  clip-path: inset(-42px 0 0 0);
+}
+
 .karte.vorbereitet ul {
   margin: 0;
   padding: 0;

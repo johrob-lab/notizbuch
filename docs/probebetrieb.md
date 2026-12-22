@@ -1038,6 +1038,7 @@ Als Fehler gilt:
 - In Schritt 3 oder 4 ändert sich die Vorschau nicht, ein Zeichen steht darin an der Stelle eines anderen oder sieht anders aus als auf dem Blatt (größer, kleiner, höher oder tiefer), oder das radierte „a“ bleibt in deiner Schrift stehen.
 - In Schritt 5 ist **Arbeit** deutlich höher als bei den früheren Proben, die Linie hängt spürbar hinter der Spitze her, oder am Ende stehen weniger als 89 Zeichen, obwohl jedes Kästchen eines hat.
 - In Schritt 6 steht ein Punkt nicht auf seiner Linie, Zeilen liegen übereinander, ein Wort ist rechts abgeschnitten, oder ein Kästchen hakt nicht ab.
+- In Schritt 6 ist auf Seite 1 ein Buchstabe der vorbereiteten Punkte oben abgeschnitten.
 - In Schritt 7 bleibt deine Schrift, obwohl der Schalter aus ist, oder sie kommt nicht wieder.
 - In Schritt 8 stehen die Punkte am Firmen-PC nicht in deiner Schrift.
 - In Schritt 9 steht etwas vom Blatt in der Tagesnotiz.
