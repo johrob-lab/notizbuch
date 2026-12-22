@@ -189,25 +189,34 @@ test('an empty sheet has no font', async () => {
 
 for (const wo of ['bauen', 'laden'] as const) {
   test(`a failed ${wo} falls back and says so`, async () => {
-    const alt = await geladen();
-    s.setzeBlatt([inKaestchen1]);
-    await warte(500);
-    if (wo === 'bauen') await bau().scheitern();
-    else {
+    // Die Ursache steht in der Konsole, zum Nachsehen am iPad.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const alt = await geladen();
+      s.setzeBlatt([inKaestchen1]);
+      await warte(500);
+      if (wo === 'bauen') await bau().scheitern();
+      else {
+        await bau().erfuellen(datei);
+        await lade().scheitern();
+      }
+      expect(alt).toHaveBeenCalledTimes(1);
+      expect(s.stand.value).toEqual({ familie: null, anzahl: 1, fehler: SCHRIFT_FEHLER });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(`Die eigene Schrift ließ sich nicht ${wo}.`, expect.objectContaining({ message: 'erfunden' }));
+      // Kein neuer Versuch mit demselben Blatt.
+      await warte(5000);
+      expect(bauen).toHaveBeenCalledTimes(2);
+      s.setzeBlatt([inKaestchen2]);
+      await warte(500);
       await bau().erfuellen(datei);
-      await lade().scheitern();
+      await lade().erfuellen(vi.fn());
+      expect(s.stand.value.fehler).toBeNull();
+      expect(s.stand.value.familie).toMatch(/^Eigene Handschrift \d$/);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
     }
-    expect(alt).toHaveBeenCalledTimes(1);
-    expect(s.stand.value).toEqual({ familie: null, anzahl: 1, fehler: SCHRIFT_FEHLER });
-    // Kein neuer Versuch mit demselben Blatt.
-    await warte(5000);
-    expect(bauen).toHaveBeenCalledTimes(2);
-    s.setzeBlatt([inKaestchen2]);
-    await warte(500);
-    await bau().erfuellen(datei);
-    await lade().erfuellen(vi.fn());
-    expect(s.stand.value.fehler).toBeNull();
-    expect(s.stand.value.familie).toMatch(/^Eigene Handschrift \d$/);
   });
 }
 

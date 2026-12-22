@@ -1,6 +1,7 @@
 import { h, render } from 'preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import { blattGeaendert, eigeneSchrift, useEigeneSchrift } from '../../src/handschrift/eigeneSchrift';
+import { SCHRIFT_FEHLER } from '../../src/handschrift/schriftStand';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { HANDSCHRIFT_PFAD } from '../../src/lib/filenames';
@@ -9,17 +10,18 @@ import type { SyncEngine } from '../../src/sync/engine';
 import { bogen } from './handschriftStriche';
 
 // Der Haken, der das Blatt „Eigene Handschrift“ liest (`useEigeneSchrift`), und die Meldungen der Seite des Blatts
-// (`blattGeaendert`): Ein Strich auf dem Blatt gilt vor jedem Lesen, das vor ihm begann. Die Engine ist erfunden, jedes Lesen
-// wartet auf die Antwort des Tests. Der Schalter ist aus: Gebaut wird nichts, gezählt wird trotzdem.
+// (`blattGeaendert`): Ein Strich auf dem Blatt gilt vor jedem Lesen, das vor ihm begann, und ein Lesen, das scheitert, nennt seine
+// Ursache in der Konsole. Die Engine ist erfunden, jedes Lesen wartet auf die Antwort des Tests. Der Schalter ist aus: Gebaut wird
+// nichts, gezählt wird trotzdem.
 
 type Antwort = { text: string | null; unknown: boolean };
 
 /** Eine Engine, die nur kann, was der Haken braucht. */
 function fakeEngine() {
-  const offen: ((antwort: Antwort) => void)[] = [];
+  const offen: { ja: (antwort: Antwort) => void; nein: (fehler: Error) => void }[] = [];
   const zuhoerer = new Set<(paths: string[]) => void>();
   const engine = {
-    peekLookup: vi.fn((_path: string) => new Promise<Antwort>((resolve) => offen.push(resolve))),
+    peekLookup: vi.fn((_path: string) => new Promise<Antwort>((ja, nein) => offen.push({ ja, nein }))),
     addRemoteChangeListener: vi.fn((listener: (paths: string[]) => void) => {
       zuhoerer.add(listener);
       return () => zuhoerer.delete(listener);
@@ -31,7 +33,12 @@ function fakeEngine() {
     gelesen: () => engine.peekLookup.mock.calls.length,
     /** Beantwortet das Lesen Nummer `n` (ab 0) und wartet, bis der Haken damit fertig ist. */
     async antworte(n: number, antwort: Antwort): Promise<void> {
-      offen[n](antwort);
+      offen[n].ja(antwort);
+      await new Promise((resolve) => setTimeout(resolve));
+    },
+    /** Lässt das Lesen Nummer `n` scheitern und wartet, bis der Haken damit fertig ist. */
+    async scheitere(n: number, fehler: Error): Promise<void> {
+      offen[n].nein(fehler);
       await new Promise((resolve) => setTimeout(resolve));
     },
     /** Ein anderes Gerät hat das Blatt geändert. */
@@ -92,4 +99,19 @@ test('a read that begins after a stroke on the sheet counts', async () => {
   expect(engine.gelesen()).toBe(2);
   await engine.antworte(1, { text: blattText([bogen('a', 0), bogen('b', 1)]), unknown: false });
   expect(anzahl()).toBe(2);
+});
+
+test('a read that fails makes the sheet unreadable and says why in the console', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const engine = fakeEngine();
+    await starte(engine);
+    const fehler = new Error('erfunden: Lesen gescheitert');
+    await engine.scheitere(0, fehler);
+    expect(eigeneSchrift.stand.value).toEqual({ familie: null, anzahl: null, fehler: SCHRIFT_FEHLER });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('Das Blatt „Eigene Handschrift“ ließ sich nicht lesen.', fehler);
+  } finally {
+    warn.mockRestore();
+  }
 });

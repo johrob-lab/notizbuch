@@ -82,9 +82,12 @@ export function createSchrift(bauer: SchriftBauer): Schrift {
     baut = true;
     const start = runde;
     const gilt = () => start === runde && gewollt()?.schluessel === ziel.schluessel;
+    // Was gerade läuft, für die Meldung in der Konsole, wenn es scheitert.
+    let schritt: 'bauen' | 'laden' = 'bauen';
     try {
       const datei = await bauer.bauen(ziel.striche);
       if (gilt()) {
+        schritt = 'laden';
         const familie = `Eigene Handschrift ${++ladungen}`;
         const entfernen = await bauer.laden(familie, datei);
         if (gilt()) {
@@ -95,7 +98,9 @@ export function createSchrift(bauer: SchriftBauer): Schrift {
           gescheitert = false;
         } else entfernen();
       }
-    } catch {
+    } catch (fehler) {
+      // Die Ursache (beim Bauen der Text aus dem Worker) zum Nachsehen am iPad.
+      console.warn(`Die eigene Schrift ließ sich nicht ${schritt}.`, fehler);
       if (gilt()) {
         entferne();
         fertig = ziel.schluessel;

@@ -104,7 +104,9 @@ export function useEigeneSchrift(engine: SyncEngine | null, an: boolean): void {
         const { text, unknown } = await engine.peekLookup(HANDSCHRIFT_PFAD);
         if (text !== null) blatt = blattAus(text);
         else blatt = unknown ? null : [];
-      } catch {
+      } catch (fehler) {
+        // Die Ursache (etwa eine Datei, die keine Seite des Notizbuchs ist, oder ein Fehler beim Holen) zum Nachsehen am iPad.
+        console.warn('Das Blatt „Eigene Handschrift“ ließ sich nicht lesen.', fehler);
         blatt = 'unlesbar';
       }
       // Kam seit dem Beginn Neueres (ein späteres Lesen oder ein Strich auf dem Blatt), gilt diese Antwort nicht mehr.
