@@ -3,14 +3,15 @@ import type { Prioritaet } from '../lib/prioritaeten';
 import type { Termin } from '../lib/termine';
 
 // Geburtstage, Jahrestage, Termine und Prioritäten eines Tages als kurze Textzeilen für Woche und Monat (auf der Tagesseite
-// nur die Geburtstage und Jahrestage). Reine Rechnung ohne DOM:
-// Die Breite wird geschätzt (`textWidth`), gezeichnet wird in `agendaMarks` (layouts.ts).
+// nur die Geburtstage und Jahrestage), in der Jahresübersicht dazu Feiertag und Sperren. Reine Rechnung ohne DOM:
+// Die Breite wird geschätzt (`textWidth`), gezeichnet wird in `agendaMarks` und `jahresuebersichtMarken` (layouts.ts).
 
 /**
- * Ein Eintrag einer Zeile. `tone` bestimmt die Farbe: Geburtstag oder Jahrestag, Termin, Priorität oder erledigte Priorität.
+ * Ein Eintrag einer Zeile. `tone` bestimmt die Farbe: Geburtstag oder Jahrestag, Termin, Priorität, erledigte Priorität,
+ * Feiertag oder Sperre (IB, Lehne).
  * `size` ist die Schriftgröße dieses Eintrags; fehlt sie, gilt die der Zeile.
  */
-export type AgendaItem = { text: string; tone: 'geburtstag' | 'termin' | 'prio' | 'erledigt'; size?: number };
+export type AgendaItem = { text: string; tone: 'geburtstag' | 'termin' | 'prio' | 'erledigt' | 'feiertag' | 'sperre-ib' | 'sperre-lehne'; size?: number };
 
 /** Alles, was ein Tag auf dem Bildschirm zeigt, so wie `agendaMarks` es braucht (Termine schon auf den Tag gefiltert und sortiert). Fehlt `geburtstage`, gibt es keine. */
 export type AgendaDay = { geburtstage?: Geburtstag[]; termine: Termin[]; prioritaeten: Prioritaet[] };
@@ -66,6 +67,37 @@ export function agendaInfo(day: AgendaDay): string {
   if (termine > 0) parts.push(`${termine} ${termine === 1 ? 'Termin' : 'Termine'}`);
   if (prioritaeten > 0) parts.push(`${prioritaeten} ${prioritaeten === 1 ? 'Priorität' : 'Prioritäten'}`);
   return parts.join(', ');
+}
+
+/** Alles, was ein Tag der Jahresübersicht außer dem Feiertag zeigt (Termine schon auf den Tag gefiltert, wie `termineAm` sie gibt). */
+export type JahrTag = { geburtstage: Geburtstag[]; termine: Termin[]; sperrenIB: string[]; sperrenLehne: string[] };
+
+/**
+ * Die zwei Zeilen eines Tages der Jahresübersicht: vorn der Feiertag, sonst der Eintrag der Geburtstage, dahinter die
+ * Geburtstage (nur nach einem Feiertag), Sperren IB, Sperren Lehne und Termine.
+ */
+export function jahrTagZeilen(feiertag: string | undefined, t: JahrTag, width: number, size: number): AgendaLine[] {
+  const geburtstag = geburtstagItem(t.geburtstage);
+  const kopf: AgendaItem | undefined = feiertag ? { text: feiertag, tone: 'feiertag' } : geburtstag;
+  const rest: AgendaItem[] = [
+    ...(feiertag && geburtstag ? [geburtstag] : []),
+    ...t.sperrenIB.map((text): AgendaItem => ({ text, tone: 'sperre-ib' })),
+    ...t.sperrenLehne.map((text): AgendaItem => ({ text, tone: 'sperre-lehne' })),
+    ...terminItems(t.termine),
+  ];
+  return withHead(kopf, rest, 2, width, size);
+}
+
+/** Wie `agendaInfo`, für einen Tag der Jahresübersicht: dazu jede Sperre mit ihrem Text. Ohne alles leer. */
+export function jahrTagInfo(t: JahrTag): string {
+  return [
+    agendaInfo({ geburtstage: t.geburtstage, termine: [], prioritaeten: [] }),
+    ...t.sperrenIB.map((s) => `Sperre IB: ${s}`),
+    ...t.sperrenLehne.map((s) => `Sperre Lehne: ${s}`),
+    agendaInfo({ termine: t.termine, prioritaeten: [] }),
+  ]
+    .filter((s) => s !== '')
+    .join(', ');
 }
 
 /** Breite eines Zeichens in Teilen der Schriftgröße (Schätzung): Versalien breiter, schmale Zeichen schmaler, Emoji am breitesten. */

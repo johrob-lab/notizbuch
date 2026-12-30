@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { agendaInfo, fitLines, geburtstagItem, moreLabel, SEPARATOR, prioItems, terminItems, textWidth, withHead, type AgendaItem } from '../../src/pages/agenda';
+import { agendaInfo, fitLines, geburtstagItem, jahrTagInfo, jahrTagZeilen, moreLabel, SEPARATOR, prioItems, terminItems, textWidth, withHead, type AgendaItem, type JahrTag } from '../../src/pages/agenda';
 import type { Geburtstag } from '../../src/lib/geburtstage';
 import type { Termin } from '../../src/lib/termine';
 import { wocheLayout } from '../../src/pages/layouts';
@@ -329,4 +329,18 @@ test('the day list names birthdays, anniversaries, appointments and priorities, 
   expect(agendaInfo({ termine: [t('x')], prioritaeten: [] })).toBe('1 Termin');
   expect(agendaInfo({ termine: [], prioritaeten: [p('y'), p('z')] })).toBe('2 Prioritäten');
   expect(agendaInfo({ geburtstage: [], termine: [], prioritaeten: [] })).toBe('');
+});
+
+test('jahrTagZeilen puts the holiday first, then birthdays, Sperren IB, Sperren Lehne, appointments', () => {
+  const t: JahrTag = { geburtstage: [{ date: '2027-01-06', name: 'Max Beispiel', art: 'Geburtstag' }], termine: [], sperrenIB: ['A'], sperrenLehne: ['B'] };
+  expect(jahrTagZeilen('Heilige Drei Könige', t, 400, 10.5).flatMap((l) => l.items).map((i) => i.tone)).toEqual(['feiertag', 'geburtstag', 'sperre-ib', 'sperre-lehne']);
+  expect(jahrTagZeilen(undefined, t, 400, 10.5).flatMap((l) => l.items).map((i) => i.tone)).toEqual(['geburtstag', 'sperre-ib', 'sperre-lehne']);
+});
+
+test('jahrTagInfo names Sperren and counts the rest', () => {
+  const termin = (start: string) => ({ date: '2027-03-01', allDay: false, start, end: '10:00', title: 'Abstimmung Beispiel', place: undefined, source: undefined });
+  expect(jahrTagInfo({ geburtstage: [{ date: '2027-03-01', name: 'Max Beispiel', art: 'Geburtstag' }], termine: [termin('08:00'), termin('09:00')], sperrenIB: ['Muster Abschnitt 1 08:00-14:00'], sperrenLehne: [] }))
+    .toBe('1 Geburtstag, Sperre IB: Muster Abschnitt 1 08:00-14:00, 2 Termine');
+  expect(jahrTagInfo({ geburtstage: [], termine: [], sperrenIB: [], sperrenLehne: ['Beispielstrecke Nord'] })).toBe('Sperre Lehne: Beispielstrecke Nord');
+  expect(jahrTagInfo({ geburtstage: [], termine: [], sperrenIB: [], sperrenLehne: [] })).toBe('');
 });
