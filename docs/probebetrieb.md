@@ -4,6 +4,78 @@ Diese Anleitung führt dich durch den Probebetrieb des Notizbuchs. Zuerst übst 
 
 Du brauchst keine Vorkenntnisse. Jeder Schritt sagt, was du antippst und was danach zu sehen sein muss. Sieht etwas anders aus, hilft der letzte Abschnitt „Wenn etwas schiefgeht“.
 
+## Sammelrunde: alle offenen Proben auf einmal
+
+Hier stehen alle offenen Proben in einer Reihenfolge, damit du sie in einem Zug machen kannst: 3.21, 3.23, 3.25, 3.28 und 3.30 bis 3.38. Die Runde geht über drei Tage, weil manche Proben erst am Abend oder am nächsten Morgen fertig sind. Nimm dafür drei Arbeitstage hintereinander, denn du brauchst jeden Tag den Firmen-PC. Tag 1 dauert etwa zweieinhalb Stunden (davon eine halbe Stunde am Firmen-PC und 10 Minuten am Abend), Tag 2 knapp eine Stunde, Tag 3 etwa 20 Minuten.
+
+Die Proben selbst stehen unten in Abschnitt 3 und gelten weiter. Die Runde ordnet sie nur. Ein Verweis wie „3.30, Schritte 1 bis 7“ heißt: Mach in Probe 3.30 die Schritte 1 bis 7 so, wie sie dort stehen, und prüf, was dort unter „Erwartet“ steht.
+
+Passt etwas nicht, meldest du es so, wie es am Ende der Proben steht: Mach ein Bildschirmfoto (am iPad obere Taste und eine Lautstärketaste gleichzeitig kurz drücken, am Firmen-PC Windows-Taste, Umschalt und S gleichzeitig drücken, dann ein Rechteck aufziehen) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Probe und den Schritt, die Uhrzeit und, wenn es eine gab, die genaue Meldung auf. Dieser letzte Schritt der Proben fehlt darum in den Verweisen.
+
+**Vorher**
+
+1. Einen Tag vorher: Schreib Claude „Morgen mache ich die Sammelrunde, bitte Probe-Punkte für 3.28 anlegen.“ Claude legt dann in der Tagesnotiz von Tag 1 an, was 3.28 braucht. Hast du an Tag 1 keine Besprechung, für die Claude Punkte vorbereitet hat, bestell im selben Satz auch Probe-Punkte für 3.37.
+2. Neue Version holen, einmal je Gerät: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm. Am Firmen-PC drückst du in Edge die Taste **F5**. Das ist Schritt 1 von 3.21, 3.23, 3.25 und 3.33 bis 3.38, die Verweise unten sind darum ohne Schritt 1.
+3. Zeitregeln: Mach zwischen 18:45 und 19:15 Uhr nichts aus der Runde, sonst tippt die Abendroutine einen Zwischenstand ab. Mach Tag 1 am iPad und am Firmen-PC bis 18:45 Uhr fertig, denn 3.25, 3.28 und 3.37 räumen vor 19 Uhr auf. 3.21 legt echte Erinnerungen an: Nimm dort nur Abschnitte, die es ruhig geben darf.
+
+**Tag 1, iPad**
+
+Die Proben, deren Schrift bis zum Abend oder bis Tag 3 stehen bleiben muss, kommen zuletzt (3.35 und 3.23). So radierst du beim Aufräumen der anderen nichts davon weg. 3.28 beginnt am iPad und geht am Firmen-PC weiter.
+
+1. 3.31, Schritte 1 bis 8.
+2. 3.32, Schritte 1 bis 5.
+3. 3.21, Schritte 2 bis 5. Seit 3.31 öffnet **Sperren** nicht mehr die laufenden Monate, sondern die zuletzt offene Sperrenseite. Zu „Jänner und Februar 2027“ blätterst du in Schritt 3 darum mit **‹** zurück.
+4. 3.38, Schritte 2 bis 4, 6 und 7. Schritt 5 kommt an Tag 2, wenn die Sperren aus 3.21 da sind.
+5. 3.30, Schritte 1 bis 7.
+6. 3.33, Schritte 2 bis 7.
+7. 3.36, Schritte 2 bis 11.
+8. 3.37, Schritte 2 bis 7.
+9. 3.35, Schritte 2 bis 11.
+10. 3.23, Schritte 2 bis 10.
+11. 3.28, Schritt 1.
+
+**Tag 1, Firmen-PC**
+
+Leg das iPad neben den Firmen-PC, 3.37 und 3.25 brauchen beide Geräte.
+
+1. 3.28, Schritte 2 bis 4.
+2. 3.34, Schritte 2 bis 6.
+3. 3.36, Schritt 12.
+4. 3.37, Schritt 8.
+5. 3.38, Schritt 8.
+6. 3.25, Schritte 2 bis 8 und 10, abwechselnd am iPad und am Firmen-PC. Schritt 9 kommt an Tag 2. Lösch in Schritt 10 nur die Zeilen aus 3.25, denn „Probe Fokus Punkt“ aus 3.28 räumt Claude auf.
+
+**Tag 1, Abend**
+
+Nach 19:15 Uhr, wenn die Abendroutine durch ist:
+
+1. 3.21, Schritt 15, erster Teil: der Blick in Outlook nach Schritt 4.
+2. 3.23, Schritt 11.
+3. 3.23, Schritt 12. Radiere dabei nur die Wörter aus 3.23 weg, die zwei Zeilen aus 3.35 bleiben bis Tag 3 stehen.
+
+**Morgen 2 und Tag 2**
+
+Tag 2 ist sonst ein normaler Arbeitstag: Schreib wie gewohnt und lass **Prüfen** an, am Abend schaust du für 3.23 auf die Kosten.
+
+1. Am iPad: 3.21, Schritt 6.
+2. Am iPad: 3.21, Schritt 7, und dabei 3.25, Schritt 9. Die richtige Nummer, die du in 3.21 bei „Muster Abschnitt 1“ einträgst, ist zugleich die Probe-Nummer aus 3.25. Erwartet nach dem zweiten **Eintragen**: An der Zeile steht deine Betra-Nr., und der Cursor steht im Betra-Feld von „Muster Abschnitt 2“. Tipp dort nichts ein.
+3. Am iPad: 3.35, Schritt 12.
+4. Am iPad: 3.37, Schritt 9.
+5. Am Firmen-PC: 3.21, Schritte 8 bis 10. Zu „Jänner und Februar 2027“ blätterst du auch hier mit **‹** zurück.
+6. Am Firmen-PC: 3.21, Schritte 12 bis 14.
+7. Zurück am iPad: 3.21, Schritt 11. **Sperren** öffnet hier noch die Lehne-Seite aus 3.25 (zum Beispiel 2029): Tippe auf **IB** und blättere mit **‹** zurück ins Jahr 2027.
+8. Am iPad: 3.38, Schritt 5.
+9. Am Abend nach 19:15 Uhr: 3.21, Schritt 15, zweiter Teil: der Blick in Outlook nach Schritt 7.
+10. Am Abend: 3.30, Schritt 8. „Probe eins Muster Beispiel“ und „Probe zwei Muster Beispiel“ aus 3.23 zählen dabei nicht.
+11. Am Abend: 3.23, Schritt 13.
+
+**Morgen 3 und Tag 3**
+
+1. Am iPad: 3.35, Schritt 13.
+2. Erst am iPad, dann am Firmen-PC: 3.21, Schritt 16.
+
+Schreib Claude „Sammelrunde durch“ und was nicht gepasst hat.
+
 ## Diese Wörter kommen vor
 
 - **Vault**: dein Notizordner mit allen Notizen. Seine Dateien liegen im Repo `johrob-lab/2-gehirn`. Das ist das echte Vault.
@@ -1043,6 +1115,32 @@ Als Fehler gilt:
 - In Schritt 8 stehen die Punkte am Firmen-PC nicht in deiner Schrift.
 - In Schritt 9 steht etwas vom Blatt in der Tagesnotiz.
 - Unter dem Schalter steht „Die eigene Schrift geht gerade nicht. Die Punkte stehen in der fertigen Schrift.“
+
+- [ ] Klappt
+
+### 3.38 Jahr (iPad, kurz Firmen-PC)
+
+Neu: **Jahr** ist kein grauer Knopf mehr. Er führt zu zwei Seiten wie in deinem Planer, beide nur zum Ansehen. Der Jahresplaner (**12 Monate**) zeigt alle Monate eines Jahres als kleine Kalender mit KW. Ein Tipp auf einen Tag öffnet die Tagesseite, auf eine KW die Woche, auf einen Monatsnamen den Monat. Die Jahresübersicht gibt es je Halbjahr (**Jänner bis Juni** und **Juli bis Dezember**): Jeder Monat ist eine Spalte, jeder Tag eine Zeile mit Feiertag, Geburtstagen, Sperren und Terminen. Hin kommst du über den neuen Reiter **JAHR** unter **DEZ**, im Querformat und am Firmen-PC auch über **Jahr** in der Leiste oben. Auf beiden Seiten gibt es keine Werkzeugleiste, und es wird nie etwas geschrieben, auch nicht mit dem Stift: Ein Stifttipp öffnet wie ein Fingertipp. Termine reichen nur so weit, wie das Morgenbriefing sie aus Outlook holt (etwa zwei Monate voraus). Sperren stehen erst da, wenn ihr Excel-Stand geholt ist oder die Abendroutine sie in ihre Liste geschrieben hat. Wo: echtes Vault, iPad mit Apple Pencil hochkant und quer, danach kurz der Firmen-PC mit Edge. Dauer: am iPad etwa 5 Minuten, am Firmen-PC 1 Minute.
+
+1. Neue Version holen: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm.
+2. Jahresplaner: Halte das iPad hochkant und öffne die Tagesseite von heute. Tippe am rechten Rand auf den Reiter **JAHR**, gleich unter **DEZ**. Erwartet: Der Jahresplaner geht auf, im Kopf steht „Jahresplaner“ mit dem Jahr von heute. Darunter stehen die Schalter **12 Monate**, **Jänner bis Juni** und **Juli bis Dezember**, und **12 Monate** ist gefüllt. Darunter stehen die zwölf Monate, drei nebeneinander, in jedem Monat links die KW. Heute hat einen Kreis. Wochenenden sind blass hinterlegt, Feiertage getönt, zum Beispiel der 1. und der 6. Jänner. Tage mit Terminen haben links oben einen kleinen Punkt, Tage mit Geburtstagen rechts oben. Der Reiter **JAHR** ist hervorgehoben, und eine Werkzeugleiste gibt es nicht.
+3. Tippen: Tippe mit dem Finger auf einen Tag. Erwartet: Seine Tagesseite geht auf. Tippe am rechten Rand auf **JAHR**, so kommst du jedes Mal zurück. Tippe auf eine KW (die kleine Zahl links neben einer Woche), zum Beispiel eine im März. Erwartet: Die Woche geht auf. Zurück mit **JAHR**. Tippe auf einen Monatsnamen, zum Beispiel „März“. Erwartet: Der Monat geht auf. Zurück mit **JAHR**. Tippe zum Schluss einmal mit der Stiftspitze kurz auf einen Tag. Erwartet: Auch mit dem Stift geht seine Tagesseite auf. Zurück mit **JAHR**.
+4. Zoomen und schieben: Zieh die Seite mit zwei Fingern größer und wieder kleiner, setz die Finger dabei einmal direkt auf Tage. Schieb die vergrößerte Seite mit einem Finger hin und her, auch wenn er auf einem Tag aufsetzt. Zieh mit dem Stift einen langen Strich quer über die Seite. Halte zum Schluss einen Finger etwa zwei Sekunden still auf einem Tag und heb ihn dann ab. Erwartet: Die Seite zoomt, auch wenn die Finger auf Tagen beginnen, und sie folgt dem Finger. Es geht nichts auf, und es entsteht keine Schrift. Der lange Druck zeigt keine Vorschau des Links und öffnet nichts. Tippe unten links auf **Ganze Seite** (vier Ecken nach außen). Erwartet: Die ganze Seite ist wieder im Bild.
+5. Übersicht: Öffne den Jahresplaner wie in Schritt 2 und tippe unter dem Kopf auf **Jänner bis Juni**. Erwartet: Die Jahresübersicht geht auf, im Kopf steht „Jahresübersicht“ mit dem Jahr und darunter „Jänner bis Juni“, und dieser Schalter ist gefüllt. Jeder Monat ist eine Spalte, jeder Tag eine Zeile: links Tag und Wochentag, zum Beispiel „01 Fr“, rechts daneben die Einträge in bis zu zwei Zeilen. Zoome mit zwei Fingern hinein, die Schrift ist klein. Erwartet: Tag und Einträge berühren sich nirgends. Feiertage sind getönt, ihr Name ist der erste Eintrag und steht ganz da, zum Beispiel „Heilige Drei Könige“ am 06.01. Geburtstage stehen mit 🎂, Sperren IB dunkelrot, Sperren Lehne dunkelgrün, Termine graublau. Was nicht in die zwei Zeilen passt, steht am Ende als „+1“ oder mehr. Keine Sperre steht doppelt da. Ganz unten steht die Zeile zum Stand, zum Beispiel „Sperren IB: Excel-Stand vom … · Sperren Lehne: noch kein Excel-Stand · Termine bis …“, und sie ist bis zu ihrem Ende zu lesen. Die Sperren aus Probe 3.21 („Muster Abschnitt 1“ und „Muster Abschnitt 2“ im Februar) stehen erst nach dem Abendlauf da, Sperren aus dem Excel-Stand erst nach 3.21 Schritt 10. Tippe auf **Juli bis Dezember**. Erwartet: Dasselbe für Juli bis Dezember, zum Beispiel mit „Mariä Empfängnis“ am 08.12.
+6. Blättern: Tippe auf **12 Monate** und dann oben links auf **‹** (Voriges Jahr). Erwartet: Der Jahresplaner des Vorjahres geht auf. Tippe auf **›** (Nächstes Jahr). Erwartet: Wieder das Jahr von heute. Tippe auf **Jänner bis Juni** und dann auf **‹** (Voriges Halbjahr). Erwartet: „Juli bis Dezember“ des Vorjahres geht auf. Tippe auf **›** (Nächstes Halbjahr). Erwartet: Wieder „Jänner bis Juni“. Tippe auf **Heute**. Erwartet: Die Tagesseite von heute geht auf.
+7. Querformat: Dreh das iPad ins Querformat. Erwartet: In der Leiste oben steht **Jahr** zwischen **Index** und **Monat** und ist nicht grau. Tippe auf **Jahr**. Erwartet: Der Jahresplaner geht auf, und **Jahr** ist hervorgehoben. Tippe auf **Jänner bis Juni**. Erwartet: **Jahr** bleibt hervorgehoben. Dreh das iPad zurück ins Hochformat. Erwartet: **Jahr** ist aus der Leiste verschwunden, hochkant führt der Reiter **JAHR** hin. In beiden Lagen ist die Leiste oben eine einzige Zeile.
+8. Firmen-PC: Öffne das Notizbuch in Edge und drücke **F5**. Klicke oben in der Leiste auf **Jahr**. Erwartet: Der Jahresplaner geht auf, und am rechten Rand stehen alle 13 Reiter von **JÄN** bis **JAHR** ganz da. Dreh am Mausrad. Erwartet: Die Seite scrollt. Halte **Strg** und dreh am Mausrad. Erwartet: Nur die Seite wird größer oder kleiner, die Leiste oben bleibt, wie sie ist. Klicke unten links auf **Ganze Seite** und dann auf einen Tag. Erwartet: Seine Tagesseite geht auf.
+9. Passt etwas nicht, mach ein Bildschirmfoto (am iPad obere Taste und eine Lautstärketaste gleichzeitig kurz drücken, am Firmen-PC Windows-Taste, Umschalt und S gleichzeitig drücken, dann ein Rechteck aufziehen) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit auf.
+
+Als Fehler gilt:
+
+- In Schritt 2 fehlt der Reiter **JAHR**, oder er steht nicht unter **DEZ**.
+- Ein Tipp mit dem Finger, dem Stift oder der Maus öffnet nichts oder eine falsche Seite.
+- In Schritt 4 geht etwas auf, die Seite zoomt nicht, wenn die Finger auf Tagen beginnen, der Stift hinterlässt einen Strich, oder der lange Druck zeigt eine Vorschau des Links.
+- In Schritt 5 berühren sich Tag und Einträge, ein Feiertag oder die Zeile zum Stand ist abgeschnitten, ein Eintrag läuft in die Nachbarspalte, oder eine Sperre steht doppelt da.
+- Nach dem Abendlauf fehlen in Schritt 5 die Sperren aus 3.21.
+- In Schritt 7 bricht die Leiste in eine zweite Zeile um.
+- In Schritt 8 ist ein Reiter abgeschnitten, oder **Strg** mit Mausrad vergrößert die ganze Oberfläche statt nur der Seite.
 
 - [ ] Klappt
 
