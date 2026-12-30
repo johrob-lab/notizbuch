@@ -1656,6 +1656,29 @@ svg.stiftbild.mit-rand {
 }
 
 /*
+ * Die Links der Jahresseiten (JahrPage.tsx): durchsichtige Flächen in der Ebene der Karten, genau über den gezeichneten Tagen,
+ * Wochen, Monatsnamen und Schaltern. Ein Tipp öffnet sie. Ziehen und Zoomen mit den Fingern übernimmt die Seite, wo immer sie
+ * beginnen (cardGestures.ts): Der Browser blättert und zoomt hier nichts selbst, sonst vergrößerte ein Zwei-Finger-Zoom die ganze
+ * Oberfläche. Ein langer Druck öffnet am iPad keine Vorschau des Links, und ein Tipp färbt nichts grau.
+ */
+.jahrziel {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Mit der Tastatur sieht man, welcher Tag dran ist. Die Ebene ist im Maßstab der Seite: 3 Einheiten sind am iPad hochkant 2 Punkte. */
+.jahrziel:focus-visible {
+  outline: 3px solid var(--gruen);
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+/*
  * Die Marken des Mitlesens (Lesemarken.tsx): eine Ebene in Seiteneinheiten wie die Karten, im Rahmen der Karten unter ihnen. Sie
  * nimmt keine Berührung an, der Stift schreibt durch sie hindurch. Unsicher gelesen ist gepunktet, ein Fehler gewellt. Die Farben
  * setzt Lesemarken.tsx (`MARKEN`).

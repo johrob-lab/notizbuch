@@ -135,7 +135,8 @@ export function TopBar({ route, engine, steps, sperrenKey, startNotice, passive,
       </nav>
       {/* Das Fenster, das nur liest, hat keinen Stand zu zeigen. Die leere Fläche hält das Zahnrad rechts. */}
       {passive ? <span class="status" /> : <StatusPill engine={engine} />}
-      {onVollbild && route.view !== 'einstellungen' && route.view !== 'besprechungen' && (
+      {/* Kein Vollbild in den Einstellungen, in der Liste der Besprechungen und auf den Jahresseiten: Dort gibt es nichts zu schreiben. */}
+      {onVollbild && route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'jahr' && route.view !== 'halbjahr' && (
         <button type="button" class="pill vollbild-knopf" onClick={onVollbild}>
           Vollbild
         </button>
