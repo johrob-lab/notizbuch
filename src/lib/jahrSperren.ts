@@ -1,10 +1,11 @@
 import { parseCsv } from './csv';
 import { isValidDay, type Day } from './dates';
 import type { Fachlinie } from './sperren';
-import { ausNotizbuch, excelStandText, grauerText, gueltigeEintraege, leseExcelStand, vergleichsform, type ExcelLesung } from './sperrenExcel';
+import { ausNotizbuch, excelStandText, grauerText, gueltigeEintraege, leseExcelStand, listenSpalten, vergleichsform, type ExcelLesung } from './sperrenExcel';
 
 // Welche Sperren die Jahresübersicht an einem Tag zeigt. Für Sperren aus dem Notizbuch gilt die Liste der Abendroutine (sie ist
-// neuer als Excel), für die übrigen der Excel-Stand. Ohne Liste helfen die Zeilen aus Excel, damit nichts fehlt.
+// neuer als Excel), für die übrigen der Excel-Stand. Lässt sich die Liste nicht laden (ohne Netz) oder nicht lesen, stehen die
+// Sperren aus dem Notizbuch so da, wie der Excel-Stand sie hat, damit keine fehlt.
 
 /** Was die App von einer der beiden Dateien hat: ihren Text oder den Grund, warum sie ihn nicht hat. */
 export type DateiStand = { text: string } | 'laedt' | 'fehlt' | 'ohneNetz' | 'unlesbar';
@@ -63,7 +64,10 @@ function standZeile(f: Fachlinie, jahr: number, excel: DateiStand, lesung: Excel
  * Die Sperren einer Fachlinie in einem Jahr, je Tag nach Platz geordnet (bei gleichem Platz zuerst die Liste, dann Excel, je in der
  * Reihenfolge der Datei), dazu die Zeile zum Stand. Wirft nie.
  */
-export function sperrenImJahr(f: Fachlinie, jahr: number, excel: DateiStand, liste: DateiStand): { tage: Map<Day, string[]>; stand: string } {
+export function sperrenImJahr(f: Fachlinie, jahr: number, excel: DateiStand, listeDatei: DateiStand): { tage: Map<Day, string[]>; stand: string } {
+  // Eine Liste, deren erste Zeile die nötigen Spalten nicht hat (auch eine leere Datei), ist nicht lesbar. Das gilt ab hier für alles,
+  // für die Zeilen aus Excel wie für die Zeile zum Stand: So sagen beide dasselbe. Eine Liste mit Kopf und ohne Zeilen ist gelesen.
+  const liste: DateiStand = typeof listeDatei === 'object' && listenSpalten(parseCsv(listeDatei.text)[0]) === null ? 'unlesbar' : listeDatei;
   const lesung = typeof excel === 'object' ? leseExcelStand(excel.text, { fachlinie: f, jahr }) : null;
   const eintraege = [...(typeof liste === 'object' ? ausListe(liste.text, jahr) : []), ...ausExcel(lesung, liste)];
   const tage = new Map<Day, string[]>();
