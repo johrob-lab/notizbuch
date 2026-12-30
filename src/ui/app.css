@@ -547,11 +547,13 @@ svg.stiftbild.mit-rand {
 }
 
 /*
- * Index, Jahr und To-Dos sind noch ohne Funktion: Bis 1100 Punkte Breite machen sie Platz für „Sperren“, damit die Leiste einzeilig
- * bleibt und der Stand nicht an den Knopf „Vollbild“ stößt. Das gilt auch für ein halbes Fenster auf einem breiten Bildschirm.
+ * Index und To-Dos sind noch ohne Funktion, und zum Jahr führt auch der Reiter „JAHR“: Bis 1100 Punkte Breite machen die drei Platz
+ * für „Sperren“, damit die Leiste einzeilig bleibt und der Stand nicht an den Knopf „Vollbild“ stößt. Das gilt auch für ein halbes
+ * Fenster auf einem breiten Bildschirm.
  */
 @media (max-width: 1100px) {
-  .ansichten .platzhalter {
+  .ansichten .platzhalter,
+  .ansichten .jahr-knopf {
     display: none;
   }
 }

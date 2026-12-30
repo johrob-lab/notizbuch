@@ -294,3 +294,83 @@ test('the year pages never go full screen', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Monate', exact: true })).toBeVisible();
   await expect(page.getByTestId('quick-switch')).toHaveCount(0);
 });
+
+// ---------- Wege zu den Jahresseiten: Reiter JAHR und „Jahr“ in der Leiste ----------
+
+const reiter = (page: Page) => page.getByRole('navigation', { name: 'Monate', exact: true });
+const tab = (page: Page, name: string) => reiter(page).getByRole('link', { name, exact: true });
+const leiste = (page: Page) => page.locator('header.topbar');
+const leistenLink = (page: Page, name: string) => leiste(page).getByRole('link', { name, exact: true });
+
+test('the JAHR tab opens the year of the tabs', async ({ page }) => {
+  await openSeeded(page, '#/tag/2026-12-30');
+  const jahr = tab(page, 'Jahr 2026');
+  await expect(jahr).toHaveText('JAHR');
+  const dezember = (await tab(page, 'Dezember 2026').boundingBox())!;
+  expect((await jahr.boundingBox())!.y, 'unter DEZ').toBeGreaterThanOrEqual(dezember.y + dezember.height);
+  await expect(jahr).not.toHaveAttribute('aria-current', 'true');
+
+  await jahr.click();
+  await expect.poll(() => hash(page)).toBe('#/jahr/2026');
+  await expect(jahr).toHaveAttribute('aria-current', 'true');
+  // Kein Monat ist hervorgehoben, und die Reiter gehören zum Jahr der Seite.
+  await expect(reiter(page).locator('[aria-current]')).toHaveCount(1);
+  await expect(tab(page, 'Jänner 2026')).toBeVisible();
+
+  await go(page, '#/halbjahr/2027-2');
+  await expect(tab(page, 'Jahr 2027')).toHaveAttribute('aria-current', 'true');
+  await expect(reiter(page).locator('[aria-current]')).toHaveCount(1);
+  await tab(page, 'Jahr 2027').click();
+  await expect.poll(() => hash(page)).toBe(PLANER);
+});
+
+test('Jahr in the bar only where it fits', async ({ page }) => {
+  await openSeeded(page, '#/monat/2027-03');
+  await expect(leistenLink(page, 'Monat')).toBeVisible();
+  await expect(leistenLink(page, 'Jahr')).toBeHidden();
+
+  await page.setViewportSize({ width: 1180, height: 820 });
+  for (const name of ['Index', 'To-Dos']) await expect(leiste(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(leistenLink(page, 'Jahr')).not.toHaveAttribute('aria-current', 'page');
+  await leistenLink(page, 'Jahr').click();
+  await expect.poll(() => hash(page)).toBe(PLANER);
+  await expect(leistenLink(page, 'Jahr')).toHaveAttribute('aria-current', 'page');
+  await go(page, HALBJAHR);
+  await expect(leistenLink(page, 'Jahr')).toHaveAttribute('aria-current', 'page');
+});
+
+test('the arrows step a year or a half year', async ({ page }) => {
+  await openSeeded(page, PLANER);
+  await leistenLink(page, 'Voriges Jahr').click();
+  await expect.poll(() => hash(page)).toBe('#/jahr/2026');
+  await go(page, '#/halbjahr/2027-2');
+  await leistenLink(page, 'Nächstes Halbjahr').click();
+  await expect.poll(() => hash(page)).toBe('#/halbjahr/2028-1');
+  await go(page, PLANER);
+  await leistenLink(page, 'Monat').click();
+  await expect.poll(() => hash(page)).toBe('#/monat/2027-01');
+});
+
+test('at 820 points the bar stays one line and the thirteen tabs fit', async ({ page }) => {
+  await openSeeded(page, PLANER);
+  for (const size of [
+    { width: 820, height: 1180 },
+    { width: 1180, height: 820 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const adresse of [PLANER, HALBJAHR]) {
+      await go(page, adresse);
+      await expect(ziel(page, '12 Monate')).toBeVisible();
+      const wo = `${adresse} bei ${size.width} x ${size.height}`;
+      expect((await leiste(page).boundingBox())!.height, `eine Zeile, ${wo}`).toBeLessThan(70);
+      const inhalt = (await page.locator('.inhalt').boundingBox())!;
+      const tabs = reiter(page).getByRole('link');
+      await expect(tabs).toHaveCount(13);
+      for (const box of await Promise.all((await tabs.all()).map(async (t) => (await t.boundingBox())!))) {
+        expect(box.y, `oben in .inhalt, ${wo}`).toBeGreaterThanOrEqual(inhalt.y);
+        expect(box.y + box.height, `unten in .inhalt, ${wo}`).toBeLessThanOrEqual(inhalt.y + inhalt.height);
+        expect(box.x + box.width, `rechts in .inhalt, ${wo}`).toBeLessThanOrEqual(inhalt.x + inhalt.width);
+      }
+    }
+  }
+});

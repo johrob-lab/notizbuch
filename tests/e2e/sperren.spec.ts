@@ -203,10 +203,17 @@ async function tops(page: Page, selector: string): Promise<number[]> {
   return page.locator(selector).evaluateAll((els) => els.filter((el) => (el as HTMLElement).offsetParent !== null).map((el) => Math.round(el.getBoundingClientRect().top)));
 }
 
+/** Die Einträge der Leiste, die es nur auf breiten Bildschirmen gibt. */
+function breitNur(page: Page) {
+  const bar = page.locator('header.topbar');
+  return [bar.getByRole('button', { name: 'Index', exact: true }), bar.getByRole('link', { name: 'Jahr', exact: true }), bar.getByRole('button', { name: 'To-Dos', exact: true })];
+}
+
 test('the bar stays one row on an iPad in portrait', async ({ page }) => {
   await page.setViewportSize({ width: 1194, height: 1194 });
   await openSeeded(page, '#/sperren/IB-2027-01');
-  const platzhalter = ['Index', 'Jahr', 'To-Dos'].map((name) => page.locator('header.topbar').getByRole('button', { name, exact: true }));
+  // Index und To-Dos sind graue Knöpfe, „Jahr“ ist ein Link: Alle drei gibt es erst ab 1100 Punkten.
+  const platzhalter = breitNur(page);
   for (const p of platzhalter) await expect(p).toBeVisible();
   const wide = (await page.locator('header.topbar').boundingBox())!.height;
 
@@ -261,7 +268,7 @@ for (const width of [960, 1100, 1101]) {
       expect(m.scroll, `kein Querscrollen bei ${hash}`).toBeLessThanOrEqual(m.viewport);
       expect(m.statusRight, `Stand endet links vom nächsten Knopf bei ${hash}`).toBeLessThanOrEqual(m.nextLeft);
       expect(m.rows).toBe(1);
-      if (width === 1101) for (const name of ['Index', 'Jahr', 'To-Dos']) await expect(page.locator('header.topbar').getByRole('button', { name, exact: true })).toBeVisible();
+      if (width === 1101) for (const p of breitNur(page)) await expect(p).toBeVisible();
     }
   });
 }
