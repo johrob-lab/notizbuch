@@ -144,9 +144,9 @@ test('the half year shows Sperren of both lines, birthdays and appointments', as
   await expect(ziel(page, 'Mo 01.03.2027, Sperre IB: Muster Abschnitt 1 08:00-14:00, 1 Termin')).toBeVisible();
   await expect(ziel(page, 'Sa 06.03.2027, 1 Geburtstag')).toBeVisible();
   await expect.poll(() => background(page)).toContain('Sperren IB: Excel-Stand vom 26.11.2026, 09:40 · Sperren Lehne: Excel-Stand vom');
-  // In der Zeile des Tages darf die Zeit gekürzt sein, der Abschnitt steht da.
-  const svg = await background(page);
-  for (const text of ['Muster Abschnitt 1', 'Beispielstrecke Nord', '🎂 Max Beispiel']) expect(svg).toContain(text);
+  // In der Zeile des Tages darf die Zeit gekürzt sein, der Abschnitt steht da. Den Hintergrund bekommt die Fläche erst kurz nach den
+  // Links: Jeder Text wird abgewartet.
+  for (const text of ['Muster Abschnitt 1', 'Beispielstrecke Nord', '🎂 Max Beispiel']) await expect.poll(() => background(page)).toContain(text);
 });
 
 test.describe('with a touch screen', () => {
@@ -243,14 +243,36 @@ test('nothing is ever written', async ({ page }) => {
 test('offline the stand line says what is missing, with the network the Sperren come', async ({ page }) => {
   const repo = await openSeeded(page, HALBJAHR, { files: FILES, offline: true });
   await expect.poll(() => background(page)).toContain('Sperren IB: Excel-Stand ohne Netz nicht geladen');
-  expect(await background(page)).toContain('Neujahr');
-  expect(await background(page)).not.toContain('Muster Abschnitt 1');
+  // Auch die Termine liegen nicht auf dem Gerät: Die Zeile sagt es, gezeichnet wird keiner.
+  await expect.poll(() => background(page)).toContain('Termine ohne Netz nicht geladen');
+  const ohneNetz = await background(page);
+  expect(ohneNetz).toContain('Neujahr');
+  for (const text of ['Muster Abschnitt 1', 'Homeoffice', 'Termine bis']) expect(ohneNetz).not.toContain(text);
 
   // Ohne Neuladen: Die Marke am Fenster bleibt.
   await page.evaluate(() => void ((window as unknown as { ohneNeuladen?: boolean }).ohneNeuladen = true));
   repo.offline = false;
   await networkBack(page);
   await expect.poll(() => background(page)).toContain('Muster Abschnitt 1');
+  await expect.poll(() => background(page)).toContain('Termine bis 01.03.2027');
+  const mitNetz = await background(page);
+  expect(mitNetz).toContain('Homeoffice');
+  expect(mitNetz).not.toContain('Termine ohne Netz nicht geladen');
+  await expect(ziel(page, 'Mo 01.03.2027, Sperre IB: Muster Abschnitt 1 08:00-14:00, 1 Termin')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { ohneNeuladen?: boolean }).ohneNeuladen)).toBe(true);
+});
+
+test('offline the planner says the appointments are missing, with the network they come', async ({ page }) => {
+  const repo = await openSeeded(page, PLANER, { files: FILES, offline: true });
+  await expect.poll(() => background(page)).toContain('Termine ohne Netz nicht geladen');
+  await expect(ziel(page, 'Di 12.01.2027')).toBeVisible();
+  await page.evaluate(() => void ((window as unknown as { ohneNeuladen?: boolean }).ohneNeuladen = true));
+  repo.offline = false;
+  await networkBack(page);
+  // Die Links stehen schon mit dem neuen Stand da, wenn die Fläche den neuen Hintergrund noch nicht hat: Er kommt einen Augenblick danach.
+  await expect.poll(() => background(page)).toContain('Termine bis 01.03.2027');
+  expect(await background(page)).not.toContain('Termine ohne Netz nicht geladen');
+  await expect(ziel(page, 'Di 12.01.2027, 1 Termin')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { ohneNeuladen?: boolean }).ohneNeuladen)).toBe(true);
 });
 
