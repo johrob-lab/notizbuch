@@ -156,7 +156,7 @@ export function gueltigeEintraege(liste: string | null): Set<string> {
 }
 
 /** Der Text im grauen Platz: Anzeigetext oder Abschnitt, dazu die Zeit. Ohne Text und Abschnitt leer. */
-export function grauerText(z: ExcelZeile): string {
+export function grauerText(z: Pick<ExcelZeile, 'anzeigetext' | 'abschnitt' | 'von' | 'bis'>): string {
   const text = z.anzeigetext || z.abschnitt;
   if (!text) return '';
   if (z.von && z.bis) return `${text} ${z.von}-${z.bis}`;

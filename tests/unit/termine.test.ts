@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parseTermine, termineAm, type Termin } from '../../src/lib/termine';
+import { parseTermine, termineAm, termineBis, type Termin } from '../../src/lib/termine';
 import { fixture } from './helpers';
 
 const TERMINE_MD = '04 Ressourcen/Kalender/Termine.md';
@@ -225,4 +225,10 @@ test('a byte order mark at the start of the file does not hide the first line', 
 test('only a byte order mark at the very start is ignored', () => {
   expect(parseTermine('# Termine\n\uFEFF- 2026-10-29 08:00 bis 14:00 | Mitten drin\n')).toEqual([]);
   expect(parseTermine('\uFEFF\uFEFF- 2026-10-29 08:00 bis 14:00 | Zwei\n')).toEqual([]);
+});
+
+test('termineBis names the latest day, without Termine it says so', () => {
+  const list = parseTermine('- 2027-03-01 ganztägig | Abstimmung Beispiel\n- 2027-01-12 ganztägig | Schulung Beispiel\n');
+  expect(termineBis(list)).toBe('Termine bis 01.03.2027');
+  expect(termineBis([])).toBe('keine Termine');
 });

@@ -73,3 +73,9 @@ function compareInDay(a: Termin, b: Termin): number {
 export function termineAm(list: Termin[], d: Day): Termin[] {
   return list.filter((t) => t.date === d).sort(compareInDay);
 }
+
+/** Wie weit die Termine reichen, zum Beispiel `Termine bis 01.03.2027`. Ohne Termine `keine Termine`. */
+export function termineBis(list: readonly Termin[]): string {
+  const d = list.reduce<Day>((max, t) => (t.date > max ? t.date : max), '');
+  return d ? `Termine bis ${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : 'keine Termine';
+}
