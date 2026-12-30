@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { eigeneSchrift } from '../handschrift/eigeneSchrift';
+import { SCHRIFT_FEHLER } from '../handschrift/schriftStand';
 import { looksLikeKey } from '../ki/claude';
 import { dollarLabel } from '../ki/cost';
 import { formatDay, formatStand } from '../lib/dates';
-import { kiModelOf, vollbildOf, type KiModel, type Settings } from '../lib/settings';
+import { handschriftAn, kiModelOf, vollbildOf, type KiModel, type Settings } from '../lib/settings';
+import { ZEICHEN } from '../pages/handschrift';
 import { AccessForm, type AccessValues } from './AccessForm';
 import { confirmDialog } from './Dialog';
 import { FAILED } from './texts';
@@ -13,9 +16,10 @@ import { pruefenTitel } from './toolActions';
 // (der nächste Strich schreibt damit) und wird gespeichert. Der Token steht hier nie: nur, dass er gespeichert ist und bis
 // wann er gilt. „Zugang ändern“ öffnet dasselbe Formular wie die Einrichtung, immer leer. Auf dem iPad kommt der Abschnitt „KI“
 // dazu: Der Schlüssel für Claude steht ebenso nie da, nur ob er gespeichert ist, und wie viele Zeilen „Prüfen“ diesen Monat las.
-// Pausiert das Prüfen, steht hier auch, warum: Am iPad zeigt der Knopf keinen Titel.
+// Pausiert das Prüfen, steht hier auch, warum: Am iPad zeigt der Knopf keinen Titel. Vor dem Zugang steht der Abschnitt „Eigene
+// Handschrift“: wie viele Zeichen das Blatt hat, der Weg dorthin und der Schalter für die vorbereiteten Punkte.
 
-type Choices = Pick<Settings, 'smoothing' | 'prediction' | 'device' | 'messung' | 'vollbild' | 'kiModel'>;
+type Choices = Pick<Settings, 'smoothing' | 'prediction' | 'device' | 'messung' | 'vollbild' | 'kiModel' | 'handschrift'>;
 
 /** Wie viele Zeilen „Prüfen“ im laufenden Monat gelesen hat und was sie kosteten (US-Cent). `monat` ist der Name, zum Beispiel `November`. */
 type PruefenZaehler = { monat: string; zeilen: number; cents: number };
@@ -250,6 +254,39 @@ function KiSection({
   );
 }
 
+/** Was unter dem Schalter steht, wenn die vorbereiteten Punkte trotzdem in der fertigen Schrift stehen. */
+const IN_FERTIGER_SCHRIFT = 'Die Punkte stehen in der fertigen Schrift.';
+
+/**
+ * Der Abschnitt „Eigene Handschrift“: wie viele Zeichen auf dem Blatt stehen (solange es nicht gelesen ist, dass es gelesen wird),
+ * der Weg zum Blatt und der Schalter für die vorbereiteten Punkte. Darunter steht, warum die Punkte in der fertigen Schrift stehen,
+ * obwohl es eine eigene geben sollte: Sie geht gerade nicht, oder das Blatt hat noch kein Zeichen. Den Stand liest er aus der
+ * eigenen Schrift (`eigeneSchrift.stand`) und zeichnet neu, sobald er sich ändert.
+ */
+function HandschriftSection({ an, onPick }: { an: boolean; onPick(patch: Partial<Choices>): void }) {
+  const { anzahl, fehler } = eigeneSchrift.stand.value;
+  const hinweis = fehler !== null ? `${SCHRIFT_FEHLER} ${IN_FERTIGER_SCHRIFT}` : an && anzahl === 0 ? `Noch keine Zeichen auf dem Blatt: ${IN_FERTIGER_SCHRIFT}` : undefined;
+  // Ein Blatt, das sich nicht lesen lässt, ist gelesen: Dann steht nur der Hinweis da.
+  const stand = anzahl !== null ? `${anzahl} von ${ZEICHEN.length} Zeichen geschrieben.` : fehler === null ? 'Das Blatt wird gelesen.' : null;
+  return (
+    <section class="handschrift" aria-labelledby="handschrift-titel">
+      <h2 id="handschrift-titel">Eigene Handschrift</h2>
+      {stand && <p class="handschrift-stand">{stand}</p>}
+      <a class="knopf" href="#/handschrift">
+        Blatt öffnen
+      </a>
+      <Choice
+        title="Vorbereitete Punkte in eigener Handschrift"
+        name="eigene-handschrift"
+        value={an ? 'an' : 'aus'}
+        options={ON_OFF}
+        hint={hinweis}
+        onPick={(next) => onPick({ handschrift: next === 'an' })}
+      />
+    </section>
+  );
+}
+
 export function SettingsPage({ settings, warning, passive, onChange, onAccess, onKiKey, onKiRemove, pruefenZaehler, pruefenPause, handy }: Props) {
   const [changing, setChanging] = useState(false);
   const [problem, setProblem] = useState('');
@@ -312,6 +349,8 @@ export function SettingsPage({ settings, warning, passive, onChange, onAccess, o
         <p class="einstellungen-fehler" role="alert">
           {problem}
         </p>
+
+        {!handy && <HandschriftSection an={handschriftAn(settings)} onPick={pick} />}
 
         <section class="zugang" aria-labelledby="zugang-titel">
           <h2 id="zugang-titel">Zugang</h2>

@@ -539,8 +539,9 @@ test.describe('Excel-Stand', () => {
   for (const device of ['iPad', 'Firmen-PC'] as const) {
     test(`on the ${device} the chosen file is stored unchanged, shown grey, and the same file can be chosen again`, async ({ page }) => {
       const repo = await openSeeded(page, MAERZ, { device });
-      repo.offline = true;
+      // Erst wenn das Lesen des Excel-Stands fertig ist, darf das Netz weg.
       await expect(stand(page)).toHaveText('Noch kein Excel-Stand für IB 2027');
+      repo.offline = true;
       await holen(page, 'Sperren IB 2027 Excel.csv', DATEI);
       const meldung = 'Excel-Stand übernommen: 2 Sperren, davon 0 aus dem Notizbuch.';
       await expect(hinweis(page)).toHaveText(meldung);
@@ -555,6 +556,8 @@ test.describe('Excel-Stand', () => {
 
   test('a file for another Fachlinie is refused and nothing waits for upload', async ({ page }) => {
     const repo = await openSeeded(page, MAERZ);
+    // Erst wenn das Lesen des Excel-Stands fertig ist, darf das Netz weg.
+    await expect(stand(page)).toHaveText('Noch kein Excel-Stand für IB 2027');
     repo.offline = true;
     await holen(page, 'Sperren Lehne 2027 Excel.csv', excelCsv([{ fachlinie: 'Lehne', datum: '2027-03-01', abschnitt: 'Muster Abschnitt 1' }]));
     await expect(hinweis(page)).toHaveText('Die Datei ist für Lehne 2027, offen ist IB 2027.');

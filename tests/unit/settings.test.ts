@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { forceCloseDatabase, IDBFactory } from 'fake-indexeddb';
 import { unwrap } from 'idb';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { kiModelOf, loadSettings, pruefenAn, saveSettings, updateSettings, vollbildOf, type Settings } from '../../src/lib/settings';
+import { handschriftAn, kiModelOf, loadSettings, pruefenAn, saveSettings, updateSettings, vollbildOf, type Settings } from '../../src/lib/settings';
 import { openStore, type Store } from '../../src/sync/store';
 
 // Alles hier ist erfunden, auch der Token.
@@ -158,4 +158,11 @@ test('pruefenAn is on without a value, with true and with garbage, and off only 
   expect(pruefenAn({ pruefen: 0 })).toBe(true);
   expect(pruefenAn({ pruefen: null })).toBe(true);
   expect(pruefenAn({ pruefen: false })).toBe(false);
+});
+
+test('handschriftAn is off only with false', () => {
+  expect(handschriftAn(undefined)).toBe(true);
+  expect(handschriftAn({})).toBe(true);
+  expect(handschriftAn({ handschrift: 'nein' })).toBe(true);
+  expect(handschriftAn({ handschrift: false })).toBe(false);
 });

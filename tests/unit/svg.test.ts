@@ -5,7 +5,7 @@ import { outlinePolygons } from '../../src/ink/outline';
 import { StrokeBuilder, toHundredths } from '../../src/ink/stroke';
 import { INK, hexOf, strokeColorOf } from '../../src/ink/types';
 import { DEFAULT_FUELLER, MIN_DIST_PX, stabilSigmaPx, type PenKind } from '../../src/ink/pens';
-import { sperrenLayout, tabelleLayout } from '../../src/pages/layouts';
+import { handschriftLayout, sperrenLayout, tabelleLayout } from '../../src/pages/layouts';
 import { FORMAT_VERSION, PageTooNewError, belegteFelder, mergePages, parsePage, serializePage, storedForm } from '../../src/ink/svg';
 import type { FieldBox, InkColor, MarkerColor, Page, Stroke } from '../../src/ink/types';
 import { medianStep, UPRIGHT } from './repairHelpers';
@@ -1404,4 +1404,14 @@ test('merging puts a highlight that only theirs has before the writing of ours',
   expect(mergePages(merged, theirs)).toBe(merged);
   // Ohne Textmarker bleibt die Reihenfolge, wie sie war.
   expect(groupsOf(mergePages(svgWith('a', 'b'), svgWith('c')))[0].ids).toEqual(['a', 'b', 'c']);
+});
+
+test('the alphabet sheet is written and read as its own page kind', () => {
+  const l = handschriftLayout();
+  const page: Page = { kind: 'handschrift', key: 'blatt', meta: {}, strokes: [strokeAt(134, 200, 'schwarz', 'z')] };
+  const svg = serializePage(page, l.fields, l.background());
+  expect(svg).toContain(' data-seite="handschrift"');
+  expect(svg).toContain('data-feld="zeichen-0"');
+  const back = parsePage(svg);
+  expect([back.kind, back.key, back.strokes.length]).toEqual(['handschrift', 'blatt', 1]);
 });

@@ -1,6 +1,7 @@
 import '@fontsource/caveat/latin-500.css';
 import '@fontsource/caveat/latin-700.css';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { eigeneSchrift, schriftStapel } from '../handschrift/eigeneSchrift';
 import { MEETING_LINE, type Rect } from '../pages/layouts';
 import type { SyncEngine } from '../sync/engine';
 import { cardStyle } from './cardStyle';
@@ -17,6 +18,10 @@ import { VorbereitetZeilen } from './VorbereitetZeilen';
 //
 // Passt nicht alles auf Seite 1, geht es auf Seite 2 weiter (und so fort): Jede Seite zeigt denselben Text, um so viele Linien
 // nach oben geschoben, wie die Seiten davor fassen. Die letzte Linie einer Seite bleibt frei für den Hinweis, dass es weitergeht.
+//
+// Hat das Blatt „Eigene Handschrift“ Zeichen und ist der Schalter dafür in den Einstellungen an, steht der Text in der eigenen
+// Schrift, Zeichen, die das Blatt nicht hat, in der fertigen. Die eigene Schrift kommt erst einen Moment nach dem Start und wechselt,
+// wenn sich das Blatt ändert.
 
 type Props = {
   engine: SyncEngine;
@@ -31,22 +36,26 @@ export function VorbereitetCard({ engine, base, seite, rect }: Props) {
   const { block, phase, locked, hinweis, fehler, onToggle } = useVorbereitet(engine, base);
   const [fill, setFill] = useState<{ leer: boolean; mehr: boolean }>({ leer: false, mehr: false });
   const list = useRef<HTMLUListElement>(null);
+  // Die eigene Schrift, `null` ohne: Dann gilt die fertige aus app.css.
+  const familie = eigeneSchrift.stand.value.familie;
 
   // Jede Seite fasst alle Linien bis auf die letzte. Gemessen wird am ganzen Text (das Verschieben ändert `offsetTop` nicht):
   // Endet er vor dieser Seite, zeigt sie nichts (unsichtbar, nicht weg: sonst gäbe es nichts mehr zu messen); geht er über sie
-  // hinaus, sagt die letzte Linie, dass es weitergeht.
+  // hinaus, sagt die letzte Linie, dass es weitergeht. Eine andere Schrift bricht anders um, darum misst die Karte bei jedem Wechsel
+  // neu (die Schrift ist dann schon geladen).
   const room = rect[3] - MEETING_LINE;
   const offset = (seite - 1) * room;
   useLayoutEffect(() => {
     const items = Array.from(list.current?.children ?? []) as HTMLElement[];
     const end = Math.max(0, ...items.map((li) => li.offsetTop + li.offsetHeight));
     setFill({ leer: end <= offset + 1, mehr: end > offset + room + 1 });
-  }, [block, rect, offset, room]);
+  }, [block, rect, offset, room, familie]);
 
   if (!block || block.zeilen.length === 0) return null;
 
+  // Auf Seite 1 darf die Schrift oben über die Karte hinaus (app.css, `erste-seite`), auf den Folgeseiten nicht.
   return (
-    <section class="karte vorbereitet" aria-label="Vorbereitete Punkte" style={{ ...cardStyle(rect), ...(fill.leer ? { visibility: 'hidden' } : {}) }}>
+    <section class={seite === 1 ? 'karte vorbereitet erste-seite' : 'karte vorbereitet'} aria-label="Vorbereitete Punkte" style={{ ...cardStyle(rect), ...(familie ? { fontFamily: schriftStapel(familie) } : {}), ...(fill.leer ? { visibility: 'hidden' } : {}) }}>
       <div class="zeilen" style={{ height: `${room}px` }}>
       <ul ref={list} style={offset > 0 ? { transform: `translateY(-${offset}px)` } : undefined}>
         <VorbereitetZeilen zeilen={block.zeilen} gesperrt={locked || phase !== 'bereit'} kaestchen="hand" onToggle={onToggle} />

@@ -346,3 +346,13 @@ test('the views lead from the Sperren page to the day, week or month shown', () 
   expect(viewRoute({ view: 'sperren', key: 'Lehne-2026-11' }, 'woche', '2026-11-25')).toEqual({ view: 'woche', key: '2026-W48' });
   expect(shownMonth(r, '2026-11-25')).toBe('2027-01');
 });
+
+test('the alphabet sheet has its own address and no steps', () => {
+  const r: Route = { view: 'handschrift', key: '' };
+  expect(parseRoute('#/handschrift')).toEqual(r);
+  expect(routeHash(parseRoute('#/handschrift'))).toBe('#/handschrift');
+  expect(routeHash(prevRoute(r))).toBe('#/handschrift');
+  expect(routeHash(nextRoute(r))).toBe('#/handschrift');
+  expect(shownDay(r, '2026-11-25')).toBe('2026-11-25');
+  expect(STEP_LABELS.handschrift).toEqual(['Vorige Seite', 'Nächste Seite']);
+});
