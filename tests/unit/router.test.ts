@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { isoWeekKey, todayVienna } from '../../src/lib/dates';
 import {
+  jahrRoute,
   nextRoute,
   parseRoute,
   prevRoute,
@@ -355,4 +356,45 @@ test('the alphabet sheet has its own address and no steps', () => {
   expect(routeHash(nextRoute(r))).toBe('#/handschrift');
   expect(shownDay(r, '2026-11-25')).toBe('2026-11-25');
   expect(STEP_LABELS.handschrift).toEqual(['Vorige Seite', 'Nächste Seite']);
+});
+
+test('year and half-year addresses', () => {
+  expect(parseRoute('#/jahr/2027')).toEqual({ view: 'jahr', key: '2027' });
+  expect(parseRoute('#/halbjahr/2027-1')).toEqual({ view: 'halbjahr', key: '2027-1' });
+  expect(parseRoute('#/halbjahr/2027-2')).toEqual({ view: 'halbjahr', key: '2027-2' });
+  for (const bad of ['#/jahr/999', '#/jahr/9999', '#/jahr/2027-1', '#/jahr/', '#/halbjahr/2027', '#/halbjahr/2027-0', '#/halbjahr/2027-3', '#/halbjahr/999-1'])
+    expect(parseRoute(bad).view).toBe('tag');
+  expect(routeHash({ view: 'jahr', key: '2027' })).toBe('#/jahr/2027');
+  expect(routeHash({ view: 'halbjahr', key: '2027-2' })).toBe('#/halbjahr/2027-2');
+});
+
+test('stepping years and half-years stays inside the calendar', () => {
+  expect(prevRoute({ view: 'jahr', key: '2027' })).toEqual({ view: 'jahr', key: '2026' });
+  expect(nextRoute({ view: 'jahr', key: '2027' })).toEqual({ view: 'jahr', key: '2028' });
+  expect(prevRoute({ view: 'jahr', key: '1000' })).toEqual({ view: 'jahr', key: '1000' });
+  expect(nextRoute({ view: 'jahr', key: '9998' })).toEqual({ view: 'jahr', key: '9998' });
+  expect(prevRoute({ view: 'halbjahr', key: '2027-1' })).toEqual({ view: 'halbjahr', key: '2026-2' });
+  expect(nextRoute({ view: 'halbjahr', key: '2027-1' })).toEqual({ view: 'halbjahr', key: '2027-2' });
+  expect(nextRoute({ view: 'halbjahr', key: '2027-2' })).toEqual({ view: 'halbjahr', key: '2028-1' });
+  expect(prevRoute({ view: 'halbjahr', key: '1000-1' })).toEqual({ view: 'halbjahr', key: '1000-1' });
+  expect(nextRoute({ view: 'halbjahr', key: '9998-2' })).toEqual({ view: 'halbjahr', key: '9998-2' });
+});
+
+test('the shown day of a year page is today inside it, else its first day', () => {
+  expect(shownDay({ view: 'jahr', key: '2027' }, '2027-03-05')).toBe('2027-03-05');
+  expect(shownDay({ view: 'jahr', key: '2027' }, '2026-12-30')).toBe('2027-01-01');
+  expect(shownDay({ view: 'halbjahr', key: '2027-2' }, '2027-03-05')).toBe('2027-07-01');
+  expect(shownDay({ view: 'halbjahr', key: '2027-2' }, '2027-08-10')).toBe('2027-08-10');
+  expect(shownDay({ view: 'halbjahr', key: '2027-1' }, '2027-07-01')).toBe('2027-01-01');
+  expect(viewRoute({ view: 'jahr', key: '2027' }, 'woche', '2026-12-30')).toEqual({ view: 'woche', key: '2026-W53' });
+  expect(viewRoute({ view: 'halbjahr', key: '2027-2' }, 'monat', '2026-12-30')).toEqual({ view: 'monat', key: '2027-07' });
+});
+
+test('jahrRoute is the year of the month tabs', () => {
+  expect(jahrRoute({ view: 'woche', key: '2026-W53' }, '2026-10-29')).toEqual({ view: 'jahr', key: '2026' });
+  expect(jahrRoute({ view: 'halbjahr', key: '2027-2' }, '2026-12-30')).toEqual({ view: 'jahr', key: '2027' });
+  expect(jahrRoute({ view: 'tag', key: '2027-01-12' }, '2026-12-30')).toEqual({ view: 'jahr', key: '2027' });
+  expect(jahrRoute({ view: 'einstellungen', key: '' }, '2026-12-30')).toEqual({ view: 'jahr', key: '2026' });
+  expect(STEP_LABELS.jahr).toEqual(['Voriges Jahr', 'Nächstes Jahr']);
+  expect(STEP_LABELS.halbjahr).toEqual(['Voriges Halbjahr', 'Nächstes Halbjahr']);
 });

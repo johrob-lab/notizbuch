@@ -121,6 +121,9 @@ function Seite({ route, listDir, readFile, onSteps, onSperrenOpen, ...page }: { 
     case 'besprechungen':
     case 'einstellungen':
       return null; // Einstellungen und Liste der Besprechungen sind keine Seite zum Schreiben, die App zeigt sie selbst
+    case 'jahr':
+    case 'halbjahr':
+      return null; // Die Jahresseiten sind nur zum Ansehen, die App zeigt sie selbst (kommt mit Task 5)
   }
 }
 
