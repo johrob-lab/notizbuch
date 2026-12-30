@@ -511,8 +511,6 @@ export function App() {
   // Die Reiter gehören zum Jahr und Monat der Seite, bei einer Woche zu denen ihres Donnerstags, auf den Jahresseiten zu deren Jahr.
   // Die Einstellungen, die Liste der Besprechungen, die Sperren und das Alphabet-Blatt sind keine Seiten des Kalenders und haben keine.
   const shown = shownMonth(route);
-  // Auf den Jahresseiten gilt kein Monat als offen, hervorgehoben ist dort der Reiter „JAHR“.
-  const jahrSeite = route.view === 'jahr' || route.view === 'halbjahr';
   const monthTabs = route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && route.view !== 'handschrift';
 
   // „Frag Claude“ gibt es nur am iPad mit gespeichertem Schlüssel, in dem Fenster, das schreiben darf, und nicht, während der Zugang
@@ -708,7 +706,8 @@ export function App() {
                 ki={canAsk && askKey && kiModel ? { key: askKey, model: kiModel } : undefined}
               />
             )}
-            {monthTabs && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={jahrSeite ? '' : shown} jahrAktiv={jahrSeite} />}
+            {/* Auf den Jahresseiten gilt kein Monat als offen, hervorgehoben ist dort der Reiter „JAHR“. */}
+            {monthTabs && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={jahresseite ? '' : shown} jahrAktiv={jahresseite} />}
             {/* Außerhalb der Seite: Beim Blättern bleibt es offen. In den Einstellungen, der Liste der Besprechungen, auf dem Blatt
                 „Eigene Handschrift“ und auf den Jahresseiten ist es versteckt. */}
             {canAsk && (

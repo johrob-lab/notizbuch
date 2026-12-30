@@ -1022,9 +1022,13 @@ svg.stiftbild.mit-rand {
   pointer-events: none;
 }
 
+/*
+ * Ein Reiter ist 44 Punkte hoch, alle 13 mit den Abständen 620. Ist der Inhalt niedriger, zum Beispiel in einem niedrigen Fenster
+ * am Firmen-PC, werden alle Reiter gleich viel niedriger, statt oben und unten überzustehen. Am iPad ist Platz für die vollen 44.
+ */
 .reiter {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;

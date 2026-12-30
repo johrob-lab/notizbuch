@@ -943,12 +943,21 @@ export function jahresuebersichtBlatt(jahr: number, h: Haelfte): JahrBlatt {
   };
 }
 
+// Die Zeile zum Stand wird nie abgeschnitten: Ist sie nach der Schätzung (`textWidth`) breiter als `STAND_ZIEL`, wird ihre Schrift so
+// viel kleiner, dass sie hineinpasst, aber nicht kleiner als `STAND_MIN`. Die Fläche ist 1040 breit, der Rest ist Spielraum, weil die
+// Schätzung am Gerät danebenliegen kann. Das Clip-Rechteck bleibt als letzter Schutz.
+const STAND_SIZE = 12;
+const STAND_ZIEL = 1000;
+const STAND_MIN = 8;
+
 /** Die Zeile unten, die sagt, wie weit die Daten reichen oder was fehlt. */
 function standZeile(stand: string): string {
   if (!stand) return '';
+  const breite = textWidth(stand, STAND_SIZE);
+  const size = breite > STAND_ZIEL ? Math.max(STAND_MIN, (STAND_SIZE * STAND_ZIEL) / breite) : STAND_SIZE;
   return (
     `<clipPath id="jahr-stand">${rect(STAND_AREA)}</clipPath>` +
-    `<g clip-path="url(#jahr-stand)">${text(LEFT, STAND_BASELINE, stand, { 'font-size': 12, fill: COLOR.faint })}</g>`
+    `<g clip-path="url(#jahr-stand)">${text(LEFT, STAND_BASELINE, stand, { 'font-size': size, fill: COLOR.faint })}</g>`
   );
 }
 

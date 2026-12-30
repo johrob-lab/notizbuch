@@ -4,8 +4,8 @@ import { GestureFilter } from '../ink/gestures';
 import { InkSurface } from '../ink/surface';
 import type { Page } from '../ink/types';
 import { todayVienna, type Day } from '../lib/dates';
-import { excelStandPath, sperrenCsvPath, TERMINE_PATH } from '../lib/filenames';
-import { geburtstageAm } from '../lib/geburtstage';
+import { excelStandPath, GEBURTSTAGE_PATH, sperrenCsvPath, TERMINE_PATH } from '../lib/filenames';
+import { geburtstageAm, parseGeburtstage, type Geburtstag } from '../lib/geburtstage';
 import { sperrenImJahr, type DateiStand } from '../lib/jahrSperren';
 import { parseTermine, termineAm, termineBis, type Termin } from '../lib/termine';
 import { agendaInfo, jahrTagInfo, type JahrTag } from '../pages/agenda';
@@ -17,7 +17,6 @@ import { cardStyle, placeLayer } from './cardStyle';
 import { listFrom } from './lastAnswers';
 import { routeHash, type Route } from './router';
 import { Icon } from './Toolbar';
-import { useGeburtstage } from './useGeburtstage';
 import { OHNE_NETZ, UNLESBAR, useVaultText } from './useVaultText';
 
 // Die Jahresseiten: der Jahresplaner (12 Monate) und die Jahresübersicht je Halbjahr. Sie sind nur zum Ansehen und keine
@@ -56,6 +55,23 @@ function useJahrTermine(engine: SyncEngine): { termine: Termin[]; stand: string 
   const termine = useMemo(() => listFrom(typeof text === 'string' ? text : null, parseTermine), [text]);
   return { termine, stand: text === OHNE_NETZ ? TERMINE_OHNE_NETZ : termineBis(termine) };
 }
+
+/** Der Teil der Zeile zum Stand, wenn `Geburtstage.md` weder auf dem Gerät liegt noch sich ohne Netz holen lässt. */
+const GEBURTSTAGE_OHNE_NETZ = 'Geburtstage ohne Netz nicht geladen';
+
+/**
+ * Die Geburtstage und Jahrestage aus `Geburtstage.md` für eine Jahresseite, wie die Termine (`useJahrTermine`): Ohne Netz und ohne
+ * Kopie sagt es die Zeile zum Stand, gezeichnet wird keiner, und kommt das Netz zurück, liest die Seite die Datei von selbst. Sonst hat
+ * die Zeile keinen Teil für sie. Gelesen wird wie in Woche und Monat (`useGeburtstage`), mit `parseGeburtstage`.
+ */
+function useJahrGeburtstage(engine: SyncEngine): { geburtstage: Geburtstag[]; stand: string } {
+  const text = useVaultText(engine, GEBURTSTAGE_PATH, { ohneNetz: true });
+  const geburtstage = useMemo(() => listFrom(typeof text === 'string' ? text : null, parseGeburtstage), [text]);
+  return { geburtstage, stand: text === OHNE_NETZ ? GEBURTSTAGE_OHNE_NETZ : '' };
+}
+
+/** Die Zeile zum Stand aus ihren Teilen: Leere Teile fehlen, die übrigen trennt ein Punkt. */
+const standAus = (teile: string[]): string => teile.filter((t) => t !== '').join(' · ');
 
 type BlattProps = {
   /** Die offene Seite: Ihr Schalter ist hervorgehoben. */
@@ -131,6 +147,11 @@ function Blatt({ route, blatt, marken, angaben }: BlattProps): JSX.Element {
     <div class="seite">
       <div class="buehne" ref={stage}>
         <div class="flaeche" data-testid="surface" ref={host} />
+        {/* Wie auf Seiten ohne Werkzeugleiste: der Weg zurück zur ganzen Seite. Er steht vor den Links, damit ihn die Tabulatortaste vor
+            ihnen erreicht. Zu sehen ist er trotzdem darüber (`.ganze-seite` liegt mit z-index über der Ebene der Links). */}
+        <button type="button" class="tb ganze-seite" aria-label="Ganze Seite" title="Ganze Seite" onClick={() => surface.current?.zoomToFit()}>
+          <Icon name="fit" />
+        </button>
         <div class="karten-rahmen" ref={frame}>
           <nav class="karten jahrziele" aria-label="Ziele dieser Seite" ref={ebene}>
             {/* Dieselbe Woche steht im Jahresplaner oft zweimal (am Ende eines Monats und am Anfang des nächsten). Die Liste bleibt,
@@ -154,10 +175,6 @@ function Blatt({ route, blatt, marken, angaben }: BlattProps): JSX.Element {
             })}
           </nav>
         </div>
-        {/* Wie auf Seiten ohne Werkzeugleiste: der Weg zurück zur ganzen Seite. */}
-        <button type="button" class="tb ganze-seite" aria-label="Ganze Seite" title="Ganze Seite" onClick={() => surface.current?.zoomToFit()}>
-          <Icon name="fit" />
-        </button>
       </div>
     </div>
   );
@@ -165,10 +182,11 @@ function Blatt({ route, blatt, marken, angaben }: BlattProps): JSX.Element {
 
 type SeitenProps = { route: Route; engine: SyncEngine; heute: Day; jahr: number };
 
-/** Der Jahresplaner: zwölf Monate, Punkte für Termine und Geburtstage, unten wie weit die Termine reichen. */
+/** Der Jahresplaner: zwölf Monate, Punkte für Termine und Geburtstage, unten wie weit die Termine reichen und was ohne Netz fehlt. */
 function Planer({ route, engine, heute, jahr }: SeitenProps): JSX.Element {
-  const { termine, stand } = useJahrTermine(engine);
-  const geburtstage = useGeburtstage(engine);
+  const { termine, stand: termineStand } = useJahrTermine(engine);
+  const { geburtstage, stand: geburtstageStand } = useJahrGeburtstage(engine);
+  const stand = standAus([termineStand, geburtstageStand]);
   const blatt = useMemo(() => jahrplanerBlatt(jahr), [jahr]);
   const marken = useMemo(() => jahrplanerMarken(jahr, { heute, termine, geburtstage, stand }), [jahr, heute, termine, geburtstage, stand]);
   // Gezählt wie in Woche und Monat: Geburtstage, Jahrestage und Termine.
@@ -179,7 +197,7 @@ function Planer({ route, engine, heute, jahr }: SeitenProps): JSX.Element {
 /** Die Jahresübersicht eines Halbjahres: je Tag Feiertag, Geburtstage, Sperren beider Fachlinien und Termine, unten woher sie kommen. */
 function Uebersicht({ route, engine, heute, jahr, haelfte }: SeitenProps & { haelfte: Haelfte }): JSX.Element {
   const { termine, stand: termineStand } = useJahrTermine(engine);
-  const geburtstage = useGeburtstage(engine);
+  const { geburtstage, stand: geburtstageStand } = useJahrGeburtstage(engine);
   // Die vier Dateien der Sperren dieses Jahres liest nur die Übersicht. Liegt eine weder auf dem Gerät noch lässt sie sich ohne Netz
   // holen, sagt es die Zeile zum Stand, und kommt das Netz zurück, liest die Seite sie von selbst.
   const excelIB = useVaultText(engine, excelStandPath('IB', jahr), { ohneNetz: true });
@@ -198,7 +216,7 @@ function Uebersicht({ route, engine, heute, jahr, haelfte }: SeitenProps & { hae
     }),
     [termine, geburtstage, ib, lehne],
   );
-  const stand = [ib.stand, lehne.stand, termineStand].join(' · ');
+  const stand = standAus([ib.stand, lehne.stand, termineStand, geburtstageStand]);
   const marken = useMemo(() => jahresuebersichtMarken(jahr, haelfte, { heute, tag, stand }), [jahr, haelfte, heute, tag, stand]);
   return <Blatt route={route} blatt={blatt} marken={marken} angaben={(day) => jahrTagInfo(tag(day))} />;
 }

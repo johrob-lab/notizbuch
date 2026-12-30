@@ -124,7 +124,9 @@ test('the switches open the half years and the planner', async ({ page }) => {
   const repo = await openSeeded(page, PLANER);
   await expect(ziel(page, '12 Monate')).toHaveAttribute('aria-current', 'page');
   await expect(ziel(page, 'Jänner bis Juni')).not.toHaveAttribute('aria-current', 'page');
-  // Die vier Dateien der Sperren liest nur die Übersicht.
+  // Die vier Dateien der Sperren liest nur die Übersicht. Damit die leere Liste etwas sagt, hat der Planer seine Dateien schon gelesen:
+  // Die Zeile zum Stand nennt das Ende der Termine.
+  await expect.poll(() => background(page)).toContain('Termine bis');
   expect(sperrenDateien(repo)).toEqual([]);
   await ziel(page, 'Jänner bis Juni').click();
   await expect.poll(() => hash(page)).toBe(HALBJAHR);
@@ -144,9 +146,9 @@ test('the half year shows Sperren of both lines, birthdays and appointments', as
   await expect(ziel(page, 'Mo 01.03.2027, Sperre IB: Muster Abschnitt 1 08:00-14:00, 1 Termin')).toBeVisible();
   await expect(ziel(page, 'Sa 06.03.2027, 1 Geburtstag')).toBeVisible();
   await expect.poll(() => background(page)).toContain('Sperren IB: Excel-Stand vom 26.11.2026, 09:40 · Sperren Lehne: Excel-Stand vom');
-  // In der Zeile des Tages darf die Zeit gekürzt sein, der Abschnitt steht da. Den Hintergrund bekommt die Fläche erst kurz nach den
-  // Links: Jeder Text wird abgewartet.
-  for (const text of ['Muster Abschnitt 1', 'Beispielstrecke Nord', '🎂 Max Beispiel']) await expect.poll(() => background(page)).toContain(text);
+  // In der Zeile des Tages steht der Termin unter der Sperre. Gekürzt ist der Abschnitt der Sperre, ihre Zeit steht ganz da. Den
+  // Hintergrund bekommt die Fläche erst kurz nach den Links: Jeder Text wird abgewartet.
+  for (const text of ['Muster Ab… 08:00-14:00', 'Beispielstrecke Nord', '🎂 Max Beispiel']) await expect.poll(() => background(page)).toContain(text);
 });
 
 test.describe('with a touch screen', () => {
@@ -243,36 +245,50 @@ test('nothing is ever written', async ({ page }) => {
 test('offline the stand line says what is missing, with the network the Sperren come', async ({ page }) => {
   const repo = await openSeeded(page, HALBJAHR, { files: FILES, offline: true });
   await expect.poll(() => background(page)).toContain('Sperren IB: Excel-Stand ohne Netz nicht geladen');
-  // Auch die Termine liegen nicht auf dem Gerät: Die Zeile sagt es, gezeichnet wird keiner.
+  // Auch Termine und Geburtstage liegen nicht auf dem Gerät: Die Zeile sagt es, gezeichnet wird keiner.
   await expect.poll(() => background(page)).toContain('Termine ohne Netz nicht geladen');
+  await expect.poll(() => background(page)).toContain('Geburtstage ohne Netz nicht geladen');
   const ohneNetz = await background(page);
   expect(ohneNetz).toContain('Neujahr');
-  for (const text of ['Muster Abschnitt 1', 'Homeoffice', 'Termine bis']) expect(ohneNetz).not.toContain(text);
+  for (const text of ['Muster Ab… 08:00-14:00', 'Homeoffice', 'Termine bis', '🎂 Max Beispiel']) expect(ohneNetz).not.toContain(text);
+
+  // Die Seite ist vergrößert: Kommen die Daten, bleiben Zoom und Ort.
+  const anfang = await viewOf(page);
+  await wheel(page, [600, 800], { dy: -280, ctrl: true });
+  await expect.poll(async () => (await viewOf(page)).scale).toBeGreaterThan(anfang.scale * 1.5);
+  const gezoomt = await viewOf(page);
 
   // Ohne Neuladen: Die Marke am Fenster bleibt.
   await page.evaluate(() => void ((window as unknown as { ohneNeuladen?: boolean }).ohneNeuladen = true));
   repo.offline = false;
   await networkBack(page);
-  await expect.poll(() => background(page)).toContain('Muster Abschnitt 1');
+  await expect.poll(() => background(page)).toContain('Muster Ab… 08:00-14:00');
   await expect.poll(() => background(page)).toContain('Termine bis 01.03.2027');
+  await expect.poll(() => background(page)).toContain('🎂 Max Beispiel');
+  await expect.poll(() => background(page)).not.toContain('Geburtstage ohne Netz nicht geladen');
   const mitNetz = await background(page);
   expect(mitNetz).toContain('Homeoffice');
   expect(mitNetz).not.toContain('Termine ohne Netz nicht geladen');
   await expect(ziel(page, 'Mo 01.03.2027, Sperre IB: Muster Abschnitt 1 08:00-14:00, 1 Termin')).toBeVisible();
+  await expect(ziel(page, 'Sa 06.03.2027, 1 Geburtstag')).toBeVisible();
+  expect(await viewOf(page)).toEqual(gezoomt);
   expect(await page.evaluate(() => (window as unknown as { ohneNeuladen?: boolean }).ohneNeuladen)).toBe(true);
 });
 
-test('offline the planner says the appointments are missing, with the network they come', async ({ page }) => {
+test('offline the planner says the appointments and birthdays are missing, with the network they come', async ({ page }) => {
   const repo = await openSeeded(page, PLANER, { files: FILES, offline: true });
-  await expect.poll(() => background(page)).toContain('Termine ohne Netz nicht geladen');
+  await expect.poll(() => background(page)).toContain('Termine ohne Netz nicht geladen · Geburtstage ohne Netz nicht geladen');
   await expect(ziel(page, 'Di 12.01.2027')).toBeVisible();
+  await expect(ziel(page, 'Sa 06.03.2027')).toBeVisible();
   await page.evaluate(() => void ((window as unknown as { ohneNeuladen?: boolean }).ohneNeuladen = true));
   repo.offline = false;
   await networkBack(page);
   // Die Links stehen schon mit dem neuen Stand da, wenn die Fläche den neuen Hintergrund noch nicht hat: Er kommt einen Augenblick danach.
   await expect.poll(() => background(page)).toContain('Termine bis 01.03.2027');
+  await expect.poll(() => background(page)).not.toContain('Geburtstage ohne Netz nicht geladen');
   expect(await background(page)).not.toContain('Termine ohne Netz nicht geladen');
   await expect(ziel(page, 'Di 12.01.2027, 1 Termin')).toBeVisible();
+  await expect(ziel(page, 'Sa 06.03.2027, 1 Geburtstag')).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { ohneNeuladen?: boolean }).ohneNeuladen)).toBe(true);
 });
 
@@ -283,6 +299,10 @@ test('ganze Seite fits the page again', async ({ page }) => {
   await expect.poll(async () => (await viewOf(page)).scale).toBeGreaterThan(anfang.scale * 1.5);
   await button(page, 'Ganze Seite').click();
   await expect.poll(async () => (await viewOf(page)).scale).toBeCloseTo(anfang.scale, 9);
+  // Mit der Tastatur kommt „Ganze Seite“ vor den Links der Seite: Ein Tab weiter steht der erste Link im Fokus.
+  await button(page, 'Ganze Seite').focus();
+  await page.keyboard.press('Tab');
+  await expect(ziele(page).getByRole('link').first()).toBeFocused();
 });
 
 test('the year pages never go full screen', async ({ page }) => {
@@ -370,7 +390,31 @@ test('at 820 points the bar stays one line and the thirteen tabs fit', async ({ 
         expect(box.y, `oben in .inhalt, ${wo}`).toBeGreaterThanOrEqual(inhalt.y);
         expect(box.y + box.height, `unten in .inhalt, ${wo}`).toBeLessThanOrEqual(inhalt.y + inhalt.height);
         expect(box.x + box.width, `rechts in .inhalt, ${wo}`).toBeLessThanOrEqual(inhalt.x + inhalt.width);
+        // Am iPad ist Platz: Die Reiter bleiben 44 Punkte hoch.
+        expect(box.height, `44 hoch, ${wo}`).toBeGreaterThanOrEqual(44);
       }
     }
   }
+});
+
+test('in a low window the thirteen tabs shrink evenly and stay inside', async ({ page }) => {
+  // Ein Laptop mit 1366 × 768 Pixeln: Im Browser bleiben für die App etwa 640 Punkte Höhe, weniger als die 620 der Reiter samt Leiste.
+  await page.setViewportSize({ width: 1366, height: 640 });
+  await openSeeded(page, PLANER, { device: 'Firmen-PC' });
+  await expect(ziel(page, '12 Monate')).toBeVisible();
+  const inhalt = (await page.locator('.inhalt').boundingBox())!;
+  const tabs = reiter(page).getByRole('link');
+  await expect(tabs).toHaveCount(13);
+  await expect(tabs.first()).toHaveText('JÄN');
+  await expect(tabs.last()).toHaveText('JAHR');
+  const hoehen: number[] = [];
+  for (const t of await tabs.all()) {
+    await expect(t).toBeVisible();
+    const box = (await t.boundingBox())!;
+    const name = await t.textContent();
+    expect(box.y, `${name} oben in .inhalt`).toBeGreaterThanOrEqual(inhalt.y);
+    expect(box.y + box.height, `${name} unten in .inhalt`).toBeLessThanOrEqual(inhalt.y + inhalt.height);
+    hoehen.push(box.height);
+  }
+  expect(Math.max(...hoehen) - Math.min(...hoehen), 'gleich hoch').toBeLessThan(1);
 });
