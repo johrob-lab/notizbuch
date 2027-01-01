@@ -646,3 +646,159 @@ test('taken back and set again before the upload, the merged version stays', asy
   expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(vereint);
   expect(await h.store.getAll('outbox')).toEqual([]);
 });
+
+// ---------- Der Ausgangspunkt der Seite ist ihr eigener Text ----------
+
+const PA = '1a2b3c4d';
+const PB = '5e6f7a8b';
+/** Die Liste mit Haken an diesen Punkten. */
+const mitHaken = (md: string, ...ids: string[]) => ids.reduce((text, id) => setzePunkt(text, id, { erledigt: true })!, md);
+const puts = (path: string) => fake.log.filter((line) => line.startsWith(`put ${path} `)).length;
+
+/** Gleicht ab und schreibt `text`, während das (gelungene) Hochladen unterwegs ist. */
+async function writeDuringUpload(path: string, text: string) {
+  const put = fake.hold('put');
+  const flushed = e.flush();
+  await put.reached;
+  await e.write(path, text, 'md');
+  put.release();
+  await flushed;
+}
+
+/** Die Seite hat die Liste gelesen, auf GitHub liegt inzwischen die neue Fassung der Routine. */
+async function listRewritten() {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+}
+
+test('a tick set during a merged upload and taken back after the next one is gone on GitHub', async () => {
+  await listRewritten();
+  await e.write(PUNKTE_PATH, mitHaken(LISTE, PB), 'md');
+  await writeDuringUpload(PUNKTE_PATH, mitHaken(LISTE, PB, PA));
+  await e.flush();
+  await e.write(PUNKTE_PATH, mitHaken(LISTE, PB), 'md'); // ohne neu zu lesen
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(mitHaken(NEU_GESCHRIEBEN, PB));
+  expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(fake.files[PUNKTE_PATH].text);
+});
+
+test('a tick taken back and set again around an upload with another one arrives on GitHub', async () => {
+  await listRewritten();
+  await e.write(PUNKTE_PATH, mitHaken(LISTE, PA), 'md');
+  await e.flush();
+  await e.write(PUNKTE_PATH, LISTE, 'md');
+  await writeDuringUpload(PUNKTE_PATH, mitHaken(LISTE, PB));
+  await e.flush();
+  await e.write(PUNKTE_PATH, mitHaken(LISTE, PB, PA), 'md');
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(mitHaken(NEU_GESCHRIEBEN, PB, PA));
+  expect(e.status.value).toEqual({ state: 'gesichert', pending: 0 });
+});
+
+const HEUTE = base.replace('Urlaube im Plan nachziehen', 'Urlaube heute nachziehen');
+
+/** Die Seite hat ihren Haken geschickt, er wurde mit einer fremden Änderung vereint, und sie hat noch nicht neu gelesen. */
+async function mergedButNotReread() {
+  fake.files[A] = { text: base, sha: 's1' };
+  await e.read(A);
+  const sent = toggleTask(base, lineOf(base, 'Liste Planobjekte'));
+  await e.write(A, sent, 'md');
+  fake.files[A] = { text: HEUTE, sha: 's2' };
+  await e.flush();
+  return { sent, merged: fake.files[A].text };
+}
+
+/** Die lokale Kopie ist, was auf GitHub liegt, und nichts wartet. */
+async function localIsRemote(remote: string) {
+  expect(fake.files[A].text).toBe(remote);
+  expect((await h.store.get('files', A))?.text).toBe(remote);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+}
+
+test('a change taken back after a conflict copy leaves the local copy on the remote text', async () => {
+  fake.files[A] = { text: base, sha: 's1' };
+  await e.read(A);
+  fake.files[A] = { text: HEUTE, sha: 's2' };
+  await e.write(A, base.replace('Urlaube im Plan nachziehen', 'Urlaube morgen nachziehen'), 'md');
+  await e.flush();
+  expect(h.conflicts).toHaveLength(1);
+  await e.write(A, base, 'md');
+  await e.flush();
+  await localIsRemote(HEUTE);
+});
+
+test('the same after a merge: the conflict copy keeps the mark', async () => {
+  const { sent, merged } = await mergedButNotReread();
+  const theirs = merged.replace('Urlaube heute nachziehen', 'Urlaube gestern nachziehen');
+  fake.files[A] = { text: theirs, sha: 's9' };
+  await e.write(A, sent.replace('Urlaube im Plan nachziehen', 'Urlaube morgen nachziehen'), 'md');
+  await e.flush();
+  expect(h.conflicts).toHaveLength(1);
+  await e.write(A, sent, 'md');
+  await e.flush();
+  await localIsRemote(theirs);
+});
+
+test('deleted and written again before the delete goes out: the merged text stays', async () => {
+  const { sent, merged } = await mergedButNotReread();
+  await e.write(A, base, 'md');
+  await e.remove(A);
+  await e.write(A, sent, 'md');
+  await e.flush();
+  await localIsRemote(merged);
+});
+
+test('a delete that is called off keeps the mark for the next write', async () => {
+  const { sent, merged } = await mergedButNotReread();
+  await e.write(A, base, 'md');
+  await e.remove(A);
+  await e.flush(); // die alte sha passt nicht mehr: Das Löschen entfällt
+  expect(fake.files[A].text).toBe(merged);
+  await e.write(A, sent, 'md');
+  await e.flush();
+  await localIsRemote(merged);
+});
+
+test('when the newer text cannot be moved onto the merged one, taking it back still merges', async () => {
+  fake.files[A] = { text: base, sha: 's1' };
+  await e.read(A);
+  const sent = toggleTask(base, lineOf(base, 'Liste Planobjekte'));
+  await e.write(A, sent, 'md');
+  fake.files[A] = { text: HEUTE, sha: 's2' };
+  await writeDuringUpload(A, sent.replace('Urlaube im Plan nachziehen', 'Urlaube morgen nachziehen'));
+  const merged = fake.files[A].text;
+  await e.write(A, sent, 'md');
+  await e.flush();
+  await localIsRemote(merged);
+});
+
+test('after a normal upload the mark is gone: taking a change back sends nothing', async () => {
+  const { sent } = await mergedButNotReread();
+  // Auf GitHub steht wieder genau das Geschickte: Das nächste Hochladen geht ohne Zusammenführen durch.
+  fake.files[A] = { text: sent, sha: 's9' };
+  const next = toggleTask(sent, lineOf(sent, 'Reorga abstimmen'));
+  await e.write(A, next, 'md');
+  await writeDuringUpload(A, sent);
+  expect(fake.files[A].text).toBe(next);
+  await e.write(A, next, 'md');
+  const requests = fake.log.length;
+  await e.flush();
+  expect(fake.log.length).toBe(requests);
+  await localIsRemote(next);
+});
+
+test('after the newer text moved onto the merged one the mark is gone too', async () => {
+  const { sent } = await mergedButNotReread();
+  await e.write(A, toggleTask(sent, lineOf(sent, 'Reorga abstimmen')), 'md');
+  await writeDuringUpload(A, toggleTask(toggleTask(sent, lineOf(sent, 'Reorga abstimmen')), lineOf(sent, 'Liste Planobjekte')));
+  const uploaded = fake.files[A].text;
+  await e.read(A);
+  await e.write(A, uploaded, 'md');
+  const before = puts(A);
+  const requests = fake.log.length;
+  await e.flush();
+  expect(puts(A)).toBe(before);
+  expect(fake.log.length).toBe(requests);
+  await localIsRemote(uploaded);
+});

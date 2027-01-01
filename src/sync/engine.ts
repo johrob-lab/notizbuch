@@ -44,7 +44,10 @@ export class ReadOnlyError extends Error {
 }
 
 type Remote = { text: string; sha: string };
-/** Die Fassung auf GitHub, aus der der Text entstand, den die Seite gerade hält. */
+/**
+ * Der Ausgangspunkt des Textes, den die Seite gerade hält: meist die Fassung auf GitHub, aus der er entstand. Mit
+ * `basisNurHier` liegt `baseText` nicht (mehr) unter `sha` dort, er kann auch nie auf GitHub gewesen sein.
+ */
 type PageVersion = { sha: string | null; baseText: string | null; basisNurHier?: boolean };
 type Timer = ReturnType<typeof setTimeout>;
 /**
@@ -453,6 +456,7 @@ export class SyncEngine {
         kind: queued?.kind ?? (path.endsWith('.svg') ? 'svg' : 'md'),
         baseSha, // `null` heißt: beim Abgleich erst nachsehen, welche Fassung auf GitHub liegt
         baseText: queued ? queued.baseText : (record?.base ?? null),
+        basisNurHier: queued?.basisNurHier,
         queuedAt: queued?.queuedAt ?? Date.now(),
         deleted: true,
       };
@@ -690,8 +694,10 @@ export class SyncEngine {
   }
 
   async #sendWrite(entry: OutboxEntry): Promise<void> {
+    // Ein Ausgangspunkt, der nie so auf GitHub lag: Dort kann alles Mögliche stehen, darum immer zusammenführen.
+    if (entry.basisNurHier) return this.#resolveConflict(entry.path);
     // Steht wieder der Text von GitHub da (Haken gesetzt und zurückgenommen), gibt es nichts hochzuladen.
-    if (entry.baseSha !== null && entry.text === entry.baseText && !entry.basisNurHier) {
+    if (entry.baseSha !== null && entry.text === entry.baseText) {
       return this.#settle(entry, { sha: entry.baseSha, text: entry.text });
     }
     try {
@@ -734,16 +740,10 @@ export class SyncEngine {
       return text;
     });
     const held = this.#pageText.get(path);
-    // Hält die Seite genau den Text, den sie geschickt hat, und liegt er jetzt auf GitHub, ist das ihre neue Grundlage.
-    // Wurde zusammengeführt, ist ihr Ausgangspunkt das Geschickte mit der alten sha: Schreibt sie darauf weiter, wird wieder
-    // zusammengeführt, und was sie jetzt zurücknimmt, gilt als Änderung. Auf GitHub liegt das Geschickte so aber nicht
-    // (`basisNurHier`): Schreibt sie es noch einmal, ist das kein „nichts hochzuladen“, sonst fiele die lokale Kopie darauf zurück.
-    // Hält sie etwas anderes (ein anderes Fenster hat die Änderung geschrieben, oder die neuere Fassung kam eben auf das
-    // Hochgeladene), rückt nichts vor: Ihr nächstes Schreiben nimmt `write` in den wartenden Text auf, oder es trifft auf den
-    // 409 und wird zusammengeführt, statt die Änderung des anderen Fensters oder Geräts zu überschreiben. Ihre Fassung rückt
-    // vor, sobald sie neu liest.
-    if (held === sent.text) {
-      this.#page.set(path, uploaded.text === sent.text ? { sha: uploaded.sha, baseText: uploaded.text } : { sha: sent.baseSha, baseText: sent.text, basisNurHier: true });
+    // Hält die Seite etwas anderes, als jetzt auf GitHub liegt, ist ihr eigener Text der Ausgangspunkt (`basisNurHier`), und
+    // beim Hochladen wird immer zusammengeführt. So zählt nur, was sie selbst seither ändert.
+    if (held !== undefined) {
+      this.#page.set(path, held === uploaded.text ? { sha: uploaded.sha, baseText: uploaded.text } : { sha: sent.baseSha, baseText: held, basisNurHier: true });
     }
     // Zeigt die Seite etwas anderes, als die lokale Kopie jetzt ist (zusammengeführt, auf das Hochgeladene gesetzt, oder von
     // einem anderen Fenster hochgeladen), soll sie neu lesen. Hat sie die Datei nie geholt, gibt es nichts zu lesen. Schrieb
@@ -816,9 +816,11 @@ export class SyncEngine {
       await Promise.all(writes);
       return wants;
     });
-    // Die Seite hält weiter ihren Text, der auf dem alten Stand beruht. Schreibt sie darauf weiter, trifft der Upload auf
-    // den fremden Stand und wird zusammengeführt oder wieder zur Kopie, statt ihn zu überschreiben.
-    this.#page.set(path, { sha: entry.baseSha, baseText: entry.baseText });
+    // Die Seite hält weiter ihren Text, der auf dem alten Stand beruht. Auf GitHub liegt der so sicher nicht mehr
+    // (`basisNurHier`): Schreibt sie darauf weiter, wird zusammengeführt oder wieder kopiert, statt den fremden Stand zu
+    // überschreiben, auch wenn sie genau den alten Text schreibt. Kannte sie die Datei nie (`baseSha` ist `null`), gibt es
+    // keinen alten Text, dann bleibt es beim Merker der Änderung.
+    this.#page.set(path, { sha: entry.baseSha, baseText: entry.baseText, basisNurHier: entry.baseSha !== null || entry.basisNurHier });
     if (wantsCopy) this.onConflict?.({ path, copyPath });
     this.#remoteChanged([path]);
   }
@@ -892,7 +894,7 @@ export class SyncEngine {
         tx.objectStore('outbox').delete(path),
         tx.objectStore('files').put(syncedRecord(path, remote)),
       ]);
-      return { sha: current.baseSha, baseText: current.baseText };
+      return { sha: current.baseSha, baseText: current.baseText, basisNurHier: current.basisNurHier };
     });
     if (wasBasedOn) {
       // Die Seite hält weiter ihren Text, der auf der alten Fassung beruht. Schreibt sie darauf weiter, trifft der Upload
