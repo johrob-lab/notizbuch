@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { agendaInfo, fitLines, geburtstagItem, moreLabel, SEPARATOR, prioItems, terminItems, textWidth, withHead, type AgendaItem } from '../../src/pages/agenda';
+import { agendaInfo, fitLines, geburtstagItem, jahrTagInfo, jahrTagZeilen, moreLabel, SEPARATOR, prioItems, terminItems, textWidth, withHead, type AgendaItem, type JahrTag } from '../../src/pages/agenda';
 import type { Geburtstag } from '../../src/lib/geburtstage';
 import type { Termin } from '../../src/lib/termine';
 import { wocheLayout } from '../../src/pages/layouts';
@@ -329,4 +329,79 @@ test('the day list names birthdays, anniversaries, appointments and priorities, 
   expect(agendaInfo({ termine: [t('x')], prioritaeten: [] })).toBe('1 Termin');
   expect(agendaInfo({ termine: [], prioritaeten: [p('y'), p('z')] })).toBe('2 Prioritäten');
   expect(agendaInfo({ geburtstage: [], termine: [], prioritaeten: [] })).toBe('');
+});
+
+test('jahrTagZeilen puts the holiday first, then birthdays, Sperren IB, Sperren Lehne, appointments', () => {
+  const termine = [{ date: '2027-01-06', allDay: false, start: '09:00', end: '10:00', title: 'Abstimmung Beispiel' }];
+  const t: JahrTag = { geburtstage: [{ date: '2027-01-06', name: 'Max Beispiel', art: 'Geburtstag' }], termine, sperrenIB: ['A'], sperrenLehne: ['B'] };
+  expect(jahrTagZeilen('Heilige Drei Könige', t, 400, 10.5).flatMap((l) => l.items).map((i) => i.tone)).toEqual(['feiertag', 'geburtstag', 'sperre-ib', 'sperre-lehne', 'termin']);
+  expect(jahrTagZeilen(undefined, t, 400, 10.5).flatMap((l) => l.items).map((i) => i.tone)).toEqual(['geburtstag', 'sperre-ib', 'sperre-lehne', 'termin']);
+});
+
+const leerTag: JahrTag = { geburtstage: [], termine: [], sperrenIB: [], sperrenLehne: [] };
+/** Je Zeile ihr Text mit Trennern und ihr „+N“. */
+const zeilenText = (lines: { items: AgendaItem[]; more: number }[]) => lines.map((l) => [lineText(l), l.more]);
+
+test('in the half year a holiday or a birthday stays whole in line 1 when long Sperren follow', () => {
+  const lang = ['Muster Abschnitt 1 08:00-14:00', 'Muster Abschnitt 2 08:00-14:00'];
+  for (const s of lang) expect(textWidth(s, 9.5)).toBeGreaterThan(120);
+  // Kein „Christi…“ neben einer gekürzten Sperre: Der Name steht ganz in Zeile 1, die Sperren folgen darunter.
+  expect(jahrTagZeilen('Christi Himmelfahrt', { ...leerTag, sperrenIB: lang }, 120, 9.5)[0]).toEqual({ items: [{ text: 'Christi Himmelfahrt', tone: 'feiertag' }], more: 0 });
+  // Ebenso die Geburtstage: kein zweiter, gekürzter Eintrag daneben.
+  const geburtstage = [{ date: '2027-05-06', name: 'Max Beispiel', art: 'Geburtstag' as const }];
+  expect(jahrTagZeilen(undefined, { ...leerTag, geburtstage, sperrenIB: lang }, 120, 9.5)[0]).toEqual({ items: [{ text: '🎂 Max Beispiel', tone: 'geburtstag' }], more: 0 });
+});
+
+test('a Sperre alone that does not fit one line takes both: the part before the time, then the time', () => {
+  expect(jahrTagZeilen(undefined, { ...leerTag, sperrenIB: ['Muster Abschnitt 1 08:00-14:00'] }, 120, 9.5)).toEqual([
+    { items: [{ text: 'Muster Abschnitt 1', tone: 'sperre-ib' }], more: 0 },
+    { items: [{ text: '08:00-14:00', tone: 'sperre-ib' }], more: 0 },
+  ]);
+  // Passt auch der Teil davor nicht, wird er gekürzt. Die Zeit steht ganz in Zeile 2, in der Farbe der Sperre.
+  const lang = jahrTagZeilen(undefined, { ...leerTag, sperrenLehne: ['Muster Abschnitt mit einem sehr langen Anzeigetext ab 22:00'] }, 120, 9.5);
+  expect(lang).toHaveLength(2);
+  expect(lang[0].items[0]).toMatchObject({ tone: 'sperre-lehne' });
+  expect(lang[0].items[0].text.startsWith('Muster Abschnitt')).toBe(true);
+  expect(lang[0].items[0].text.endsWith('…')).toBe(true);
+  expect(textWidth(lang[0].items[0].text, 9.5)).toBeLessThanOrEqual(120);
+  expect(lang[1]).toEqual({ items: [{ text: 'ab 22:00', tone: 'sperre-lehne' }], more: 0 });
+});
+
+test('a shortened Sperre keeps its whole time, shortened is the part before it', () => {
+  // Zwei lange Sperren an einem Tag: Jede Zeile endet mit der ganzen Zeit.
+  const zwei = jahrTagZeilen(undefined, { ...leerTag, sperrenIB: ['Muster Abschnitt 1 08:00-14:00'], sperrenLehne: ['Beispielstrecke Nord bis 06:00'] }, 120, 9.5);
+  expect(zeilenText(zwei)).toEqual([
+    ['Muster Ab… 08:00-14:00', 0],
+    ['Beispielstrec… bis 06:00', 0],
+  ]);
+  // Ein Feiertag und eine lange Sperre: Zeile 2 endet mit der ganzen Zeit.
+  expect(zeilenText(jahrTagZeilen('Christi Himmelfahrt', { ...leerTag, sperrenIB: ['Muster Abschnitt 3 ab 22:00'] }, 120, 9.5))).toEqual([
+    ['Christi Himmelfahrt', 0],
+    ['Muster Absch… ab 22:00', 0],
+  ]);
+  // In der letzten Zeile passt „ +N“ mit, die Zeit bleibt ganz.
+  const viele = jahrTagZeilen(undefined, { ...leerTag, sperrenIB: ['Muster Abschnitt 1 08:00-14:00', 'Muster Abschnitt 2 08:00-14:00', 'Muster Abschnitt 3 08:00-14:00'] }, 120, 9.5);
+  expect(zeilenText(viele)).toEqual([
+    ['Muster Ab… 08:00-14:00', 0],
+    ['Muster… 08:00-14:00', 1],
+  ]);
+  for (const l of [...zwei, ...viele]) expect(textWidth(lineText(l) + (l.more > 0 ? moreLabel(l.more) : ''), 9.5)).toBeLessThanOrEqual(120);
+});
+
+test('a Sperre text without a time in the form of the lists is shortened as before', () => {
+  // Ohne Zeit oder mit einer Zeit, die nicht HH:MM ist: gekürzt am Ende, eine Zeile, wie bisher.
+  for (const text of ['Muster Abschnitt mit einem sehr langen Anzeigetext', 'Muster Abschnitt 1 früh-spät', 'Muster Abschnitt 1 8:00-14:00']) {
+    const lines = jahrTagZeilen(undefined, { ...leerTag, sperrenIB: [text] }, 120, 9.5);
+    expect(lines).toEqual(fitLines([{ text, tone: 'sperre-ib' }], 2, 120, 9.5));
+    expect(lines).toHaveLength(1);
+    expect(lines[0].items[0].text.endsWith('…')).toBe(true);
+  }
+});
+
+test('jahrTagInfo names Sperren and counts the rest', () => {
+  const termin = (start: string) => ({ date: '2027-03-01', allDay: false, start, end: '10:00', title: 'Abstimmung Beispiel', place: undefined, source: undefined });
+  expect(jahrTagInfo({ geburtstage: [{ date: '2027-03-01', name: 'Max Beispiel', art: 'Geburtstag' }], termine: [termin('08:00'), termin('09:00')], sperrenIB: ['Muster Abschnitt 1 08:00-14:00'], sperrenLehne: [] }))
+    .toBe('1 Geburtstag, Sperre IB: Muster Abschnitt 1 08:00-14:00, 2 Termine');
+  expect(jahrTagInfo({ geburtstage: [], termine: [], sperrenIB: [], sperrenLehne: ['Beispielstrecke Nord'] })).toBe('Sperre Lehne: Beispielstrecke Nord');
+  expect(jahrTagInfo({ geburtstage: [], termine: [], sperrenIB: [], sperrenLehne: [] })).toBe('');
 });

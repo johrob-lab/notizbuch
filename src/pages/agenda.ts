@@ -3,14 +3,22 @@ import type { Prioritaet } from '../lib/prioritaeten';
 import type { Termin } from '../lib/termine';
 
 // Geburtstage, Jahrestage, Termine und Prioritäten eines Tages als kurze Textzeilen für Woche und Monat (auf der Tagesseite
-// nur die Geburtstage und Jahrestage). Reine Rechnung ohne DOM:
-// Die Breite wird geschätzt (`textWidth`), gezeichnet wird in `agendaMarks` (layouts.ts).
+// nur die Geburtstage und Jahrestage), in der Jahresübersicht dazu Feiertag und Sperren. Reine Rechnung ohne DOM:
+// Die Breite wird geschätzt (`textWidth`), gezeichnet wird in `agendaMarks` und `jahresuebersichtMarken` (layouts.ts).
 
 /**
- * Ein Eintrag einer Zeile. `tone` bestimmt die Farbe: Geburtstag oder Jahrestag, Termin, Priorität oder erledigte Priorität.
+ * Ein Eintrag einer Zeile. `tone` bestimmt die Farbe: Geburtstag oder Jahrestag, Termin, Priorität, erledigte Priorität,
+ * Feiertag oder Sperre (IB, Lehne).
  * `size` ist die Schriftgröße dieses Eintrags; fehlt sie, gilt die der Zeile.
+ * `zeit` hat nur eine Sperre der Jahresübersicht, deren Text mit einer Zeit endet (`text` endet mit einem Leerzeichen und `zeit`,
+ * zum Beispiel `08:00-14:00` oder `ab 22:00`): Muss `fitLines` den Eintrag kürzen, bleibt die Zeit ganz.
  */
-export type AgendaItem = { text: string; tone: 'geburtstag' | 'termin' | 'prio' | 'erledigt'; size?: number };
+export type AgendaItem = {
+  text: string;
+  tone: 'geburtstag' | 'termin' | 'prio' | 'erledigt' | 'feiertag' | 'sperre-ib' | 'sperre-lehne';
+  size?: number;
+  zeit?: string;
+};
 
 /** Alles, was ein Tag auf dem Bildschirm zeigt, so wie `agendaMarks` es braucht (Termine schon auf den Tag gefiltert und sortiert). Fehlt `geburtstage`, gibt es keine. */
 export type AgendaDay = { geburtstage?: Geburtstag[]; termine: Termin[]; prioritaeten: Prioritaet[] };
@@ -68,6 +76,62 @@ export function agendaInfo(day: AgendaDay): string {
   return parts.join(', ');
 }
 
+/** Alles, was ein Tag der Jahresübersicht außer dem Feiertag zeigt (Termine schon auf den Tag gefiltert, wie `termineAm` sie gibt). */
+export type JahrTag = { geburtstage: Geburtstag[]; termine: Termin[]; sperrenIB: string[]; sperrenLehne: string[] };
+
+/**
+ * Die Zeit am Ende einer Sperre, so wie `grauerText` (sperrenExcel.ts) sie für die Liste der Abendroutine und den Excel-Stand
+ * schreibt: von und bis („08:00-14:00“), nur von („ab 08:00“) oder nur bis („bis 14:00“). Beide schreiben die Uhrzeiten als HH:MM.
+ * Ein Text, der anders endet, hat keine Zeit (zum Beispiel ein Wert aus Excel, der keine Uhrzeit ist).
+ */
+const SPERRE_ZEIT = / (\d{2}:\d{2}-\d{2}:\d{2}|ab \d{2}:\d{2}|bis \d{2}:\d{2})$/;
+
+/** Eine Sperre als Eintrag, mit ihrer Zeit, wenn ihr Text vor der Zeit noch etwas hat. */
+function sperreItem(text: string, tone: 'sperre-ib' | 'sperre-lehne'): AgendaItem {
+  const m = SPERRE_ZEIT.exec(text);
+  return m && m.index > 0 ? { text, tone, zeit: m[1] } : { text, tone };
+}
+
+/**
+ * Die zwei Zeilen eines Tages der Jahresübersicht: vorn der Feiertag, sonst der Eintrag der Geburtstage, dahinter die
+ * Geburtstage (nur nach einem Feiertag), Sperren IB, Sperren Lehne und Termine.
+ *
+ * Folgen dem ersten Eintrag weitere, fließen alle wie in `fitLines`: Der Feiertag oder die Geburtstage stehen ganz in Zeile 1, wo sie
+ * in eine Zeile passen, statt gekürzt neben einem gekürzten zweiten Eintrag (wie `withHead` es mit nur zwei Zeilen täte). Allein
+ * dürfen die Geburtstage wie in Woche und Monat beide Zeilen nutzen und nach einem Namen umbrechen. Eine Sperre behält beim Kürzen
+ * ihre Zeit (`zeit`). Ist sie der einzige Eintrag und passt nicht in eine Zeile, bekommt sie beide: Zeile 1 den Teil vor der Zeit
+ * (wenn nötig gekürzt), Zeile 2 die Zeit, in derselben Farbe.
+ */
+export function jahrTagZeilen(feiertag: string | undefined, t: JahrTag, width: number, size: number): AgendaLine[] {
+  const geburtstag = geburtstagItem(t.geburtstage);
+  const kopf: AgendaItem | undefined = feiertag ? { text: feiertag, tone: 'feiertag' } : geburtstag;
+  const rest: AgendaItem[] = [
+    ...(feiertag && geburtstag ? [geburtstag] : []),
+    ...t.sperrenIB.map((text) => sperreItem(text, 'sperre-ib')),
+    ...t.sperrenLehne.map((text) => sperreItem(text, 'sperre-lehne')),
+    ...terminItems(t.termine),
+  ];
+  if (kopf && rest.length > 0) return fitLines([kopf, ...rest], 2, width, size);
+  const [einzige] = rest;
+  if (!kopf && rest.length === 1 && einzige.zeit !== undefined && textWidth(einzige.text, size) > width + FIT_EPSILON) {
+    const vorn: AgendaItem = { text: einzige.text.slice(0, einzige.text.length - einzige.zeit.length - 1), tone: einzige.tone };
+    return [...fitLines([vorn], 1, width, size), ...fitLines([{ text: einzige.zeit, tone: einzige.tone }], 1, width, size)];
+  }
+  return withHead(kopf, rest, 2, width, size);
+}
+
+/** Wie `agendaInfo`, für einen Tag der Jahresübersicht: dazu jede Sperre mit ihrem Text. Ohne alles leer. */
+export function jahrTagInfo(t: JahrTag): string {
+  return [
+    agendaInfo({ geburtstage: t.geburtstage, termine: [], prioritaeten: [] }),
+    ...t.sperrenIB.map((s) => `Sperre IB: ${s}`),
+    ...t.sperrenLehne.map((s) => `Sperre Lehne: ${s}`),
+    agendaInfo({ termine: t.termine, prioritaeten: [] }),
+  ]
+    .filter((s) => s !== '')
+    .join(', ');
+}
+
 /** Breite eines Zeichens in Teilen der Schriftgröße (Schätzung): Versalien breiter, schmale Zeichen schmaler, Emoji am breitesten. */
 function charFactor(ch: string): number {
   const cp = ch.codePointAt(0) ?? 0;
@@ -112,10 +176,23 @@ function shorten(s: string, size: number, width: number): string | undefined {
 }
 
 /**
+ * Wie `shorten` für einen Eintrag. Hat er eine `zeit`, bleibt sie ganz, und gekürzt wird der Teil davor, zum Beispiel
+ * „Muster Ab… 08:00-14:00“. Bleibt davor nicht einmal ein Zeichen mit Ellipse, wird gekürzt wie sonst.
+ */
+function shortenItem(item: AgendaItem, size: number, width: number): string | undefined {
+  if (item.zeit !== undefined && textWidth(item.text, size) > width + FIT_EPSILON) {
+    const tail = ` ${item.zeit}`;
+    const vorn = shorten(item.text.slice(0, item.text.length - tail.length), size, width - textWidth(tail, size));
+    if (vorn !== undefined && vorn !== ELLIPSIS) return vorn + tail;
+  }
+  return shorten(item.text, size, width);
+}
+
+/**
  * Verteilt die Einträge auf höchstens `lines` Zeilen. `width` ist die Breite einer Zeile oder eine Liste mit der Breite
  * je Zeile (ist sie kürzer als `lines`, gilt ihr letzter Wert weiter). Ein Eintrag kommt in die laufende Zeile,
  * wenn er mit Trenner passt, sonst beginnt die nächste Zeile. Ein Eintrag, der allein nicht passt, wird mit Ellipse
- * gekürzt. Was nach der letzten Zeile übrig bleibt, steht als `more` in der letzten Zeile; dort muss " +N" mitpassen,
+ * gekürzt (einer mit `zeit` vor der Zeit, siehe `shortenItem`). Was nach der letzten Zeile übrig bleibt, steht als `more` in der letzten Zeile; dort muss " +N" mitpassen,
  * notfalls fällt der letzte Eintrag der Zeile weg. Jeder Eintrag wird mit seiner eigenen Größe gemessen, sonst mit `size`.
  */
 export function fitLines(items: AgendaItem[], lines: number, width: number | number[], size: number): AgendaLine[] {
@@ -139,7 +216,7 @@ export function fitLines(items: AgendaItem[], lines: number, width: number | num
       // Der erste Eintrag passt allein nicht (in der letzten Zeile samt " +N"): kürzen. Reicht der Platz nicht einmal
       // für die Ellipse, wird er nicht gezeichnet: in der letzten Zeile endet damit alles, sonst zählt die Zeile neu.
       const room = w - (more > 0 ? textWidth(moreLabel(more), size) : 0);
-      const text = shorten(items[next].text, items[next].size ?? size, room);
+      const text = shortenItem(items[next], items[next].size ?? size, room);
       if (text === undefined) {
         if (last) break;
         next++;

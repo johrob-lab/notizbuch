@@ -153,8 +153,8 @@ test('Heute opens today', async ({ page }) => {
 
 test('Index is disabled', async ({ page }) => {
   await openSeeded(page, DAY);
-  // Index, Jahr und To-Dos kommen erst mit Stufe C: ausgegraut, ohne Ziel, und ein Tipp sagt, wann.
-  for (const name of ['Index', 'Jahr', 'To-Dos']) {
+  // Index und To-Dos kommen erst mit Stufe C: ausgegraut, ohne Ziel, und ein Tipp sagt, wann.
+  for (const name of ['Index', 'To-Dos']) {
     const pill = button(page, name);
     await expect(pill).toHaveAttribute('aria-disabled', 'true');
     await expect(pill).toHaveAttribute('title', SOON);
@@ -212,7 +212,7 @@ test('a meeting address opens the meeting page, with the top bar and the month t
 test('month tabs open a month, mark the current one and take no room from the page', async ({ page }) => {
   await openSeeded(page, DAY);
   const tabs = page.getByRole('navigation', { name: 'Monate' }).getByRole('link');
-  await expect(tabs).toHaveText(['JÄN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ']);
+  await expect(tabs).toHaveText(['JÄN', 'FEB', 'MÄR', 'APR', 'MAI', 'JUN', 'JUL', 'AUG', 'SEP', 'OKT', 'NOV', 'DEZ', 'JAHR']);
   await expect(page.locator('.reiter[aria-current="true"]')).toHaveText('OKT');
   // Die Reiter schweben über dem Rand der Seite: Die Seite behält ihre ganze Breite.
   expect((await viewOf(page)).scale).toBeCloseTo((1200 - 32) / 1192, 3);
@@ -246,7 +246,7 @@ test('every button of the top bar and every tab is at least 44 points', async ({
       return { name: el.getAttribute('aria-label') ?? el.textContent, width: r.width, height: r.height };
     }),
   );
-  expect(sizes).toHaveLength(13 + 12); // oben 2 Pfeile, Heute, 8 Ansichten (mit Besprechungen und Sperren), Vollbild und das Zahnrad, dazu 12 Reiter
+  expect(sizes).toHaveLength(13 + 13); // oben 2 Pfeile, Heute, 8 Ansichten (mit Besprechungen und Sperren), Vollbild und das Zahnrad, dazu 12 Monatsreiter und JAHR
   for (const s of sizes) {
     expect(s.width, `${s.name} breit genug`).toBeGreaterThanOrEqual(44);
     expect(s.height, `${s.name} hoch genug`).toBeGreaterThanOrEqual(44);

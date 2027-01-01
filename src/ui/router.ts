@@ -4,11 +4,11 @@ import { addDays, isValidDay, isoWeekKey, monthKey, todayVienna, weekDays, type 
 // Die Adresse (`window.location.hash`) bestimmt, welche Seite offen ist. Jede Seite hat genau eine gültige Adresse,
 // und `parseRoute` liest nur Adressen mit einem Schlüssel, den es gibt: Alles andere zeigt den heutigen Tag.
 
-export type View = 'tag' | 'woche' | 'monat' | 'besprechung' | 'besprechungen' | 'einstellungen' | 'sperren' | 'handschrift';
+export type View = 'tag' | 'woche' | 'monat' | 'besprechung' | 'besprechungen' | 'einstellungen' | 'sperren' | 'handschrift' | 'jahr' | 'halbjahr';
 
 /**
  * Eine Seite des Notizbuchs. Der Schlüssel ist je nach Ansicht der Tag (`2026-10-29`), die Woche (`2026-W44`),
- * der Monat (`2026-10`) oder der Name der Besprechung ohne Seitennummer, bei den Sperren die Seite mit zwei Monaten einer Fachlinie, benannt nach dem ersten Monat (`IB-2027-03`). Die Einstellungen, die Liste der Besprechungen und das Alphabet-Blatt haben keinen Schlüssel.
+ * der Monat (`2026-10`), beim Jahresplaner das Jahr (`2027`), bei der Jahresübersicht das Halbjahr (`2027-1` Jänner bis Juni, `2027-2` Juli bis Dezember) oder der Name der Besprechung ohne Seitennummer, bei den Sperren die Seite mit zwei Monaten einer Fachlinie, benannt nach dem ersten Monat (`IB-2027-03`). Die Einstellungen, die Liste der Besprechungen und das Alphabet-Blatt haben keinen Schlüssel.
  */
 export type Route = { view: View; key: string; n?: number };
 
@@ -20,8 +20,10 @@ export type Steps = { prev: Route | null; next: Route | null };
 
 const WEEK = /^\d{4}-W\d{2}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const YEAR = /^\d{4}$/;
+const HALF = /^\d{4}-[12]$/;
 const COUNT = /^[1-9]\d*$/;
-const PAGE_ADDRESS = /^#\/(tag|woche|monat)\/(.*)$/;
+const PAGE_ADDRESS = /^#\/(tag|woche|monat|jahr|halbjahr)\/(.*)$/;
 const SPERREN_ADDRESS = /^#\/sperren\/(.*)$/;
 const MEETING_ADDRESS = /^#\/besprechung\/([^/]+)\/(.*)$/;
 
@@ -35,10 +37,14 @@ function isValidWeek(key: string): boolean {
 const FIRST_YEAR = 1000;
 const LAST_YEAR = 9998;
 
-function isValidKey(view: 'tag' | 'woche' | 'monat', key: string): boolean {
+type PageViewName = 'tag' | 'woche' | 'monat' | 'jahr' | 'halbjahr';
+
+function isValidKey(view: PageViewName, key: string): boolean {
   const year = Number(key.slice(0, 4));
   if (!(year >= FIRST_YEAR && year <= LAST_YEAR)) return false;
   if (view === 'tag') return isValidDay(key);
+  if (view === 'jahr') return YEAR.test(key);
+  if (view === 'halbjahr') return HALF.test(key);
   return view === 'woche' ? isValidWeek(key) : MONTH.test(key);
 }
 
@@ -54,7 +60,7 @@ function read(hash: string): Route | null {
 
   const page = PAGE_ADDRESS.exec(hash);
   if (page) {
-    const view = page[1] as 'tag' | 'woche' | 'monat';
+    const view = page[1] as PageViewName;
     return isValidKey(view, page[2]) ? { view, key: page[2] } : null;
   }
 
@@ -96,7 +102,12 @@ function stepMonth(key: string, delta: number): string {
   return `${String(year).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
-// Einen Tag, eine Woche oder einen Monat weiter. Am Rand des Kalenders (Jahr 1000 und 9998) und bei Besprechung, Liste
+function stepHalf(key: string, delta: number): string {
+  const index = Number(key.slice(0, 4)) * 2 + Number(key.slice(5)) - 1 + delta;
+  return `${String(Math.floor(index / 2)).padStart(4, '0')}-${(index % 2) + 1}`;
+}
+
+// Einen Tag, eine Woche, einen Monat, ein Jahr oder ein Halbjahr weiter. Am Rand des Kalenders (Jahr 1000 und 9998) und bei Besprechung, Liste
 // der Besprechungen, Alphabet-Blatt und Einstellungen bleibt die Seite, wo sie ist, statt einen Schlüssel zu erfinden, den es nicht gibt. Die Seiten einer
 // Besprechung blättert die Seite selbst (siehe `Steps`): Welche Seiten es gibt, steht nicht in der Adresse.
 function step(r: Route, delta: 1 | -1): Route {
@@ -105,6 +116,8 @@ function step(r: Route, delta: 1 | -1): Route {
   let key: string;
   if (r.view === 'tag') key = addDays(r.key, delta);
   else if (r.view === 'woche') key = isoWeekKey(addDays(weekDays(r.key)[0], 7 * delta));
+  else if (r.view === 'jahr') key = String(Number(r.key) + delta);
+  else if (r.view === 'halbjahr') key = stepHalf(r.key, delta);
   else key = stepMonth(r.key, delta);
   return isValidKey(r.view, key) ? { view: r.view, key } : r;
 }
@@ -119,7 +132,8 @@ export function nextRoute(r: Route): Route {
 
 /**
  * Der Tag, den die Seite zeigt, wenn man die Ansicht wechselt: bei einer Woche oder einem Monat mit heute der heutige
- * Tag, sonst der Montag bzw. der Erste. Eine Besprechung zeigt den Tag aus ihrem Namen, die Einstellungen und das Alphabet-Blatt heute.
+ * Tag, sonst der Montag bzw. der Erste. Ebenso bei Jahr und Halbjahr: heute, wenn es darin liegt, sonst der 1. Jänner bzw.
+ * 1. Juli. Eine Besprechung zeigt den Tag aus ihrem Namen, die Einstellungen und das Alphabet-Blatt heute.
  */
 export function shownDay(r: Route, today: Day = todayVienna()): Day {
   if (r.view === 'tag') return r.key;
@@ -128,6 +142,13 @@ export function shownDay(r: Route, today: Day = todayVienna()): Day {
     return days.includes(today) ? today : days[0];
   }
   if (r.view === 'monat') return monthKey(today) === r.key ? today : `${r.key}-01`;
+  if (r.view === 'jahr') return today.startsWith(`${r.key}-`) ? today : `${r.key}-01-01`;
+  if (r.view === 'halbjahr') {
+    const year = r.key.slice(0, 4);
+    const second = r.key.endsWith('-2');
+    const inside = today.startsWith(`${year}-`) && Number(today.slice(5, 7)) > 6 === second;
+    return inside ? today : `${year}-${second ? '07' : '01'}-01`;
+  }
   if (r.view === 'sperren') {
     const s = parseSperrenKey(r.key);
     if (!s) return today;
@@ -154,6 +175,11 @@ export function viewRoute(r: Route, view: 'tag' | 'woche' | 'monat', today: Day 
   return { view, key: view === 'woche' ? isoWeekKey(day) : monthKey(day) };
 }
 
+/** Der Jahresplaner zu einer Seite: das Jahr, zu dem auch ihre Monatsreiter gehören. */
+export function jahrRoute(r: Route, today: Day = todayVienna()): Route {
+  return { view: 'jahr', key: shownMonth(r, today).slice(0, 4) };
+}
+
 /** Die Beschriftung von ‹ und › je Ansicht. */
 export const STEP_LABELS: Record<Route['view'], [string, string]> = {
   tag: ['Voriger Tag', 'Nächster Tag'],
@@ -164,6 +190,8 @@ export const STEP_LABELS: Record<Route['view'], [string, string]> = {
   sperren: ['Vorige zwei Monate', 'Nächste zwei Monate'],
   einstellungen: ['Vorige Seite', 'Nächste Seite'],
   handschrift: ['Vorige Seite', 'Nächste Seite'],
+  jahr: ['Voriges Jahr', 'Nächstes Jahr'],
+  halbjahr: ['Voriges Halbjahr', 'Nächstes Halbjahr'],
 };
 
 /**

@@ -7,10 +7,12 @@ type Props = {
   year: number;
   /** Der Monat der Seite, die gerade offen ist, als `YYYY-MM`. Sein Reiter ist hervorgehoben. */
   current: string;
+  /** Eine Jahresseite ist offen: Dann ist der Reiter „JAHR“ hervorgehoben. */
+  jahrAktiv?: boolean;
 };
 
-/** Reiter am rechten Rand, wie bei einem Kalender mit Griffregister: Ein Tipp öffnet den Monat. */
-export function MonthTabs({ year, current }: Props) {
+/** Reiter am rechten Rand, wie bei einem Kalender mit Griffregister: Ein Tipp öffnet den Monat, „JAHR“ unter DEZ den Jahresplaner. */
+export function MonthTabs({ year, current, jahrAktiv }: Props) {
   return (
     <nav class="monatsreiter" aria-label="Monate">
       {SHORT.map((short, i) => {
@@ -21,6 +23,9 @@ export function MonthTabs({ year, current }: Props) {
           </a>
         );
       })}
+      <a class="reiter jahr" href={`#/jahr/${year}`} aria-label={`Jahr ${year}`} aria-current={jahrAktiv ? 'true' : undefined}>
+        JAHR
+      </a>
     </nav>
   );
 }

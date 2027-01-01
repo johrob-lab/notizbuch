@@ -2,13 +2,16 @@ import { escAttr, escText } from '../ink/svg';
 import { MM, PAGE_H, PAGE_W, PAPER, type FieldBox, type PageKind } from '../ink/types';
 import { addDays, formatDayLong, isValidDay, isoWeekKey, monthGrid, monthKey, MONTHS, weekDays, type Day } from '../lib/dates';
 import { besprechungBase } from '../lib/filenames';
+import { geburtstageAm, type Geburtstag } from '../lib/geburtstage';
 import { holidaysAT } from '../lib/holidays';
 import { istTabelle } from '../lib/meetings';
 import { parseSperrenKey, seitenMonate, sperrenMonatsname, sperrenZeitraum } from '../lib/sperren';
+import { termineAm, type Termin } from '../lib/termine';
 import { BLATT, VORSCHAU_RAHMEN, ZEICHEN, grundlinieY, kaestchen, kaestchenId } from './handschrift';
+import { planerMonat, planerZiele, schalterVon, uebersichtSpalten, uebersichtZiele, type Haelfte, type JahrZiel } from './jahr';
 import { PLAETZE, SPERREN_GEOMETRIE, SPERREN_KOPF, SPERREN_MARKER, sperrenFeldId } from './sperren';
 import { TABELLE_SPALTEN, TABELLE_ZEILEN, tabelleGeometrie, zeilenFeld } from './tabelle';
-import { fitLines, geburtstagItem, moreLabel, prioItems, SEPARATOR, terminItems, textWidth, withHead, type AgendaDay, type AgendaItem } from './agenda';
+import { fitLines, geburtstagItem, jahrTagZeilen, moreLabel, prioItems, SEPARATOR, terminItems, textWidth, withHead, type AgendaDay, type AgendaItem, type JahrTag } from './agenda';
 
 export type { AgendaDay } from './agenda';
 
@@ -696,7 +699,15 @@ export function todayMarks(l: Layout, today: Day): string {
 const WEEK_BIRTHDAY_SIZE = 11;
 const MONTH_BIRTHDAY_SIZE = 9;
 
-const AGENDA_COLOR = { geburtstag: COLOR.holiday, termin: '#55657a', prio: '#3d434d', erledigt: '#9aa1a9' };
+const AGENDA_COLOR = {
+  geburtstag: COLOR.holiday,
+  termin: '#55657a',
+  prio: '#3d434d',
+  erledigt: '#9aa1a9',
+  feiertag: COLOR.holiday,
+  'sperre-ib': '#a12d24',
+  'sperre-lehne': '#2f6b4a',
+};
 
 // Tagesseite: Die Geburtstage stehen rechts in der Zeile des Untertitels (Grundlinie 106), also unter dem Namen eines
 // Feiertags (Grundlinie 80). Die Fläche beginnt rechts vom Untertitel und endet am rechten Rand des Kopfes.
@@ -791,4 +802,203 @@ export function agendaMarks(l: Layout, dayData: (day: Day) => AgendaDay): string
       `<g clip-path="url(#${id})">${lines.map((line, i) => agendaLine(area[0], baselines[i], size, line.items, line.more)).join('')}</g>`;
   }
   return out;
+}
+
+// ---------- Jahr ----------
+
+// Jahresplaner und Jahresübersicht sind nur zum Ansehen und keine Seitendateien: Der Hintergrund hat Papier, Rahmen und
+// Tage, die Marken darüber haben heute und die Daten. Die Rechtecke kommen aus `jahr.ts`, wie die Links darauf.
+
+/** Eine Jahresseite: ihr Hintergrund (beim Aufruf immer derselbe Text) und was darauf antippbar ist. */
+export type JahrBlatt = { background(): string; ziele: JahrZiel[] };
+
+const LEGENDE_Y = 1548;
+const STAND_AREA: Rect = [LEFT, 1556, WIDTH, 24];
+const STAND_BASELINE = 1574;
+const EINTRAG_SIZE = 9.5;
+
+const monatsName = (month: string): string => MONTHS[Number(month.slice(5)) - 1];
+
+/** Die drei Knöpfe unter dem Seitenkopf, der dieser Seite (`aktiv` ist sein Schlüssel) ist gefüllt. */
+function schalter(jahr: number, aktiv: string): string {
+  return schalterVon(jahr)
+    .map(({ key, text: label, rect: r }) => {
+      const [x, y, w, h] = r;
+      const on = key === aktiv;
+      return (
+        rect(r, { rx: h / 2, ...(on ? { fill: COLOR.label } : { fill: COLOR.header, stroke: COLOR.frame }) }) +
+        text(x + w / 2, y + 31, label, { 'font-size': 17, 'font-weight': on ? 700 : 400, 'text-anchor': 'middle', fill: on ? '#ffffff' : COLOR.text })
+      );
+    })
+    .join('');
+}
+
+/** Ein Monat des Jahresplaners: Rahmen, Monatsname, Wochentage, Kalenderwochen und Tage. */
+function planerMonatSvg(jahr: number, m: number, holiday: (d: Day) => string | undefined): string {
+  const { monat, rahmen, wochen, tage } = planerMonat(jahr, m);
+  const [x, y] = rahmen;
+  const mitte = (s: string, cx: number, baseline: number, a: Attrs) => text(cx, baseline, s, { 'text-anchor': 'middle', ...a });
+  const kopf = { 'font-size': 11, 'font-weight': 700, fill: COLOR.muted };
+  // Die linke Kante der Montagsspalte, aus dem Rechteck des Monatsersten zurückgerechnet.
+  const [ersterX, , tagW] = tage[0].rect;
+  const montagX = ersterX - weekdayIndex(tage[0].day) * tagW;
+  const [kwX, , kwW] = wochen[0].rect;
+  return (
+    rect(rahmen, { rx: 12, fill: 'none', stroke: COLOR.frame, 'stroke-width': 1.5 }) +
+    text(x + 20, y + 30, monatsName(monat), { 'font-size': 18, 'font-weight': 700, fill: COLOR.label }) +
+    mitte('KW', kwX + kwW / 2, y + 62, kopf) +
+    WEEKDAYS.map((name, c) => mitte(name.slice(0, 2), montagX + c * tagW + tagW / 2, y + 62, kopf)).join('') +
+    wochen
+      .map(({ woche, rect: [wx, wy, ww] }) => mitte(woche.slice(6), wx + ww / 2, wy + 24, { 'font-size': 11, 'font-weight': 700, fill: COLOR.ring }))
+      .join('') +
+    tage
+      .map(({ day, rect: r }) => {
+        const [tx, ty, tw] = r;
+        const name = holiday(day);
+        const weekend = weekdayIndex(day) >= 5;
+        const tint = name ? COLOR.holidayFill : weekend ? COLOR.soft : '';
+        const ink = name ? COLOR.holiday : weekend ? COLOR.muted : COLOR.text;
+        return (
+          (tint ? rect(r, { fill: tint }) : '') +
+          mitte(String(dayNumber(day)), tx + tw / 2, ty + 25, { 'font-size': 15, 'font-weight': name ? 700 : 400, fill: ink })
+        );
+      })
+      .join('')
+  );
+}
+
+function planerLegende(): string {
+  const wort = (x: number, s: string) => text(x, LEGENDE_Y, s, { 'font-size': 12, fill: COLOR.muted });
+  const punkt = (x: number, fill: string) => circle(x, LEGENDE_Y - 4, 3, { fill });
+  return (
+    rect([LEFT, LEGENDE_Y - 11, 16, 12], { fill: COLOR.holidayFill }) +
+    wort(LEFT + 24, 'Gesetzlicher Feiertag in Österreich') +
+    punkt(330, AGENDA_COLOR.termin) +
+    wort(340, 'Termin') +
+    punkt(420, COLOR.holiday) +
+    wort(430, 'Geburtstag oder Jahrestag')
+  );
+}
+
+export function jahrplanerBlatt(jahr: number): JahrBlatt {
+  const holiday = holidayLookup();
+  return {
+    ziele: planerZiele(jahr),
+    background: once(
+      () =>
+        paper() +
+        head(`Jahresplaner ${jahr}`, 'Tag antippen öffnet den Tag, KW die Woche, Monatsname den Monat') +
+        schalter(jahr, `${jahr}`) +
+        Array.from({ length: 12 }, (_, i) => planerMonatSvg(jahr, i + 1, holiday)).join('') +
+        planerLegende(),
+    ),
+  };
+}
+
+/** Die Legende der Übersicht: jedes Wort in der Farbe seiner Einträge. */
+function uebersichtLegende(): string {
+  const woerter: [string, AgendaItem['tone']][] = [
+    ['Feiertag', 'feiertag'],
+    ['🎂 Geburtstag', 'geburtstag'],
+    ['Sperre IB', 'sperre-ib'],
+    ['Sperre Lehne', 'sperre-lehne'],
+    ['Termin', 'termin'],
+  ];
+  const spans = woerter.map(([wort, tone]) => `<tspan fill="${AGENDA_COLOR[tone]}">${escText(wort)}</tspan>`).join(escText(SEPARATOR));
+  return `<text x="${LEFT}" y="${LEGENDE_Y}"${attrs({ 'font-family': FONT, 'font-size': 12, fill: COLOR.muted })}>${spans}</text>`;
+}
+
+export function jahresuebersichtBlatt(jahr: number, h: Haelfte): JahrBlatt {
+  const holiday = holidayLookup();
+  return {
+    ziele: uebersichtZiele(jahr, h),
+    background: once(() => {
+      const spalten = uebersichtSpalten(jahr, h).map(({ monat, kopf, zeilen }) => {
+        const [x, y, w] = kopf;
+        return (
+          rect(kopf, { rx: 8, fill: COLOR.header }) +
+          text(x + w / 2, y + 26, monatsName(monat), { 'font-size': 16, 'font-weight': 700, 'text-anchor': 'middle', fill: COLOR.text }) +
+          zeilen
+            .map(({ day, rect: r }) => {
+              const name = holiday(day);
+              const wi = weekdayIndex(day);
+              const fill = name ? COLOR.holidayFill : wi >= 5 ? COLOR.soft : 'none';
+              const ink = name ? COLOR.holiday : wi >= 5 ? COLOR.muted : COLOR.text;
+              return (
+                rect(r, { fill, stroke: COLOR.frame, 'stroke-width': 1 }) +
+                text(r[0] + 6, r[1] + 17, `${day.slice(8, 10)} ${WEEKDAYS[wi].slice(0, 2)}`, { 'font-size': 12, 'font-weight': 700, fill: ink })
+              );
+            })
+            .join('')
+        );
+      });
+      return (
+        paper() +
+        head(`Jahresübersicht ${jahr}`, h === 1 ? 'Jänner bis Juni' : 'Juli bis Dezember') +
+        schalter(jahr, `${jahr}-${h}`) +
+        spalten.join('') +
+        uebersichtLegende()
+      );
+    }),
+  };
+}
+
+// Die Zeile zum Stand wird nie abgeschnitten: Ist sie nach der Schätzung (`textWidth`) breiter als `STAND_ZIEL`, wird ihre Schrift so
+// viel kleiner, dass sie hineinpasst, aber nicht kleiner als `STAND_MIN`. Die Fläche ist 1040 breit, der Rest ist Spielraum, weil die
+// Schätzung am Gerät danebenliegen kann. Das Clip-Rechteck bleibt als letzter Schutz.
+const STAND_SIZE = 12;
+const STAND_ZIEL = 1000;
+const STAND_MIN = 8;
+
+/** Die Zeile unten, die sagt, wie weit die Daten reichen oder was fehlt. */
+function standZeile(stand: string): string {
+  if (!stand) return '';
+  const breite = textWidth(stand, STAND_SIZE);
+  const size = breite > STAND_ZIEL ? Math.max(STAND_MIN, (STAND_SIZE * STAND_ZIEL) / breite) : STAND_SIZE;
+  return (
+    `<clipPath id="jahr-stand">${rect(STAND_AREA)}</clipPath>` +
+    `<g clip-path="url(#jahr-stand)">${text(LEFT, STAND_BASELINE, stand, { 'font-size': size, fill: COLOR.faint })}</g>`
+  );
+}
+
+/**
+ * Was auf dem Jahresplaner von heute und von den Daten abhängt: der Kreis für heute, je Tag ein Punkt für Termine (links
+ * oben) und für Geburtstage oder Jahrestage (rechts oben) und die Zeile `stand`.
+ */
+export function jahrplanerMarken(
+  jahr: number,
+  o: { heute: Day; termine: readonly Termin[]; geburtstage: readonly Geburtstag[]; stand: string },
+): string {
+  const termine = [...o.termine];
+  const geburtstage = [...o.geburtstage];
+  let out = '';
+  for (let m = 1; m <= 12; m++) {
+    for (const { day, rect: [x, y, w, h] } of planerMonat(jahr, m).tage) {
+      if (day === o.heute) out += circle(x + w / 2, y + h / 2, 16, { fill: 'none', stroke: COLOR.ring, 'stroke-width': 2 });
+      if (termineAm(termine, day).length > 0) out += circle(x + 7, y + 7, 3, { fill: AGENDA_COLOR.termin });
+      if (geburtstageAm(geburtstage, day).length > 0) out += circle(x + w - 7, y + 7, 3, { fill: COLOR.holiday });
+    }
+  }
+  return out + standZeile(o.stand);
+}
+
+/**
+ * Was auf der Jahresübersicht von heute und von den Daten abhängt: der Rahmen um die Zeile von heute, je Tag bis zu zwei
+ * Zeilen Einträge (mit Clip-Rechteck, damit nichts in die Nachbarspalte läuft) und die Zeile `stand`.
+ */
+export function jahresuebersichtMarken(jahr: number, h: Haelfte, o: { heute: Day; tag(day: Day): JahrTag; stand: string }): string {
+  const holiday = holidayLookup();
+  let out = '';
+  for (const { zeilen } of uebersichtSpalten(jahr, h)) {
+    for (const { day, rect: [x, y, w, hoehe], eintraege } of zeilen) {
+      if (day === o.heute) out += rect([x + 1, y + 1, w - 2, hoehe - 2], { fill: 'none', stroke: COLOR.ring, 'stroke-width': 2.5 });
+      const lines = jahrTagZeilen(holiday(day), o.tag(day), eintraege[2], EINTRAG_SIZE);
+      if (lines.length === 0) continue;
+      const id = `jahr-${day}`;
+      out +=
+        `<clipPath id="${id}">${rect(eintraege)}</clipPath>` +
+        `<g clip-path="url(#${id})">${lines.map((line, i) => agendaLine(eintraege[0], y + 16 * (i + 1), EINTRAG_SIZE, line.items, line.more)).join('')}</g>`;
+    }
+  }
+  return out + standZeile(o.stand);
 }

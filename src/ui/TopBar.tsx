@@ -1,6 +1,6 @@
 import { todayVienna } from '../lib/dates';
 import type { SyncEngine } from '../sync/engine';
-import { STEP_LABELS, routeHash, stepTargets, viewRoute, type Route, type Steps } from './router';
+import { STEP_LABELS, jahrRoute, routeHash, stepTargets, viewRoute, type Route, type Steps } from './router';
 import { StatusPill } from './StatusPill';
 import { useMeldungen } from './useMeldungen';
 
@@ -34,10 +34,10 @@ type Props = {
 
 const SOON = 'kommt mit Stufe C';
 
-type Item = { name: string; view?: 'monat' | 'woche' | 'tag' };
+type Item = { name: string; view?: 'jahr' | 'monat' | 'woche' | 'tag' };
 const ITEMS: Item[] = [
   { name: 'Index' },
-  { name: 'Jahr' },
+  { name: 'Jahr', view: 'jahr' },
   { name: 'Monat', view: 'monat' },
   { name: 'Woche', view: 'woche' },
   { name: 'Tag', view: 'tag' },
@@ -108,7 +108,12 @@ export function TopBar({ route, engine, steps, sperrenKey, startNotice, passive,
       </div>
       <nav class="ansichten" aria-label="Ansichten">
         {ITEMS.map(({ name, view }) =>
-          view ? (
+          view === 'jahr' ? (
+            // Beide Jahresseiten gehören zu diesem Knopf. Auf schmalen Bildschirmen fehlt er (siehe `app.css`), dort führt der Reiter „JAHR“ hin.
+            <a key={name} class="pill jahr-knopf" href={routeHash(jahrRoute(route))} aria-current={route.view === 'jahr' || route.view === 'halbjahr' ? 'page' : undefined}>
+              {name}
+            </a>
+          ) : view ? (
             <a key={name} class="pill" href={routeHash(viewRoute(route, view))} aria-current={route.view === view ? 'page' : undefined}>
               {name}
             </a>
@@ -135,7 +140,8 @@ export function TopBar({ route, engine, steps, sperrenKey, startNotice, passive,
       </nav>
       {/* Das Fenster, das nur liest, hat keinen Stand zu zeigen. Die leere Fläche hält das Zahnrad rechts. */}
       {passive ? <span class="status" /> : <StatusPill engine={engine} />}
-      {onVollbild && route.view !== 'einstellungen' && route.view !== 'besprechungen' && (
+      {/* Kein Vollbild in den Einstellungen, in der Liste der Besprechungen und auf den Jahresseiten: Dort gibt es nichts zu schreiben. */}
+      {onVollbild && route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'jahr' && route.view !== 'halbjahr' && (
         <button type="button" class="pill vollbild-knopf" onClick={onVollbild}>
           Vollbild
         </button>

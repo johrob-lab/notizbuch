@@ -135,28 +135,34 @@ export function excelStandOhneNetz(f: Fachlinie, jahr: number): string {
 }
 
 /**
+ * Die Spalten Datum, Abschnitt und Status der Liste aus dem Notizbuch, gefunden an den Überschriften ihrer ersten Zeile (`kopf`).
+ * Fehlt eine davon, auch weil die Datei leer ist (`kopf` fehlt), lässt sich die Liste nicht lesen: `null`.
+ */
+export function listenSpalten(kopf: readonly string[] | undefined): { datum: number; abschnitt: number; status: number } | null {
+  const namen = (kopf ?? []).map((k) => k.trim());
+  const [datum, abschnitt, status] = ['Datum', 'Abschnitt', 'Status'].map((n) => namen.indexOf(n));
+  return datum < 0 || abschnitt < 0 || status < 0 ? null : { datum, abschnitt, status };
+}
+
+/**
  * Die Einträge der Liste aus dem Notizbuch, die gültig sind, als `JJJJ-MM-TT|<vergleichsform(Abschnitt)>`.
- * Die Spalten werden an ihren Überschriften gefunden. Wirft nie.
+ * Die Spalten werden an ihren Überschriften gefunden (`listenSpalten`). Wirft nie.
  */
 export function gueltigeEintraege(liste: string | null): Set<string> {
   const aus = new Set<string>();
   if (!liste) return aus;
-  const records = parseCsv(liste);
-  if (records.length === 0) return aus;
-  const kopf = records[0].map((k) => k.trim());
-  const d = kopf.indexOf('Datum');
-  const a = kopf.indexOf('Abschnitt');
-  const s = kopf.indexOf('Status');
-  if (d < 0 || a < 0 || s < 0) return aus;
-  for (const r of records.slice(1)) {
-    if ((r[s] ?? '').trim() !== 'gültig') continue;
-    aus.add(`${(r[d] ?? '').trim()}|${vergleichsform(r[a] ?? '')}`);
+  const [kopf, ...records] = parseCsv(liste);
+  const spalten = listenSpalten(kopf);
+  if (!spalten) return aus;
+  for (const r of records) {
+    if ((r[spalten.status] ?? '').trim() !== 'gültig') continue;
+    aus.add(`${(r[spalten.datum] ?? '').trim()}|${vergleichsform(r[spalten.abschnitt] ?? '')}`);
   }
   return aus;
 }
 
 /** Der Text im grauen Platz: Anzeigetext oder Abschnitt, dazu die Zeit. Ohne Text und Abschnitt leer. */
-export function grauerText(z: ExcelZeile): string {
+export function grauerText(z: Pick<ExcelZeile, 'anzeigetext' | 'abschnitt' | 'von' | 'bis'>): string {
   const text = z.anzeigetext || z.abschnitt;
   if (!text) return '';
   if (z.von && z.bis) return `${text} ${z.von}-${z.bis}`;

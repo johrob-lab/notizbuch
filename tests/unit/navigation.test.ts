@@ -94,8 +94,9 @@ test('the status pill leads to the settings when the access has to be renewed, a
 
 test('the month tabs run from January to December of the year and open the month', async () => {
   await mount(h(MonthTabs, { year: 2026, current: '2026-10' }));
-  const tabs = all('a');
-  expect(tabs).toHaveLength(12);
+  // Der dreizehnte Reiter führt zum Jahr, siehe unten.
+  const tabs = all('a').slice(0, 12);
+  expect(all('a')).toHaveLength(13);
   expect(tabs.map((t) => t.getAttribute('href'))).toEqual(
     Array.from({ length: 12 }, (_, i) => `#/monat/2026-${String(i + 1).padStart(2, '0')}`),
   );
@@ -118,13 +119,25 @@ test('only the current month tab is highlighted', async () => {
   expect(all('a')[0].getAttribute('href')).toBe('#/monat/2027-01');
 });
 
+test('the thirteenth tab opens the year and is highlighted only on the year pages', async () => {
+  await mount(h(MonthTabs, { year: 2026, current: '2026-10' }));
+  const jahr = all('a')[12];
+  expect(jahr.textContent).toBe('JAHR');
+  expect(jahr.getAttribute('aria-label')).toBe('Jahr 2026');
+  expect(jahr.getAttribute('href')).toBe('#/jahr/2026');
+  expect(jahr.hasAttribute('aria-current')).toBe(false);
+  await mount(h(MonthTabs, { year: 2026, current: '', jahrAktiv: true }));
+  expect(all('a[aria-current]').map((a) => a.textContent)).toEqual(['JAHR']);
+});
+
 // ---------- Leiste ----------
 
-test('the bar has the views in order and only Month, Week, Day, Besprechungen and Sperren lead somewhere yet', async () => {
+test('the bar has the views in order and only Index and To-Dos lead nowhere yet', async () => {
   await mount(h(TopBar, { sperrenKey: 'IB-2026-09', route: route('#/tag/2026-10-29'), engine: fakeEngine() }));
   const names = all('nav a, nav button').map((el) => el.textContent);
   expect(names).toEqual(['Index', 'Jahr', 'Monat', 'Woche', 'Tag', 'To-Dos', 'BesprechungenBespr.', 'Sperren']);
-  for (const name of ['Index', 'Jahr', 'To-Dos']) {
+  expect(item('Jahr').getAttribute('href')).toBe('#/jahr/2026');
+  for (const name of ['Index', 'To-Dos']) {
     const el = item(name);
     expect(el.tagName, name).toBe('BUTTON');
     expect(el.getAttribute('aria-disabled'), name).toBe('true');
@@ -217,11 +230,11 @@ test('tapping an item that is not there yet says so, once, and the note can be c
   const notes = all('.meldung');
   expect(notes).toHaveLength(1);
   expect(notes[0].textContent).toContain('Index kommt mit Stufe C');
-  await act(() => item('Jahr').click());
+  await act(() => item('To-Dos').click());
   expect(all('.meldung')).toHaveLength(2);
   await act(() => (notes[0].querySelector('button') as HTMLElement).click());
   expect(all('.meldung')).toHaveLength(1);
-  expect(all('.meldung')[0].textContent).toContain('Jahr kommt mit Stufe C');
+  expect(all('.meldung')[0].textContent).toContain('To-Dos kommt mit Stufe C');
 });
 
 // ---------- Meldungen der Engine ----------
@@ -301,7 +314,7 @@ test('a note that only informs goes away by itself after 8 seconds, alerts and t
   });
   expect(texts()).toHaveLength(4);
   // Ein Hinweis, der vorher geschlossen wurde, lässt nichts zurück, und ein neuer bekommt wieder seine 8 Sekunden
-  await act(() => item('Jahr').click());
+  await act(() => item('To-Dos').click());
   await act(() => (all('.meldung').at(-1)!.querySelector('button') as HTMLElement).click());
   await act(() => item('Index').click());
   await act(() => {

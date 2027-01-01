@@ -22,6 +22,7 @@ import { AskWindow, type AskControl } from './AskWindow';
 import { BesprechungenPage } from './BesprechungenPage';
 import { BesprechungPage } from './BesprechungPage';
 import { HandschriftPage } from './HandschriftPage';
+import { JahrPage } from './JahrPage';
 import { lassoSchritte, type PruefenHooks } from './Lesemarken';
 import { MonatPage } from './MonatPage';
 import { MonthTabs } from './MonthTabs';
@@ -121,6 +122,9 @@ function Seite({ route, listDir, readFile, onSteps, onSperrenOpen, ...page }: { 
     case 'besprechungen':
     case 'einstellungen':
       return null; // Einstellungen und Liste der Besprechungen sind keine Seite zum Schreiben, die App zeigt sie selbst
+    case 'jahr':
+    case 'halbjahr':
+      return null; // Die Jahresseiten sind nur zum Ansehen, die App zeigt sie selbst (`JahrPage`)
   }
 }
 
@@ -491,17 +495,21 @@ export function App() {
     boot.phase === 'bereit' && (handschriftAn(boot.settings) || route.view === 'handschrift'),
   );
 
-  // Vollbild gilt nur auf Seiten, nie in den Einstellungen und in der Liste der Besprechungen, und nie am iPhone (der Merker bleibt für das iPad gespeichert).
+  // Jahresplaner und Jahresübersicht: nur zum Ansehen, die App zeigt sie selbst (`JahrPage`).
+  const jahresseite = route.view === 'jahr' || route.view === 'halbjahr';
+
+  // Vollbild gilt nur auf Seiten, nie in den Einstellungen, in der Liste der Besprechungen und auf den Jahresseiten, und nie am iPhone (der
+  // Merker bleibt für das iPad gespeichert).
   const vollbild = boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? vollbildOf(boot.settings) : null;
-  const fullscreen = vollbild !== null && vollbild.an && route.view !== 'einstellungen' && route.view !== 'besprechungen';
+  const fullscreen = vollbild !== null && vollbild.an && route.view !== 'einstellungen' && route.view !== 'besprechungen' && !jahresseite;
 
   // Wohin ‹ und › führen, in der Leiste oben wie im Rad: Die Schritte einer Besprechung gelten nur für die Seite, die sie gemeldet hat.
   const steps = pageSteps?.hash === here ? pageSteps.steps : undefined;
   const { back, forward } = stepTargets(route, steps);
   const nav = { back, forward, labels: STEP_LABELS[route.view], canBack: routeHash(back) !== here, canForward: routeHash(forward) !== here };
 
-  // Die Reiter gehören zum Jahr und Monat der Seite, bei einer Woche zu denen ihres Donnerstags. Die Einstellungen, die Liste der
-  // Besprechungen, die Sperren und das Alphabet-Blatt sind keine Seiten des Kalenders und haben keine.
+  // Die Reiter gehören zum Jahr und Monat der Seite, bei einer Woche zu denen ihres Donnerstags, auf den Jahresseiten zu deren Jahr.
+  // Die Einstellungen, die Liste der Besprechungen, die Sperren und das Alphabet-Blatt sind keine Seiten des Kalenders und haben keine.
   const shown = shownMonth(route);
   const monthTabs = route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && route.view !== 'handschrift';
 
@@ -672,6 +680,8 @@ export function App() {
               settingsPage(boot, false)
             ) : route.view === 'besprechungen' ? (
               <BesprechungenPage key={`${here} ${listRound}`} engine={boot.engine} listDir={boot.listDir} />
+            ) : jahresseite ? (
+              <JahrPage key={here} route={route} engine={boot.engine} />
             ) : (
               <Seite
                 key={here}
@@ -696,8 +706,10 @@ export function App() {
                 ki={canAsk && askKey && kiModel ? { key: askKey, model: kiModel } : undefined}
               />
             )}
-            {monthTabs && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={shown} />}
-            {/* Außerhalb der Seite: Beim Blättern bleibt es offen. In den Einstellungen, der Liste der Besprechungen und auf dem Blatt „Eigene Handschrift“ ist es versteckt. */}
+            {/* Auf den Jahresseiten gilt kein Monat als offen, hervorgehoben ist dort der Reiter „JAHR“. */}
+            {monthTabs && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={jahresseite ? '' : shown} jahrAktiv={jahresseite} />}
+            {/* Außerhalb der Seite: Beim Blättern bleibt es offen. In den Einstellungen, der Liste der Besprechungen, auf dem Blatt
+                „Eigene Handschrift“ und auf den Jahresseiten ist es versteckt. */}
             {canAsk && (
               <AskWindow
                 engine={boot.engine}
@@ -706,7 +718,7 @@ export function App() {
                 kiKey={askKey}
                 model={kiModelOf(boot.settings)}
                 page={askPage}
-                away={route.view === 'einstellungen' || route.view === 'besprechungen' || route.view === 'handschrift'}
+                away={route.view === 'einstellungen' || route.view === 'besprechungen' || route.view === 'handschrift' || jahresseite}
                 control={askControl}
               />
             )}

@@ -620,6 +620,16 @@ export class InkSurface {
     this.setBackground(svg, true);
   }
 
+  /**
+   * Zeigt ein Blatt ohne Datei (die Jahresseiten): Papier und alles darauf als Hintergrund, ohne Striche und ohne Felder. Wie
+   * `setPage` mit einer leeren Seite, nur bleibt ein Bild, das schon steht, bis das neue geladen ist (wie bei `showBackground`):
+   * Die Daten eines Blatts kommen nach und nach, und jedes Mal stünde sonst kurz leeres Papier da.
+   */
+  zeigeBlatt(background: string): void {
+    this.setBackground(background, true); // zuerst: Mit demselben Text lädt `setPage` das Bild nicht noch einmal
+    this.setPage({ ...this.head, meta: {}, strokes: [] }, [], background);
+  }
+
   /** Der Hintergrund, den die Fläche zeigt, als SVG-Text: der zuletzt gesetzte, auch solange sein Bild noch lädt. */
   get shownBackground(): string {
     return this.backgroundSvg;
