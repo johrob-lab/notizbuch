@@ -421,7 +421,7 @@ export class SyncEngine {
       // Wartet ein anderer Text als der, den die Seite hält, wurde die wartende Änderung unter ihr auf das Hochgeladene gesetzt
       // (siehe `#rebase`), und die Seite hat das noch nicht gelesen. Ihr Text beruht dann auf ihrem alten und kommt in den
       // wartenden dazu, statt ihn zu ersetzen: Sonst ginge verloren, was das andere Gerät beigetragen hat.
-      const next = queued && !queued.deleted && held !== undefined && held !== queued.text ? mergeByKind(kind, held, text, queued.text) : text;
+      const next = queued && !queued.deleted && held !== undefined && held !== queued.text ? mergeByKind(kind, held, text, queued.text, path) : text;
       if (next === null) throw new Error('Die Änderung ließ sich nicht mit dem neuen Stand vereinen. Die Seite liest ihn gleich neu.');
       await Promise.all([
         tx.objectStore('outbox').put({ path, text: next, kind, baseSha: from.sha, baseText: from.baseText, queuedAt: queued?.queuedAt ?? Date.now() }),
@@ -758,7 +758,7 @@ export class SyncEngine {
    * er als „nichts hochzuladen“, weil er zufällig wieder dem alten Stand gleicht.
    */
   #rebase(sent: OutboxEntry, current: OutboxEntry, uploaded: Remote): OutboxEntry {
-    const rebased = mergeByKind(current.kind, sent.text, current.text, uploaded.text);
+    const rebased = mergeByKind(current.kind, sent.text, current.text, uploaded.text, current.path);
     if (rebased === null) return { ...current, baseText: sent.text };
     return { ...current, text: rebased, baseSha: uploaded.sha, baseText: uploaded.text };
   }
@@ -774,7 +774,7 @@ export class SyncEngine {
       let text = entry.text;
       let baseSha: string | null = null; // Ist die Datei auf GitHub weg, wird die eigene als neue Datei hochgeladen.
       if (remote) {
-        const merged = mergeByKind(entry.kind, entry.baseText, entry.text, remote.text);
+        const merged = mergeByKind(entry.kind, entry.baseText, entry.text, remote.text, path);
         if (merged === null) return this.#keepRemote(entry, remote);
         if (merged === remote.text) return this.#settle(entry, remote); // GitHub hat schon alles, nichts hochzuladen
         text = merged;

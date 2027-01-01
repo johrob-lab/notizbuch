@@ -4,6 +4,9 @@ import { parsePage } from '../../src/ink/svg';
 import { ConflictError, OfflineError } from '../../src/sync/github';
 import type { SyncEngine } from '../../src/sync/engine';
 import { fixture, lineOf } from './helpers';
+import { PUNKTE_PATH } from '../../src/lib/filenames';
+import { setzePunkt } from '../../src/lib/punkte';
+import { LISTE, NEU_GESCHRIEBEN } from './punkteHelpers';
 import { A, B, M, S, httpError, meetingPage, svgPage, type FakeClient, type Harness, setupHarness } from './syncHelpers';
 
 const base = fixture('05 Daily Notes/2026-10-29.md');
@@ -542,4 +545,44 @@ test('svg: a newer text that cannot be put on top of the merged upload is not se
   expect(h.conflicts).toEqual([{ path: S, copyPath: SVG_COPY }]);
   expect(await h.store.get('files', S)).toMatchObject({ text: fake.files[S].text, sha: fake.files[S].sha });
   expect(await h.store.getAll('outbox')).toEqual([]);
+});
+
+// ---------- Die Liste der offenen Punkte ----------
+
+test('the routine rewrites the list while a tick is waiting: one upload with both, no copy', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  await e.write(PUNKTE_PATH, setzePunkt(LISTE, '1a2b3c4d', { erledigt: true })!, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(setzePunkt(NEU_GESCHRIEBEN, '1a2b3c4d', { erledigt: true }));
+  expect(fake.messages).toHaveLength(1);
+  expect(h.conflicts).toEqual([]);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+});
+
+test('ticks set while the merged list is on its way, or before the page has read it, keep their points', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  const eins = setzePunkt(LISTE, '1a2b3c4d', { erledigt: true })!;
+  await e.write(PUNKTE_PATH, eins, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  const put = fake.hold('put');
+  const flushed = e.flush();
+  await put.reached;
+  // Während des Hochladens: Haken am ersten Punkt wieder weg, einer am zweiten dazu.
+  const zwei = setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!;
+  await e.write(PUNKTE_PATH, zwei, 'md');
+  put.release();
+  await flushed;
+  const rebased = setzePunkt(NEU_GESCHRIEBEN, '5e6f7a8b', { erledigt: true })!;
+  expect((await h.store.get('outbox', PUNKTE_PATH))?.text).toBe(rebased);
+
+  // Die Seite hält noch ihren alten Text und hakt darauf weiter.
+  await e.write(PUNKTE_PATH, setzePunkt(zwei, '1a2b3c4d', { bleibt: true })!, 'md');
+  const alle = setzePunkt(rebased, '1a2b3c4d', { bleibt: true })!;
+  expect((await h.store.get('outbox', PUNKTE_PATH))?.text).toBe(alle);
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(alle);
+  expect(h.conflicts).toEqual([]);
 });

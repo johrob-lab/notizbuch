@@ -103,6 +103,7 @@ export function idsOf(line: string): string[] {
  * ist die an der gesehenen Stelle, sonst die einzige. `null`, wenn sie fehlt, keine Kennung hat und sich geändert hat, oder
  * wenn die Kennung mehrfach vorkommt und keine an ihrem Platz steht: Dann lässt sich nicht sagen, welche gemeint war.
  * Mit `accept` zählen nur Kennungen, für die es wahr ist (zum Beispiel nur `ob:` und `todo:`, nicht `quelle:`, die viele Zeilen teilen).
+ * Trägt die gesuchte Zeile `punkt:`, zählt nur diese Kennung.
  */
 export function relocate(
   md: string | null,
@@ -113,7 +114,9 @@ export function relocate(
   if (md === null) return null;
   const exact = findLine(md, expected, hint);
   if (exact !== null) return { line: exact, source: expected };
-  const ids = idsOf(expected).filter(accept);
+  const accepted = idsOf(expected).filter(accept);
+  const punkte = accepted.filter((id) => id.startsWith('punkt:'));
+  const ids = punkte.length > 0 ? punkte : accepted;
   if (ids.length === 0) return null;
   const lines = md.split('\n');
   const carries = (line: string | undefined): line is string => line !== undefined && isItemLine(line) && idsOf(line).some((id) => ids.includes(id));
@@ -158,7 +161,7 @@ export function betraOf(line: string): string | null {
  * Ändert den ersten Marker der Zeile (ohne Zeilenende), für dessen Inhalt zwischen den `%%` `change` etwas liefert. Die Marker
  * sind dieselben wie bei `splitMarkers`, auch ein offener bis zum Zeilenende. `null`, wenn `change` für keinen etwas liefert.
  */
-function changeMarker(content: string, change: (inner: string) => string | null): string | null {
+export function changeMarker(content: string, change: (inner: string) => string | null): string | null {
   for (let pos = 0; ; ) {
     const open = content.indexOf('%%', pos);
     if (open < 0) return null;
@@ -256,14 +259,14 @@ function findWithOtherBox(lines: string[], shown: string, hint: number): number 
 
 /**
  * Wo steht der Punkt, an dem man antwortet, jetzt? Genau so, wie man ihn gesehen hat, sonst mit einem anderen Kästchen (er wurde
- * inzwischen abgehakt, auch mit großem `X`, oder wieder geöffnet), sonst über seine Kennung `ob:` oder `todo:` (nie über `quelle:`,
- * die viele Zeilen teilen). Die gefundene Zeile muss noch eine Antwort zulassen (`canAnswer`), sonst `null`.
+ * inzwischen abgehakt, auch mit großem `X`, oder wieder geöffnet), sonst über seine Kennung `punkt:`, `ob:` oder `todo:` (nie über
+ * `quelle:`, die viele Zeilen teilen). Die gefundene Zeile muss noch eine Antwort zulassen (`canAnswer`), sonst `null`.
  */
 export function findAnswerPoint(md: string | null, shown: string, hint: number): { line: number; source: string } | null {
   if (md === null) return null;
   const lines = md.split('\n');
   const exact = findLine(md, shown, hint) ?? findWithOtherBox(lines, shown, hint);
-  const found = exact !== null ? { line: exact, source: lines[exact] } : relocate(md, shown, hint, (id) => /^(ob|todo):/.test(id));
+  const found = exact !== null ? { line: exact, source: lines[exact] } : relocate(md, shown, hint, (id) => /^(punkt|ob|todo):/.test(id));
   return found !== null && canAnswer(found.source) ? found : null;
 }
 

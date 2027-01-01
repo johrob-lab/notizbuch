@@ -428,3 +428,21 @@ test('isDeletableAnswer gilt nur für eine noch nicht verarbeitete Antwort, nie 
   expect(isDeletableAnswer('  - Hinweis (29.10.): Muster Hinweis %%antwort%%')).toBe(false);
   expect(isDeletableAnswer('- [ ] Punkt %%antwort%%')).toBe(false);
 });
+
+test('a line with punkt: is found by that id only, the shared quelle does not count', () => {
+  const eins = '- [ ] Muster zusagen %%quelle:[[2026-12-24]] punkt:1a2b3c4d%%';
+  const zwei = '- [ ] Liste A einspielen %%quelle:[[2026-12-24]] punkt:5e6f7a8b%%';
+  const neu = '- [x] Muster neu %%quelle:[[2026-12-24]] punkt:1a2b3c4d%%';
+  expect(relocate(`- oben\n${zwei}\n${neu}\n`, eins, 0)).toEqual({ line: 2, source: neu });
+  // An der gesehenen Stelle steht ein anderer Punkt derselben Quelle: Er ist es nicht.
+  expect(relocate(`${zwei}\n${neu}\n`, eins, 0)).toEqual({ line: 1, source: neu });
+  expect(relocate(`${zwei}\n`, eins, 0)).toBeNull();
+  // Auch eine gemeinsame ob-Kennung zählt dann nicht.
+  expect(relocate(`${zwei.replace('%%q', '%%ob:k3x9 q')}\n`, eins.replace('%%q', '%%ob:k3x9 q'), 0)).toBeNull();
+});
+
+test('findAnswerPoint finds a changed point by punkt:', () => {
+  const shown = '- [ ] Muster zusagen %%quelle:[[2026-12-24]] punkt:1a2b3c4d%%';
+  const neu = '- [ ] Muster zusagen (fällig 13.01.) %%quelle:[[2026-12-24]] punkt:1a2b3c4d%%';
+  expect(findAnswerPoint(`${neu}\n`, shown, 0)).toEqual({ line: 0, source: neu });
+});
