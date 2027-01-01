@@ -1,10 +1,11 @@
 import { Fragment } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { addToNote, answerLine, answerParentLine, cleanAnswer, deleteAnswerLine, editLine, findAnswerPoint, isDeletableAnswer, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
-import { parseSections, visibleText } from '../lib/dailyNote';
+import { parseItem, parseSections, visibleText } from '../lib/dailyNote';
 import { todayVienna, type Day } from '../lib/dates';
 import { dailyNotePath } from '../lib/filenames';
 import { renderNote } from '../lib/markdown';
+import { punktOf } from '../lib/punkte';
 import type { Rect } from '../pages/layouts';
 import { isNotUtf8 } from '../sync/base64';
 import type { SyncEngine } from '../sync/engine';
@@ -16,6 +17,7 @@ import { KartenHinweise, type Meldung } from './KartenHinweise';
 import { noteToVNodes, type NoteContext } from './noteView';
 import { retryCues } from './retryCues';
 import { announceNoteWrite, noteQueue, onNoteWrite } from './noteQueue';
+import { setzeInListe } from './punkteSpiegel';
 import { FAILED } from './texts';
 
 // Die Karte „Morgenbriefing“ der Tagesseite: die Tagesnotiz (`05 Daily Notes/<Tag>.md`) zum Lesen, Abhaken, Bearbeiten und
@@ -25,9 +27,10 @@ import { FAILED } from './texts';
 // Betra-Nr. kommt als Wort in den Marker ihrer Zeile). Geschrieben wird erst, wenn die Notiz einmal gelesen ist.
 //
 // Jeder Tipp zählt: Was während eines Vorgangs angetippt wird, reiht sich hinter ihn ein (`noteQueue`, dieselbe Warteschlange wie
-// beim Fenster „Frag Claude“) und geht vom Ergebnis des vorigen aus. Ein Haken zeigt sich sofort, ob er
-// stimmt, entscheidet der neueste Text. Ändert sich die Zeile, die man gerade bearbeitet, woanders, bleibt das Feld mit dem Getippten offen (die Zeile wird an ihrer Kennung wiedergefunden). Nur wenn es
-// die Zeile nicht mehr gibt, bleibt der Text sichtbar zum Kopieren stehen.
+// beim Fenster „Frag Claude“) und geht vom Ergebnis des vorigen aus. Ein Haken zeigt sich sofort, ob er stimmt, entscheidet der
+// neueste Text. Steht er in der Notiz und trägt die Zeile `punkt:`, bekommt ihn auch derselbe Punkt in der Liste der offenen Punkte
+// (`punkteSpiegel.ts`). Ändert sich die Zeile, die man gerade bearbeitet, woanders, bleibt das Feld mit dem Getippten offen (die
+// Zeile wird an ihrer Kennung wiedergefunden). Nur wenn es die Zeile nicht mehr gibt, bleibt der Text sichtbar zum Kopieren stehen.
 //
 // „Briefing durchgehen“ macht die Karte groß: Sie füllt die Bühne unter den Leisten (Klasse `gross`, siehe app.css) und wird mit
 // „Fertig“ wieder zur Karte. Es bleibt dieselbe Karte an derselben Stelle im DOM, nur ihre Klasse wechselt: Aufgeklappte
@@ -128,8 +131,8 @@ function shown(state: State, latest: string | null, draft: string): Partial<Stat
 
 /**
  * `shown` für ein offenes Antwortfeld: Der Punkt wird gesucht wie beim Schreiben der Antwort (`findAnswerPoint`: dieselbe Zeile,
- * auch inzwischen abgehakt, sonst über `ob:` oder `todo:`), und das Feld zieht mit ihm um, ohne Hinweis: Die Antwort gehört
- * weiter unter diesen Punkt. Gibt es ihn nicht mehr, geht das Feld zu, und was getippt war, bleibt zum Kopieren stehen.
+ * auch inzwischen abgehakt, sonst über `punkt:`, `ob:` oder `todo:`), und das Feld zieht mit ihm um, ohne Hinweis: Die Antwort
+ * gehört weiter unter diesen Punkt. Gibt es ihn nicht mehr, geht das Feld zu, und was getippt war, bleibt zum Kopieren stehen.
  */
 function answerShown(answering: Answering, latest: string | null, draft: string): Partial<State> {
   const found = findAnswerPoint(latest, answering.source, answering.line);
@@ -393,6 +396,11 @@ export function BriefingCard({ engine, day, rect }: Props) {
     void act((latest) => {
       const result = tickLine(latest, line, source);
       return result.ok ? { text: result.text } : 'stale';
+    }).then((outcome) => {
+      // Derselbe Haken in der Liste der offenen Punkte, in der Reihenfolge der Tipps. Die Karte wartet nicht darauf und sagt nicht,
+      // was daraus wird: Der Routine genügt der Haken im Briefing.
+      const punkt = punktOf(source);
+      if (outcome === 'written' && punkt !== null) void setzeInListe(engine, punkt, { erledigt: parseItem(source)?.box === ' ' });
     });
   };
 
