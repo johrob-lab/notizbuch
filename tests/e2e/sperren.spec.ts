@@ -206,13 +206,13 @@ async function tops(page: Page, selector: string): Promise<number[]> {
 /** Die Einträge der Leiste, die es nur auf breiten Bildschirmen gibt. */
 function breitNur(page: Page) {
   const bar = page.locator('header.topbar');
-  return [bar.getByRole('button', { name: 'Index', exact: true }), bar.getByRole('link', { name: 'Jahr', exact: true }), bar.getByRole('button', { name: 'To-Dos', exact: true })];
+  return [bar.getByRole('button', { name: 'Index', exact: true }), bar.getByRole('link', { name: 'Jahr', exact: true })];
 }
 
 test('the bar stays one row on an iPad in portrait', async ({ page }) => {
   await page.setViewportSize({ width: 1194, height: 1194 });
   await openSeeded(page, '#/sperren/IB-2027-01');
-  // Index und To-Dos sind graue Knöpfe, „Jahr“ ist ein Link: Alle drei gibt es erst ab 1100 Punkten.
+  // Index ist ein grauer Knopf, „Jahr“ ist ein Link: Beide gibt es erst ab 1100 Punkten, „To-Dos“ auf jeder Breite.
   const platzhalter = breitNur(page);
   for (const p of platzhalter) await expect(p).toBeVisible();
   const wide = (await page.locator('header.topbar').boundingBox())!.height;
@@ -220,7 +220,7 @@ test('the bar stays one row on an iPad in portrait', async ({ page }) => {
   await page.setViewportSize({ width: 834, height: 1194 });
   for (const hash of ['#/sperren/IB-2027-01', DAY]) {
     await page.evaluate((h) => (window.location.hash = h), hash);
-    await expect(link(page, 'Sperren')).toBeVisible();
+    for (const name of ['To-Dos', 'Sperren']) await expect(link(page, name)).toBeVisible();
     for (const p of platzhalter) await expect(p).toBeHidden();
     const buttons = await tops(page, 'header.topbar a.pill, header.topbar button.pill');
     expect(new Set(buttons).size, `Knöpfe in einer Zeile bei ${hash}`).toBe(1);

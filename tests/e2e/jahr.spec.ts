@@ -346,11 +346,11 @@ test('the JAHR tab opens the year of the tabs', async ({ page }) => {
 
 test('Jahr in the bar only where it fits', async ({ page }) => {
   await openSeeded(page, '#/monat/2027-03');
-  await expect(leistenLink(page, 'Monat')).toBeVisible();
+  for (const name of ['Monat', 'To-Dos']) await expect(leistenLink(page, name)).toBeVisible();
   await expect(leistenLink(page, 'Jahr')).toBeHidden();
 
   await page.setViewportSize({ width: 1180, height: 820 });
-  for (const name of ['Index', 'To-Dos']) await expect(leiste(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(leiste(page).getByRole('button', { name: 'Index', exact: true })).toHaveAttribute('aria-disabled', 'true');
   await expect(leistenLink(page, 'Jahr')).not.toHaveAttribute('aria-current', 'page');
   await leistenLink(page, 'Jahr').click();
   await expect.poll(() => hash(page)).toBe(PLANER);

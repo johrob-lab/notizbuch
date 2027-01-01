@@ -153,24 +153,23 @@ test('Heute opens today', async ({ page }) => {
 
 test('Index is disabled', async ({ page }) => {
   await openSeeded(page, DAY);
-  // Index und To-Dos kommen erst mit Stufe C: ausgegraut, ohne Ziel, und ein Tipp sagt, wann.
-  for (const name of ['Index', 'To-Dos']) {
-    const pill = button(page, name);
-    await expect(pill).toHaveAttribute('aria-disabled', 'true');
-    await expect(pill).toHaveAttribute('title', SOON);
-    await pill.click({ force: true }); // für Playwright ist aria-disabled nicht klickbar, ein Finger tippt trotzdem
-    await expect(page.getByRole('status').filter({ hasText: `${name} ${SOON}` })).toBeVisible();
-  }
+  // Der Index kommt erst mit Stufe C: ausgegraut, ohne Ziel, und ein Tipp sagt, wann.
+  const pill = button(page, 'Index');
+  await expect(pill).toHaveAttribute('aria-disabled', 'true');
+  await expect(pill).toHaveAttribute('title', SOON);
+  await pill.click({ force: true }); // für Playwright ist aria-disabled nicht klickbar, ein Finger tippt trotzdem
+  await expect(page.getByRole('status').filter({ hasText: `Index ${SOON}` })).toBeVisible();
   expect(await hash(page)).toBe(DAY);
   // Die Ansichten, die es gibt, sind Links.
   await expect(link(page, 'Monat')).toHaveAttribute('href', '#/monat/2026-10');
   await expect(link(page, 'Woche')).toHaveAttribute('href', '#/woche/2026-W44');
   await expect(link(page, 'Tag')).toHaveAttribute('aria-current', 'page');
+  await expect(link(page, 'To-Dos')).toHaveAttribute('href', '#/todos');
 });
 
 test('an address that is not a page opens today', async ({ page }) => {
   await openSeeded(page, '#/tag/2026-10-30');
-  for (const bad of ['#/tag/2026-02-30', '#/woche/2027-W53', '#/monat/2026-13', '#/besprechung/x/1', '#/unsinn', '#']) {
+  for (const bad of ['#/tag/2026-02-30', '#/woche/2027-W53', '#/monat/2026-13', '#/besprechung/x/1', '#/todos/a/b', '#/unsinn', '#']) {
     await go(page, bad);
     await waitForPageOf(page, 'tag', TODAY);
     await go(page, '#/tag/2026-10-30');

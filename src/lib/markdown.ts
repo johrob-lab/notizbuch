@@ -5,6 +5,8 @@ import { isValidDay } from './dates';
 
 // Ziel eines Wikilinks, das genau ein Tag ist, optional mit `#Abschnitt`.
 const DAY_TARGET = /^(\d{4}-\d{2}-\d{2})(?:#.*)?$/;
+// Ziel eines Wikilinks, das genau die Liste der offenen Punkte ist, mit dem Thema hinter `#`.
+const TODOS_TARGET = /^_Offene Punkte(?:#(.*))?$/;
 const BOM = '\uFEFF';
 /** Rot im Morgenbriefing (Erinnerung „Betra anmelden“), genau so geschrieben. Nur das öffnet einen roten Span. */
 export const ROT_OPEN = '<span style="color:#c62828">';
@@ -17,10 +19,21 @@ function blankFrontmatter(lines: string[]): string[] {
   return end > 0 ? lines.map((line, i) => (i <= end ? '' : line)) : lines;
 }
 
+/** Die Adresse in der App zum Ziel eines Wikilinks: ein Tag oder die Liste der offenen Punkte. Für jedes andere Ziel `null`. */
+function addressOf(target: string): string | null {
+  const day = DAY_TARGET.exec(target)?.[1];
+  if (day && isValidDay(day)) return `#/tag/${day}`;
+  const todos = TODOS_TARGET.exec(target);
+  if (!todos) return null;
+  const topic = (todos[1] ?? '').trim();
+  return topic === '' ? '#/todos' : `#/todos/${encodeURIComponent(topic)}`;
+}
+
 /**
  * `[[2026-10-28]]`, `[[2026-10-28#Abschnitt]]` und `[[2026-10-28|gestern]]` werden Links auf die Tagesseite,
- * jeder andere Wikilink wird nur sein Text (nach dem `|`, sonst der Linktext). Ein Datum, das es nicht
- * gibt (`[[2026-13-45]]`), ist kein Tag.
+ * `[[_Offene Punkte]]` und `[[_Offene Punkte#Thema|Text]]` Links auf die Liste der offenen Punkte, jeder andere
+ * Wikilink wird nur sein Text (nach dem `|`, sonst der Linktext). Ein Datum, das es nicht gibt (`[[2026-13-45]]`),
+ * ist kein Tag.
  */
 function wikilink(state: StateInline, silent: boolean): boolean {
   const { src, pos } = state;
@@ -37,9 +50,9 @@ function wikilink(state: StateInline, silent: boolean): boolean {
   if (!target) return false;
 
   if (!silent) {
-    const day = DAY_TARGET.exec(target)?.[1];
-    if (day && isValidDay(day)) {
-      state.push('link_open', 'a', 1).attrs = [['href', `#/tag/${day}`]];
+    const href = addressOf(target);
+    if (href) {
+      state.push('link_open', 'a', 1).attrs = [['href', href]];
       state.push('text', '', 0).content = label;
       state.push('link_close', 'a', -1);
     } else {

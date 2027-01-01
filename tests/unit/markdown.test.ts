@@ -122,6 +122,25 @@ test('other wikilinks render as plain label text', () => {
   expect(renderNote('[[2026-10-28 0800 Besprechung|Besprechung]]')).toBe('<p>Besprechung</p>\n');
 });
 
+test('wikilinks to the list of open points lead to its page, and behind # to a topic', () => {
+  expect(renderNote('[[_Offene Punkte]]')).toBe('<p><a href="#/todos">_Offene Punkte</a></p>\n');
+  expect(renderNote('[[_Offene Punkte|zur Liste]]')).toBe('<p><a href="#/todos">zur Liste</a></p>\n');
+  expect(renderNote('[[_Offene Punkte#Musterplanung 2027|Musterplanung 2027 95]]')).toBe('<p><a href="#/todos/Musterplanung%202027">Musterplanung 2027 95</a></p>\n');
+  expect(renderNote('[[_Offene Punkte#Büro & Lager / Süd|Büro & Lager / Süd 3]]')).toBe(
+    '<p><a href="#/todos/B%C3%BCro%20%26%20Lager%20%2F%20S%C3%BCd">Büro &amp; Lager / Süd 3</a></p>\n',
+  );
+  expect(renderNote('[[_Offene Punkte#Mails]]')).toBe('<p><a href="#/todos/Mails">_Offene Punkte#Mails</a></p>\n');
+  expect(renderNote('[[_Offene Punkte#|alle]]')).toBe('<p><a href="#/todos">alle</a></p>\n'); // ohne Thema die ganze Liste
+  expect(renderNote('[[_Offene Punkte#Mails|<i>x</i>]]')).toBe('<p><a href="#/todos/Mails">&lt;i&gt;x&lt;/i&gt;</a></p>\n');
+});
+
+test('another name with an underscore, a part of the name or its path stays plain text', () => {
+  for (const ziel of ['_Themen', '_Offene Punkte 2', 'Offene Punkte', '_Offene Punkte.md', '07 Anhänge/Notizbuch/_Offene Punkte', '_Themen#Mails']) {
+    expect(renderNote(`[[${ziel}]]`), ziel).toBe(`<p>${ziel}</p>\n`);
+    expect(renderNote(`[[${ziel}|Text]]`), ziel).toBe('<p>Text</p>\n');
+  }
+});
+
 test('wikilink labels are escaped', () => {
   expect(renderNote('[[Notiz|<i>x</i>]]')).toBe('<p>&lt;i&gt;x&lt;/i&gt;</p>\n');
   expect(renderNote('[[2026-10-28|<i>x</i>]]')).toBe('<p><a href="#/tag/2026-10-28">&lt;i&gt;x&lt;/i&gt;</a></p>\n');

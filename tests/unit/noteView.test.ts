@@ -232,6 +232,62 @@ test('links: days open in the app, web links open elsewhere without access to th
   expect(host.textContent).toContain('Anderes');
 });
 
+test('links into the list of open points open in the app, with and without a topic, every other address of the app is text', () => {
+  const ja = ['#/todos', '#/todos/Musterplanung%202027', '#/todos/Haus%20%2F%20Garten'];
+  const nein = ['#/todos/a/b', '#/todos/', '#/todos/%E0%A4%A', '#/todosliste', '#/einstellungen', '#/besprechungen', '#/jahr/2027', '#/woche/2026-W44', '/notizbuch/#/todos'];
+  const host = show(`<p>Siehe ${[...ja, ...nein].map((href) => `<a href="${href}">${href}</a>`).join(' ')}</p>`, context(''));
+  const anchors = [...host.querySelectorAll('a')];
+  expect(anchors.map((a) => a.getAttribute('href'))).toEqual(ja);
+  expect(anchors.some((a) => a.hasAttribute('target'))).toBe(false);
+  for (const href of nein) expect(host.textContent).toContain(href);
+});
+
+// ---------- Die Themenzeile des Briefings ----------
+
+const THEMEN = '[[_Offene Punkte#Vermutlich erledigt|Vermutlich erledigt 3]] · [[_Offene Punkte#Musterplanung 2027|Musterplanung 2027 95]] · [[_Offene Punkte#Haus / Garten|Haus / Garten 53]]';
+/** Die Absätze mit ihrem Text, und die Knöpfe zu den Themen mit ihrem Ziel. */
+const absaetze = (host: HTMLElement) => [...host.querySelectorAll('p')].map((p) => p.textContent);
+const themen = (host: HTMLElement) => [...host.querySelectorAll('p.themen > a.knopf')].map((a) => `${a.textContent} -> ${a.getAttribute('href')}`);
+
+test('the line with the topics is a row of buttons without the dots, its heading has a line of its own above', () => {
+  const md = `- [ ] Muster zusagen\n\n**Alle Punkte nach Thema**\n${THEMEN}\n`;
+  const host = show(renderNote(md), context(md));
+  expect(themen(host)).toEqual([
+    'Vermutlich erledigt 3 -> #/todos/Vermutlich%20erledigt',
+    'Musterplanung 2027 95 -> #/todos/Musterplanung%202027',
+    'Haus / Garten 53 -> #/todos/Haus%20%2F%20Garten',
+  ]);
+  const [kopf, zeile, ...rest] = [...host.querySelectorAll('p')];
+  expect(rest).toEqual([]);
+  expect(kopf.innerHTML).toBe('<strong>Alle Punkte nach Thema</strong>'); // wie die Überschriften der anderen Blöcke
+  expect(zeile.previousElementSibling).toBe(kopf);
+  expect([...zeile.childNodes].every((node) => node.nodeName === 'A')).toBe(true);
+  expect(host.textContent).not.toContain('·');
+});
+
+test('the row stands alone without a heading, also with a single topic, and over several lines', () => {
+  for (const [md, zahl] of [[THEMEN, 3], [THEMEN.replaceAll(' · ', ' ·\n'), 3], ['[[_Offene Punkte]]', 1]] as const) {
+    const host = show(renderNote(md), context(md));
+    expect(themen(host), md).toHaveLength(zahl);
+    expect(host.querySelectorAll('p'), md).toHaveLength(1);
+    expect(host.textContent, md).not.toContain('·');
+  }
+});
+
+test('in a sentence or beside other links the links to the list stay in the text, and nothing is left out', () => {
+  for (const [md, text] of [
+    ['Mehr steht in [[_Offene Punkte|der Liste]] · siehe dort.', 'Mehr steht in der Liste · siehe dort.'],
+    [`**Themen** (neu) ${THEMEN}`, '**Themen** (neu) Vermutlich erledigt 3 · Musterplanung 2027 95 · Haus / Garten 53'.replaceAll('**', '')],
+    ['[[_Offene Punkte#Mails|Mails 17]] · [[2026-10-28|gestern]]', 'Mails 17 · gestern'],
+    [`${THEMEN} und mehr`, 'Vermutlich erledigt 3 · Musterplanung 2027 95 · Haus / Garten 53 und mehr'],
+  ]) {
+    const host = show(renderNote(md), context(md));
+    expect(host.querySelector('.themen, .knopf'), md).toBeNull();
+    expect(absaetze(host), md).toEqual([text]);
+    expect(host.querySelector('a[href^="#/todos"]'), md).not.toBeNull();
+  }
+});
+
 test('raw markup from a hostile note has no effect: no scripts, no images, no frames, no handlers, no styles', () => {
   const html =
     '<p onclick="alert(1)" style="position:fixed" class="x" id="y">Hallo<script>alert(1)</script><img src="https://evil.example/p.png" onerror="alert(2)" alt="Bild"><iframe src="https://evil.example"></iframe></p>' +

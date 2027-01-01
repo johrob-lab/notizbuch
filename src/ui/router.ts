@@ -2,13 +2,13 @@ import { stepSperrenKey, parseSperrenKey, neuerSperrenKey, seitenMonate } from '
 import { addDays, isValidDay, isoWeekKey, monthKey, todayVienna, weekDays, type Day } from '../lib/dates';
 
 // Die Adresse (`window.location.hash`) bestimmt, welche Seite offen ist. Jede Seite hat genau eine gültige Adresse,
-// und `parseRoute` liest nur Adressen mit einem Schlüssel, den es gibt: Alles andere zeigt den heutigen Tag.
+// und `leseAdresse` liest nur Adressen mit einem Schlüssel, den es gibt: Alles andere zeigt den heutigen Tag (`parseRoute`).
 
-export type View = 'tag' | 'woche' | 'monat' | 'besprechung' | 'besprechungen' | 'einstellungen' | 'sperren' | 'handschrift' | 'jahr' | 'halbjahr';
+export type View = 'tag' | 'woche' | 'monat' | 'besprechung' | 'besprechungen' | 'todos' | 'einstellungen' | 'sperren' | 'handschrift' | 'jahr' | 'halbjahr';
 
 /**
  * Eine Seite des Notizbuchs. Der Schlüssel ist je nach Ansicht der Tag (`2026-10-29`), die Woche (`2026-W44`),
- * der Monat (`2026-10`), beim Jahresplaner das Jahr (`2027`), bei der Jahresübersicht das Halbjahr (`2027-1` Jänner bis Juni, `2027-2` Juli bis Dezember) oder der Name der Besprechung ohne Seitennummer, bei den Sperren die Seite mit zwei Monaten einer Fachlinie, benannt nach dem ersten Monat (`IB-2027-03`). Die Einstellungen, die Liste der Besprechungen und das Alphabet-Blatt haben keinen Schlüssel.
+ * der Monat (`2026-10`), beim Jahresplaner das Jahr (`2027`), bei der Jahresübersicht das Halbjahr (`2027-1` Jänner bis Juni, `2027-2` Juli bis Dezember) oder der Name der Besprechung ohne Seitennummer, bei den Sperren die Seite mit zwei Monaten einer Fachlinie, benannt nach dem ersten Monat (`IB-2027-03`), bei der Liste der offenen Punkte das Thema, das aufgehen soll (leer: keines). Die Einstellungen, die Liste der Besprechungen und das Alphabet-Blatt haben keinen Schlüssel.
  */
 export type Route = { view: View; key: string; n?: number };
 
@@ -26,6 +26,7 @@ const COUNT = /^[1-9]\d*$/;
 const PAGE_ADDRESS = /^#\/(tag|woche|monat|jahr|halbjahr)\/(.*)$/;
 const SPERREN_ADDRESS = /^#\/sperren\/(.*)$/;
 const MEETING_ADDRESS = /^#\/besprechung\/([^/]+)\/(.*)$/;
+const TODOS_ADDRESS = /^#\/todos(?:\/([^/]+))?$/;
 
 function isValidWeek(key: string): boolean {
   // Die Woche gibt es, wenn ihr Donnerstag in dieser Woche und diesem ISO-Jahr liegt: 2026-W53 ja, 2027-W53 nein.
@@ -53,7 +54,17 @@ function isValidMeeting(base: string): boolean {
   return isValidDay(base.slice(0, 10)) && base[10] === ' ' && !/[\\/\u0000-\u001f\u007f]/.test(base);
 }
 
-function read(hash: string): Route | null {
+/** Der Text aus einem Teil der Adresse, `null` bei kaputter Prozent-Kodierung: Dann ist sie keine Seite. */
+function decoded(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
+
+/** Die Seite zur Adresse, `null` ohne gültige Seite. */
+export function leseAdresse(hash: string): Route | null {
   if (hash === '#/einstellungen') return { view: 'einstellungen', key: '' };
   if (hash === '#/besprechungen') return { view: 'besprechungen', key: '' };
   if (hash === '#/handschrift') return { view: 'handschrift', key: '' };
@@ -71,27 +82,30 @@ function read(hash: string): Route | null {
     return key ? { view: 'sperren', key } : null;
   }
 
+  const todos = TODOS_ADDRESS.exec(hash);
+  if (todos) {
+    const thema = decoded(todos[1] ?? '');
+    return thema === null ? null : { view: 'todos', key: thema };
+  }
+
   const meeting = MEETING_ADDRESS.exec(hash);
   if (meeting && COUNT.test(meeting[2]) && Number.isSafeInteger(Number(meeting[2]))) {
-    try {
-      const base = decodeURIComponent(meeting[1]);
-      if (isValidMeeting(base)) return { view: 'besprechung', key: base, n: Number(meeting[2]) };
-    } catch {
-      // kaputte Prozent-Kodierung: keine Seite
-    }
+    const base = decoded(meeting[1]);
+    if (base !== null && isValidMeeting(base)) return { view: 'besprechung', key: base, n: Number(meeting[2]) };
   }
   return null;
 }
 
 /** Die Seite zur Adresse. Fehlt die Adresse oder ist sie ungültig, gilt der heutige Tag in Wiener Zeit. */
 export function parseRoute(hash: string): Route {
-  return read(hash) ?? { view: 'tag', key: todayVienna() };
+  return leseAdresse(hash) ?? { view: 'tag', key: todayVienna() };
 }
 
 export function routeHash(r: Route): string {
   if (r.view === 'einstellungen') return '#/einstellungen';
   if (r.view === 'besprechungen') return '#/besprechungen';
   if (r.view === 'handschrift') return '#/handschrift';
+  if (r.view === 'todos') return r.key === '' ? '#/todos' : `#/todos/${encodeURIComponent(r.key)}`;
   if (r.view === 'besprechung') return `#/besprechung/${encodeURIComponent(r.key)}/${r.n ?? 1}`;
   return `#/${r.view}/${r.key}`;
 }
@@ -107,11 +121,11 @@ function stepHalf(key: string, delta: number): string {
   return `${String(Math.floor(index / 2)).padStart(4, '0')}-${(index % 2) + 1}`;
 }
 
-// Einen Tag, eine Woche, einen Monat, ein Jahr oder ein Halbjahr weiter. Am Rand des Kalenders (Jahr 1000 und 9998) und bei Besprechung, Liste
-// der Besprechungen, Alphabet-Blatt und Einstellungen bleibt die Seite, wo sie ist, statt einen Schlüssel zu erfinden, den es nicht gibt. Die Seiten einer
+// Einen Tag, eine Woche, einen Monat, ein Jahr oder ein Halbjahr weiter. Am Rand des Kalenders (Jahr 1000 und 9998) und bei Besprechung, den
+// beiden Listen, Alphabet-Blatt und Einstellungen bleibt die Seite, wo sie ist, statt einen Schlüssel zu erfinden, den es nicht gibt. Die Seiten einer
 // Besprechung blättert die Seite selbst (siehe `Steps`): Welche Seiten es gibt, steht nicht in der Adresse.
 function step(r: Route, delta: 1 | -1): Route {
-  if (r.view === 'besprechung' || r.view === 'besprechungen' || r.view === 'einstellungen' || r.view === 'handschrift') return r;
+  if (r.view === 'besprechung' || r.view === 'besprechungen' || r.view === 'todos' || r.view === 'einstellungen' || r.view === 'handschrift') return r;
   if (r.view === 'sperren') return { view: 'sperren', key: stepSperrenKey(r.key, delta) };
   let key: string;
   if (r.view === 'tag') key = addDays(r.key, delta);
@@ -133,7 +147,7 @@ export function nextRoute(r: Route): Route {
 /**
  * Der Tag, den die Seite zeigt, wenn man die Ansicht wechselt: bei einer Woche oder einem Monat mit heute der heutige
  * Tag, sonst der Montag bzw. der Erste. Ebenso bei Jahr und Halbjahr: heute, wenn es darin liegt, sonst der 1. Jänner bzw.
- * 1. Juli. Eine Besprechung zeigt den Tag aus ihrem Namen, die Einstellungen und das Alphabet-Blatt heute.
+ * 1. Juli. Eine Besprechung zeigt den Tag aus ihrem Namen, die beiden Listen, die Einstellungen und das Alphabet-Blatt heute.
  */
 export function shownDay(r: Route, today: Day = todayVienna()): Day {
   if (r.view === 'tag') return r.key;
@@ -187,6 +201,7 @@ export const STEP_LABELS: Record<Route['view'], [string, string]> = {
   monat: ['Voriger Monat', 'Nächster Monat'],
   besprechung: ['Vorige Seite', 'Nächste Seite'],
   besprechungen: ['Vorige Seite', 'Nächste Seite'],
+  todos: ['Vorige Seite', 'Nächste Seite'],
   sperren: ['Vorige zwei Monate', 'Nächste zwei Monate'],
   einstellungen: ['Vorige Seite', 'Nächste Seite'],
   handschrift: ['Vorige Seite', 'Nächste Seite'],

@@ -34,14 +34,14 @@ type Props = {
 
 const SOON = 'kommt mit Stufe C';
 
-type Item = { name: string; view?: 'jahr' | 'monat' | 'woche' | 'tag' };
+type Item = { name: string; view?: 'jahr' | 'monat' | 'woche' | 'tag' | 'todos' };
 const ITEMS: Item[] = [
   { name: 'Index' },
   { name: 'Jahr', view: 'jahr' },
   { name: 'Monat', view: 'monat' },
   { name: 'Woche', view: 'woche' },
   { name: 'Tag', view: 'tag' },
-  { name: 'To-Dos' },
+  { name: 'To-Dos', view: 'todos' },
 ];
 
 /** Zahnrad, 24 x 24, als Linie wie die Symbole der Werkzeugleiste. */
@@ -114,7 +114,7 @@ export function TopBar({ route, engine, steps, sperrenKey, startNotice, passive,
               {name}
             </a>
           ) : view ? (
-            <a key={name} class="pill" href={routeHash(viewRoute(route, view))} aria-current={route.view === view ? 'page' : undefined}>
+            <a key={name} class="pill" href={routeHash(view === 'todos' ? { view, key: '' } : viewRoute(route, view))} aria-current={route.view === view ? 'page' : undefined}>
               {name}
             </a>
           ) : (
@@ -140,8 +140,8 @@ export function TopBar({ route, engine, steps, sperrenKey, startNotice, passive,
       </nav>
       {/* Das Fenster, das nur liest, hat keinen Stand zu zeigen. Die leere Fläche hält das Zahnrad rechts. */}
       {passive ? <span class="status" /> : <StatusPill engine={engine} />}
-      {/* Kein Vollbild in den Einstellungen, in der Liste der Besprechungen und auf den Jahresseiten: Dort gibt es nichts zu schreiben. */}
-      {onVollbild && route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'jahr' && route.view !== 'halbjahr' && (
+      {/* Kein Vollbild in den Einstellungen, in den beiden Listen und auf den Jahresseiten: Dort gibt es nichts zu schreiben. */}
+      {onVollbild && route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'todos' && route.view !== 'jahr' && route.view !== 'halbjahr' && (
         <button type="button" class="pill vollbild-knopf" onClick={onVollbild}>
           Vollbild
         </button>

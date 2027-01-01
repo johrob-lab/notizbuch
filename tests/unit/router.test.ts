@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { isoWeekKey, todayVienna } from '../../src/lib/dates';
 import {
   jahrRoute,
+  leseAdresse,
   nextRoute,
   parseRoute,
   prevRoute,
@@ -55,6 +56,8 @@ test('every view has its hash and reads back the same', () => {
     [{ view: 'monat', key: '2026-10' }, '#/monat/2026-10'],
     [{ view: 'einstellungen', key: '' }, '#/einstellungen'],
     [{ view: 'besprechung', key: BASE, n: 2 }, `#/besprechung/${encodeURIComponent(BASE)}/2`],
+    [{ view: 'todos', key: '' }, '#/todos'],
+    [{ view: 'todos', key: 'Büro & Lager / Süd' }, '#/todos/B%C3%BCro%20%26%20Lager%20%2F%20S%C3%BCd'],
   ];
   for (const [route, hash] of routes) {
     expect(routeHash(route)).toBe(hash);
@@ -105,8 +108,16 @@ test('no address, a foreign address or a broken key land on today', () => {
     `#/besprechung/${encodeURIComponent('2026-10-29 0800 a\\b')}/1`,
     `#/besprechung/${encodeURIComponent('2026-10-29 0800 a\nb')}/1`,
     '#/besprechung/a/b/1',
+    '#/todos/', // ohne Thema endet die Adresse vor dem Schrägstrich
+    '#/todos/a/b', // ein Schrägstrich im Thema ist kodiert
+    '#/todos/%E0%A4%A', // kaputte Prozent-Kodierung
+    '#/todos/100%',
+    '#/todosliste',
   ];
-  for (const hash of broken) expect(parseRoute(hash), hash).toEqual(TODAY);
+  for (const hash of broken) {
+    expect(leseAdresse(hash), hash).toBeNull();
+    expect(parseRoute(hash), hash).toEqual(TODAY);
+  }
 });
 
 test('a week exists only in a year that has it', () => {
@@ -252,6 +263,21 @@ test('the meeting list has its own address and no steps', () => {
   expect(nextRoute(list)).toEqual(list);
   expect(shownDay(list, '2026-10-29')).toBe('2026-10-29');
   expect(parseRoute('#/besprechungen/x')).toEqual({ view: 'tag', key: '2026-10-29' });
+});
+
+test('the list of open points has an address of its own, keeps every topic and has no steps', () => {
+  // Die letzten beiden sehen aus wie der Schlüssel eines Monats und einer Besprechung, sind hier aber nur Namen.
+  const themen = ['Vermutlich erledigt', 'Musterplanung 2027', 'Büro & Lager', 'Haus / Garten', 'Übergabe 100 %', 'Was fehlt? Alles!', "Max' Liste #1", 'ß € 🙂', '2026-10', '2026-10-05 Treffen'];
+  for (const thema of ['', ...themen]) {
+    const r: Route = { view: 'todos', key: thema };
+    expect(leseAdresse(routeHash(r)), thema).toEqual(r);
+    expect(prevRoute(r)).toEqual(r);
+    expect(nextRoute(r)).toEqual(r);
+    expect(shownDay(r, '2026-10-29')).toBe('2026-10-29');
+  }
+  // Im Hash steht kein Schrägstrich und kein Leerzeichen aus dem Thema, nur die zwei Trenner der Adresse.
+  for (const thema of themen) expect(routeHash({ view: 'todos', key: thema })).toMatch(/^#\/todos\/[^/\s]+$/);
+  expect(STEP_LABELS.todos).toEqual(['Vorige Seite', 'Nächste Seite']);
 });
 
 test('the shown day follows the page, and today wins when the page contains it', () => {
