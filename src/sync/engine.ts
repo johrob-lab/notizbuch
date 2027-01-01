@@ -694,7 +694,7 @@ export class SyncEngine {
   }
 
   async #sendWrite(entry: OutboxEntry): Promise<void> {
-    // Ein Ausgangspunkt, der nie so auf GitHub lag: Dort kann alles Mögliche stehen, darum immer zusammenführen.
+    // Ein Ausgangspunkt, der nicht (mehr) so auf GitHub liegt: Dort kann alles Mögliche stehen, darum immer zusammenführen.
     if (entry.basisNurHier) return this.#resolveConflict(entry.path);
     // Steht wieder der Text von GitHub da (Haken gesetzt und zurückgenommen), gibt es nichts hochzuladen.
     if (entry.baseSha !== null && entry.text === entry.baseText) {
@@ -756,7 +756,7 @@ export class SyncEngine {
    * kommt auf das Hochgeladene: zusammengeführt mit dem Geschickten als Ausgangspunkt. So bleibt zurückgenommen, was hier
    * nach dem Schicken zurückgenommen wurde (ein Strich, ein Haken), und was das andere Gerät beigetragen hat, bleibt auch.
    * Lässt sich das nicht vereinen, bleibt der Text, wie er ist, und der Ausgangspunkt ist das Geschickte mit der alten sha:
-   * Der Upload trifft dann auf den neuen Stand (409) und wird wie jeder andere zusammengeführt oder zur Konfliktkopie. Nie gilt
+   * Beim Hochladen wird dann gleich wie bei jedem Konflikt zusammengeführt oder die Konfliktkopie angelegt. Nie gilt
    * er als „nichts hochzuladen“, weil er zufällig wieder dem alten Stand gleicht.
    */
   #rebase(sent: OutboxEntry, current: OutboxEntry, uploaded: Remote): OutboxEntry {
@@ -842,6 +842,8 @@ export class SyncEngine {
   // ---------- Löschen ----------
 
   async #sendDelete(entry: OutboxEntry): Promise<void> {
+    // Die Seite kennt nicht, was unter der sha auf GitHub liegt: Das Löschen nähme Fremdes mit, das sie nie gezeigt hat.
+    if (entry.basisNurHier) return this.#cancelDelete(entry);
     const { path } = entry;
     try {
       let sha = entry.baseSha;

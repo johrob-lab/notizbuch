@@ -802,3 +802,25 @@ test('after the newer text moved onto the merged one the mark is gone too', asyn
   expect(fake.log.length).toBe(requests);
   await localIsRemote(uploaded);
 });
+
+test('deleting a page with an unread stroke of the other device waiting: the delete is called off', async () => {
+  fake.files[S] = { text: svgPage('a'), sha: 's1' };
+  await e.read(S);
+  fake.files[S] = { text: svgPage('a', 'r'), sha: 's2' }; // ein anderes Gerät hat Strich r ergänzt
+  await e.write(S, svgPage('a', 'p'), 'svg');
+  const put = fake.hold('put');
+  const flushed = e.flush();
+  await put.reached;
+  await e.write(S, svgPage('a', 'p', 'o'), 'svg');
+  put.release();
+  await flushed;
+  await e.write(S, svgPage('a', 'p'), 'svg'); // o wieder weg
+  await e.flush(); // nichts hochzuladen
+  expect(await h.store.getAll('outbox')).toEqual([]);
+  await e.write(S, svgPage('a', 'p', 'q'), 'svg'); // ohne neu zu lesen
+  await e.remove(S);
+  await e.flush();
+  expect(parsePage(fake.files[S].text).strokes.map((s) => s.id).sort()).toEqual(['a', 'p', 'r']);
+  expect((await h.store.get('files', S))?.text).toBe(fake.files[S].text);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+});
