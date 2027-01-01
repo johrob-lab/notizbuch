@@ -60,10 +60,10 @@ function standZeile(stand: string | null, abschnitte: PunkteAbschnitt[]): string
   return `${zeit ? `Stand ${kurz(zeit[1])}, ${zeit[2]} · ` : ''}${offen} offen`;
 }
 
-/** Die Frist eines Punkts. Ist sie vorbei, steht sie rot da. */
+/** Die Frist eines Punkts, immer in einer Zeile. Ist sie vorbei, steht sie rot da. */
 function fristTeil(frist: Day, heute: Day): JSX.Element {
-  if (frist === heute) return <span>heute fällig</span>;
-  return frist < heute ? <span class="vorbei">war fällig {kurz(frist)}</span> : <span>fällig {kurz(frist)}</span>;
+  if (frist === heute) return <span class="frist">heute fällig</span>;
+  return frist < heute ? <span class="frist vorbei">war fällig {kurz(frist)}</span> : <span class="frist">fällig {kurz(frist)}</span>;
 }
 
 type ZeileProps = { punkt: Punkt; art: PunkteAbschnitt['art']; heute: Day; gesperrt: boolean; setze(id: string, neu: PunktStand): void };

@@ -3897,6 +3897,11 @@ svg.stiftbild.mit-rand {
   line-height: 20px;
 }
 
+/* „war fällig 14.12.“ bricht nicht mitten darin um. */
+.punkte-liste .frist {
+  white-space: nowrap;
+}
+
 .punkte-liste .vorbei {
   color: #c62828;
 }
@@ -3919,9 +3924,15 @@ svg.stiftbild.mit-rand {
   touch-action: manipulation;
 }
 
-.punkte-liste :is(.abschnitt button, a, input):focus-visible {
+.punkte-liste :is(.abschnitt button, a):focus-visible {
   outline: 2px solid var(--gruen);
   outline-offset: -2px;
+}
+
+/* Beim Kästchen liegt der Rahmen außen: Abgehakt ist es selbst grün, innen wäre er nicht zu sehen. */
+.punkte-liste input:focus-visible {
+  outline: 2px solid var(--gruen);
+  outline-offset: 2px;
 }
 
 /* Die Meldung bleibt unten im Bild, egal wo in der langen Liste man gerade ist. */

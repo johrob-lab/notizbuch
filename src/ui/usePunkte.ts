@@ -13,7 +13,7 @@ import { OHNE_NETZ, UNLESBAR, useVaultText } from './useVaultText';
 // beim Ausmisten kommen viele Tipps schnell hintereinander. Darum zeigt sich jeder sofort und bleibt stehen, bis der Text von danach da
 // ist. Zerlegt wird der Text nur, wenn er neu ist, nicht bei jedem Tipp.
 
-/** So lange steht die Meldung, dass etwas nicht geklappt hat. */
+/** So lange steht die Meldung, dass etwas nicht geklappt hat, außer es kommt vorher der nächste Tipp. */
 const NOTICE_MS = 8000;
 
 /**
@@ -61,6 +61,7 @@ export function usePunkte(engine: SyncEngine): { stand: Stand; setze(id: string,
   const setze = useCallback(
     (id: string, neu: PunktStand) => {
       const tipp: Tipp = { id, neu };
+      setFehler(null);
       setTipps((jetzt) => [...jetzt, tipp]);
       void setzeInListe(engine, id, neu).then((ergebnis) => {
         if (ergebnis === 'fehler') {

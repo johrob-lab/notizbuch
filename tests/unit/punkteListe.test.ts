@@ -482,6 +482,42 @@ test('when it can not be written, the box shows the file again and the failure s
   }
 });
 
+test('the failure is gone with the next tap, like in the card, and comes again when that one fails too', async () => {
+  const { engine, dateien, as } = falscheEngine();
+  const host = await mount(as);
+  klappe(host, 'Musterplanung');
+  engine.write.mockRejectedValueOnce(new Error('voll'));
+  tippe(host, 'Liste A einspielen');
+  await weiter();
+  expect(meldung(host)).toBe(FAILED);
+  tippe(host, 'Liste A einspielen');
+  expect(meldung(host)).toBe(''); // gleich mit dem Tipp, nicht erst, wenn er geschrieben ist
+  await weiter();
+  expect(meldung(host)).toBe('');
+  expect(dateien[PUNKTE_PATH]).toBe(setzePunkt(LISTE, '5e6f7a8b', { erledigt: true }));
+  engine.write.mockRejectedValueOnce(new Error('voll'));
+  act(() => knopf(host, 'Bleibt offen')!.click());
+  await weiter();
+  expect(meldung(host)).toBe(FAILED);
+});
+
+test('in a list with a BOM and Windows line endings a tick changes its box and no other byte', async () => {
+  const windows = `\uFEFF${LISTE.replace(/\n/g, '\r\n')}`;
+  const { dateien, as } = falscheEngine({ [PUNKTE_PATH]: windows });
+  const host = await mount(as);
+  expect(stand(host)).toBe('Stand 04.01., 07:15 · 3 offen');
+  klappe(host, 'Musterplanung');
+  expect(kleines(host, 'Liste A einspielen')).toEqual(['Antwort (23.12.): mache ich im Jänner']);
+  tippe(host, 'Liste A einspielen');
+  await weiter();
+  expect(kaestchen(host, 'Liste A einspielen').checked).toBe(true);
+  expect(dateien[PUNKTE_PATH]).toBe(windows.replace('- [ ] Liste A', '- [x] Liste A'));
+  tippe(host, 'Liste A einspielen');
+  act(() => knopf(host, 'Bleibt offen')!.click());
+  await weiter();
+  expect(dateien[PUNKTE_PATH]).toBe(windows.replace('frist:2026-12-14%%', 'frist:2026-12-14 bleibt%%'));
+});
+
 // ---------- Derselbe Haken im Briefing ----------
 
 test('a tick goes into the briefing from the header of the list too, and taken away it is gone from both', async () => {
