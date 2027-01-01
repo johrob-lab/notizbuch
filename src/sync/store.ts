@@ -25,6 +25,11 @@ export type OutboxEntry = {
   /** sha und Text der Fassung auf GitHub, aus der die Änderung entstand (beim ersten Schreiben festgehalten). */
   baseSha: string | null;
   baseText: string | null;
+  /**
+   * `baseText` ist nicht der Text, der unter `baseSha` auf GitHub liegt, sondern das, was die Seite vor dem Zusammenführen
+   * geschickt hat. Gleicht `text` ihm, ist trotzdem nichts gesichert.
+   */
+  basisNurHier?: boolean;
   queuedAt: number;
   /** Die Datei soll auf GitHub gelöscht werden. */
   deleted?: boolean;

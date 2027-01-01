@@ -586,3 +586,63 @@ test('ticks set while the merged list is on its way, or before the page has read
   expect(fake.files[PUNKTE_PATH].text).toBe(alle);
   expect(h.conflicts).toEqual([]);
 });
+
+// ---------- Zurückgenommen nach dem Zusammenführen ----------
+
+test('a tick taken back after a merge, before the page has read it, is gone on GitHub too', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  await e.write(PUNKTE_PATH, setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(setzePunkt(NEU_GESCHRIEBEN, '5e6f7a8b', { erledigt: true }));
+  await e.write(PUNKTE_PATH, LISTE, 'md');
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(NEU_GESCHRIEBEN);
+  expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(NEU_GESCHRIEBEN);
+  expect(h.conflicts).toEqual([]);
+});
+
+test('svg: a stroke erased after a merge, before the page has read it, is gone on GitHub too', async () => {
+  fake.files[S] = { text: svgPage('a'), sha: 's1' };
+  await e.read(S);
+  fake.files[S] = { text: svgPage('a', 'r'), sha: 's2' };
+  await e.write(S, svgPage('a', 'o'), 'svg');
+  await e.flush();
+  await e.write(S, svgPage('a'), 'svg'); // Strich o wieder wegradiert
+  await e.flush();
+  expect(parsePage(fake.files[S].text).strokes.map((s) => s.id).sort()).toEqual(['a', 'r']);
+  expect(h.conflicts).toEqual([]);
+});
+
+test('writing the sent text once more after a merge loses nothing', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  const ours = setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!;
+  await e.write(PUNKTE_PATH, ours, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  await e.flush();
+  const vereint = fake.files[PUNKTE_PATH].text;
+  await e.write(PUNKTE_PATH, ours, 'md');
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(vereint);
+  expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(vereint);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+  expect(h.conflicts).toEqual([]);
+});
+
+test('taken back and set again before the upload, the merged version stays', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  const ours = setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!;
+  await e.write(PUNKTE_PATH, ours, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  await e.flush();
+  const vereint = fake.files[PUNKTE_PATH].text;
+  await e.write(PUNKTE_PATH, LISTE, 'md');
+  await e.write(PUNKTE_PATH, ours, 'md');
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(vereint);
+  expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(vereint);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+});
