@@ -722,6 +722,70 @@ test('nothing happens for a topic that is not there', async () => {
   expect(gedrueckt(host)[1]).toBe('Mit Frist: true');
 });
 
+// Die Liste beginnt mit dem zuletzt gelesenen Text. Hat die Routine sie inzwischen neu geschrieben, kommt der neue einen Augenblick später.
+
+test('a topic that only a new text brings opens then and comes into view, and until then the filter stays', async () => {
+  const { fremd, as } = falscheEngine({ [PUNKTE_PATH]: BUNT.replace(/## Beispielhaus\n(.+\n)+\n/, '') });
+  const gestern = await mount(as);
+  waehle(gestern, 'Mit Frist');
+  unmount(gestern);
+  const host = await mount(as, { ziel: { thema: 'Beispielhaus', nr: 1 } });
+  expect(gedrueckt(host)[1]).toBe('Mit Frist: true');
+  expect(scrollIntoView).not.toHaveBeenCalled();
+
+  act(() => fremd(PUNKTE_PATH, BUNT));
+  await weiter();
+  expect(gedrueckt(host)[0]).toBe('Alle: true');
+  expect(koepfe(host)[2]).toBe('▾ Beispielhaus 1');
+  expect(scrollIntoView.mock.calls).toEqual([[kopf(host, 'Beispielhaus').textContent, { block: 'start' }]]);
+});
+
+test.each(['pointerdown', 'wheel', 'keydown', 'click'])('every new text brings the target to the top again until the list gets a %s, and a new number starts over', async (beruehrung) => {
+  const { fremd, as } = falscheEngine({ [PUNKTE_PATH]: BUNT });
+  const host = await mount(as, { ziel: { thema: 'Beispielhaus', nr: 1 } });
+  const neuerText = async (uhr: string) => {
+    act(() => fremd(PUNKTE_PATH, BUNT.replace('T07:15', `T${uhr}`)));
+    await weiter();
+    expect(stand(host)).toContain(uhr);
+  };
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  await neuerText('12:00');
+  expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+  act(() => void zeile(host, 'Dach messen').dispatchEvent(new Event(beruehrung, { bubbles: true })));
+  await neuerText('19:00');
+  expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+  zeichne(host, as, { ziel: { thema: 'Beispielhaus', nr: 2 } });
+  expect(scrollIntoView).toHaveBeenCalledTimes(3);
+  await neuerText('20:00');
+  expect(scrollIntoView).toHaveBeenCalledTimes(4);
+});
+
+test('a tick does not bring the list back to its target: not at once, not with the text read after it, and not when it is taken back', async () => {
+  const { engine, dateien, as } = falscheEngine({ [PUNKTE_PATH]: BUNT });
+  const host = await mount(as, { ziel: { thema: 'Beispielhaus', nr: 1 } });
+  tippe(host, 'Muster zusagen');
+  await weiter();
+  expect(dateien[PUNKTE_PATH]).toBe(setzePunkt(BUNT, '1a2b3c4d', { erledigt: true }));
+  expect(engine.lookup).toHaveBeenCalledTimes(2); // neu gelesen
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+  // Ein neues Ziel, solange ein Haken unterwegs ist: Er lässt sich nicht schreiben und fällt weg, ein neuer Text ist das nicht.
+  const schreiben = tor();
+  engine.write.mockImplementationOnce(async () => {
+    await schreiben.zu;
+    throw new Error('voll');
+  });
+  tippe(host, 'Dach messen');
+  zeichne(host, as, { ziel: { thema: 'Beispielhaus', nr: 2 } });
+  expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  schreiben.auf();
+  await weiter();
+  expect(kaestchen(host, 'Dach messen').checked).toBe(false);
+  expect(scrollIntoView).toHaveBeenCalledTimes(2);
+});
+
 // ---------- Nur lesen ----------
 
 test('a window that only reads shows the list with locked boxes and without Bleibt offen', async () => {

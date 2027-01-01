@@ -111,12 +111,15 @@ function Zeile({ punkt, art, heute, gesperrt, setze }: ZeileProps): JSX.Element 
 type Props = {
   engine: SyncEngine;
   heute: Day;
-  /** Dieses Thema geht auf und kommt ins Bild, bei jedem neuen `nr` wieder. Gibt es das Thema nicht, geschieht nichts. */
+  /**
+   * Dieses Thema geht auf und kommt ins Bild, bei jedem neuen `nr` wieder, und bis jemand die Liste berührt auch nach jedem neu gelesenen
+   * Text. Gibt es das Thema nicht, geschieht nichts.
+   */
   ziel?: { thema: string; nr: number } | null;
 };
 
 export function PunkteListe({ engine, heute, ziel }: Props): JSX.Element {
-  const { stand, setze, fehler } = usePunkte(engine);
+  const { stand, gelesen, setze, fehler } = usePunkte(engine);
   const liste = typeof stand === 'string' ? null : stand;
   const da = liste !== null;
   // Das zweite Fenster eines Geräts zeigt die Liste nur.
@@ -130,19 +133,29 @@ export function PunkteListe({ engine, heute, ziel }: Props): JSX.Element {
     if (da && wurzel.current) wurzel.current.scrollTop = ansicht.stelle;
   }, [ansicht, da]);
 
-  // Ein Ziel wartet, bis die Liste da ist. Dann geht sein Thema auf, und der Filter steht wieder auf „Alle“: Er könnte das Thema
+  // Ein Ziel wartet, bis es sein Thema gibt. Dann geht das Thema auf, und der Filter steht wieder auf „Alle“: Er könnte das Thema
   // verstecken oder nur einen Teil seiner Punkte zeigen. Die Überschrift rückt mit dem nächsten Zeichnen ins Bild (`gezeigt`): Dann ist
   // das Thema offen, und am iPhone hat die Handy-Ansicht nach dem Wechsel des Reiters ihre eigene Stelle schon gesetzt.
-  const [gezeigt, setGezeigt] = useState<number | null>(null);
+  //
+  // Bis jemand die Liste berührt, geschieht das nach jedem neu gelesenen Text noch einmal (`gelesen`, denn ein Haken ist keiner): Die Liste
+  // beginnt mit dem Text vom letzten Mal, und hat die Routine sie seither neu geschrieben, gibt es das Thema vielleicht erst im nächsten,
+  // oder es steht dort woanders.
+  const [gezeigt, setGezeigt] = useState(0);
   const zielKopf = useRef<HTMLHeadingElement>(null);
+  /** Die Nummer des Ziels, das nicht mehr gilt, weil danach jemand die Liste berührt hat. */
+  const vorbei = useRef<number | undefined>(undefined);
+  /** Ein Tipp, das Mausrad oder eine Taste. `click` zählt eigens: Von einer Bedienungshilfe kann er ohne `pointerdown` kommen. */
+  const beruehrt = () => {
+    vorbei.current = ziel?.nr;
+  };
   useLayoutEffect(() => {
-    if (!ziel || ziel.nr === gezeigt || !liste?.abschnitte.some((a) => a.name === ziel.thema)) return;
+    if (!ziel || ziel.nr === vorbei.current || !gelesen?.abschnitte.some((a) => a.name === ziel.thema)) return;
     ansicht.filter = 'alle';
     ansicht.geklappt.set(ziel.thema, true);
-    setGezeigt(ziel.nr);
-  }, [ziel?.nr, da]);
+    setGezeigt((mal) => mal + 1);
+  }, [ziel?.nr, gelesen]);
   useLayoutEffect(() => {
-    if (gezeigt !== null) zielKopf.current?.scrollIntoView({ block: 'start' });
+    if (gezeigt > 0) zielKopf.current?.scrollIntoView({ block: 'start' });
   }, [gezeigt]);
 
   const { filter } = ansicht;
@@ -170,6 +183,10 @@ export function PunkteListe({ engine, heute, ziel }: Props): JSX.Element {
       onScroll={(e) => {
         ansicht.stelle = e.currentTarget.scrollTop;
       }}
+      onPointerDown={beruehrt}
+      onWheel={beruehrt}
+      onKeyDown={beruehrt}
+      onClick={beruehrt}
     >
       <h1>Offene Punkte</h1>
       {typeof stand === 'string' ? (

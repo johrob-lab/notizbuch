@@ -36,8 +36,11 @@ function mitTipps(liste: PunkteListe, tipps: readonly Tipp[]): PunkteListe {
   return { ...liste, abschnitte };
 }
 
-/** Die Liste mit allem, was schon angetippt, aber noch nicht gelesen ist. `setze` schreibt Liste und Briefing. */
-export function usePunkte(engine: SyncEngine): { stand: Stand; setze(id: string, neu: PunktStand): void; fehler: Meldung | null } {
+/**
+ * Die Liste mit allem, was schon angetippt, aber noch nicht gelesen ist. `gelesen` ist sie ohne die Tipps: für jeden neu gelesenen Text
+ * ein neues Objekt, `null` ohne Liste. `setze` schreibt Liste und Briefing.
+ */
+export function usePunkte(engine: SyncEngine): { stand: Stand; gelesen: PunkteListe | null; setze(id: string, neu: PunktStand): void; fehler: Meldung | null } {
   const text = useVaultText(engine, PUNKTE_PATH, { ohneNetz: true });
   const gelesen = useMemo(() => (typeof text === 'string' ? parsePunkte(text) : null), [text]);
   const [tipps, setTipps] = useState<readonly Tipp[]>([]);
@@ -84,5 +87,5 @@ export function usePunkte(engine: SyncEngine): { stand: Stand; setze(id: string,
     return text === UNLESBAR ? 'unlesbar' : 'fehlt';
   }, [text, gelesen, tipps]);
 
-  return { stand, setze, fehler };
+  return { stand, gelesen, setze, fehler };
 }

@@ -138,10 +138,13 @@ async function opened(page: Page, files: Record<string, string> = FILES): Promis
   return repo;
 }
 
+/** Wartet, bis der Browser zwei Bilder gezeichnet hat: Dann ist gemeldet, was gescrollt ist, und er hat die Stelle selbst nachgerückt. */
+const zweiBilder = (page: Page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
 /** Scrollt die Liste, bis dieser Punkt in der Mitte steht, und wartet, bis sie sich die Stelle gemerkt hat (ein Bild später). */
 async function scrolleZu(page: Page, text: string): Promise<number> {
   await zeile(page, text).evaluate((el) => el.scrollIntoView({ block: 'center' }));
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await zweiBilder(page);
   return stelle(page);
 }
 
@@ -419,6 +422,39 @@ test('a topic that the list does not have any more leads to the list as it was',
   expect(await stelle(page)).toBe(0);
 });
 
+// Ein ganz normaler Morgen: Die Liste war gestern offen, die App blieb im Speicher, und die Routine hat Liste und Briefing neu geschrieben.
+// Die Liste beginnt dann mit dem Text von gestern, der neue kommt einen Augenblick später. Was darüber dazukommt, gleicht Chromium beim
+// Scrollen selbst aus, Safari erst ab Version 27: Davor ist es wie mit `overflow-anchor: none`.
+const GESTERN = LISTE.replace('2027-01-04T07:15 briefing:2027-01-04', '2027-01-03T19:00 briefing:2027-01-03')
+  .replace(/## Vermutlich erledigt\n(.+\n)+\n/, '')
+  .replace(/## Beispielhaus.+\n(.+\n)+\n/, '');
+for (const [lage, thema, knopf] of [
+  ['new', GARTEN, `${GARTEN} 31`],
+  ['back again above all others', 'Vermutlich erledigt', 'Vermutlich erledigt 1'],
+  ['further down than before', PLANUNG, `${PLANUNG} 32`],
+]) {
+  for (const gleichtAus of [true, false]) {
+    test(`in the morning the first tap leads to a topic that is ${lage}${gleichtAus ? '' : ', without scroll anchoring too'}`, async ({ page }) => {
+      const repo = await opened(page, { [LISTE_PFAD]: GESTERN, [NOTIZ_PFAD]: NOTIZ.replace(/\*\*Alle Punkte nach Thema[^]*/, '') });
+      if (!gleichtAus) await page.addStyleTag({ content: '.punkte-liste { overflow-anchor: none; }' });
+      await zurListe(page);
+      await expect(liste(page).getByRole('heading', { level: 2 })).toHaveText([/Musterplanung 2027/, /Zuletzt abgehakt/]);
+      await kopf(page, PLANUNG).click();
+      await scrolleZu(page, 'Muster 25');
+      await link(page, 'Tag').click();
+
+      await sendToBackground(page);
+      repo.commit(LISTE_PFAD, LISTE);
+      repo.commit(NOTIZ_PFAD, NOTIZ);
+      await bringToForeground(page);
+      await link(page, knopf).tap();
+      await expect(liste(page).getByText('Stand 04.01., 07:15 · 64 offen', { exact: true })).toBeVisible();
+      await zweiBilder(page);
+      await stehtOben(page, thema);
+    });
+  }
+}
+
 // ---------- Zurückkommen ----------
 
 test('a day opens, and the list comes back as it was', async ({ page }) => {
@@ -561,7 +597,28 @@ test('the status with 12 changes touches nothing', async ({ page }) => {
   }
 });
 
-test('in a narrow window the bar wraps, and To-Dos is there too', async ({ page }) => {
-  await opened(page);
-  for (const width of [729, 678, 507, 375, 320]) expect((await pruefeLeiste(page, width)).namen, `bei ${width} Punkten`).toContain('To-Dos');
+test('in a narrow window the bar wraps, To-Dos is there too, and 12 changes make it no higher than Gesichert', async ({ page }) => {
+  const repo = await opened(page);
+  /** Die Höhe der Leiste je Seite und Breite. In der Liste fehlt „Vollbild“, darum bricht die Leiste dort erst bei weniger Breite um. */
+  const hoehen = async () => {
+    const gemessen: Record<string, number> = {};
+    for (const seite of [TODOS, DAY]) {
+      await go(page, seite);
+      await expect(page.locator('.topbar [aria-current="page"]')).toHaveText(seite === TODOS ? 'To-Dos' : 'Tag');
+      for (const width of [729, 720, 700, 678, 650, 590, 507, 375, 320]) {
+        const { hoehe, namen } = await pruefeLeiste(page, width);
+        expect(namen, `${seite} bei ${width} Punkten`).toContain('To-Dos');
+        gemessen[`${seite} ${width}`] = hoehe;
+      }
+    }
+    return gemessen;
+  };
+  await expect(status(page)).toHaveText('Gesichert');
+  const gesichert = await hoehen();
+
+  repo.offline = true;
+  for (let i = 1; i <= 12; i++) await queueChange(page, `07 Anhänge/Notizbuch/2027/Probe ${i}.md`, 'Probe');
+  await sendToBackground(page);
+  await expect(status(page)).toHaveText('Wartet auf Netz · 12 Änderungen');
+  expect(await hoehen()).toEqual(gesichert);
 });
