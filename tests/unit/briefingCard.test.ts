@@ -1427,6 +1427,7 @@ describe('the same tick in the list of open points', () => {
     const read = async (path: string): Promise<Answer> => ({ text: files[path] ?? null, unknown: false });
     const engine = {
       readOnly: false,
+      peek: vi.fn(async (path: string): Promise<string | null> => files[path] ?? null),
       lookup: vi.fn(read),
       lookupFresh: vi.fn(read),
       write: vi.fn(async (path: string, text: string): Promise<void> => {
@@ -1434,7 +1435,9 @@ describe('the same tick in the list of open points', () => {
       }),
       addRemoteChangeListener: vi.fn(() => () => undefined),
     };
-    const listReads = () => [...engine.lookup.mock.calls, ...engine.lookupFresh.mock.calls].filter(([path]) => path === PUNKTE_PATH).length;
+    /** Womit die Liste bisher gelesen wurde, je Lesen ein Eintrag. Ein Haken braucht `peek` und `lookupFresh`. */
+    const listReads = () =>
+      (['lookup', 'peek', 'lookupFresh'] as const).flatMap((name) => engine[name].mock.calls.filter(([path]) => path === PUNKTE_PATH).map(() => name));
     return { engine, files, read, listReads, as: engine as unknown as SyncEngine };
   }
 
@@ -1467,7 +1470,7 @@ describe('the same tick in the list of open points', () => {
     tick(host, LISTED); // steht dieser in der Liste, wäre auch der davor schon dort angekommen
     await vi.waitFor(() => expect(fake.files[PUNKTE_PATH]).toBe(ticked(LISTE)));
     expect(fake.files[PATH]).toBe(briefing.replaceAll('- [ ]', '- [x]'));
-    expect(fake.listReads()).toBe(1);
+    expect(fake.listReads()).toEqual(['peek', 'lookupFresh']); // nur der zweite Haken
   });
 
   const obstacles: [string, (fake: ReturnType<typeof filesEngine>) => void][] = [
@@ -1475,7 +1478,10 @@ describe('the same tick in the list of open points', () => {
     ['the point is not in the list', (fake) => void (fake.files[PUNKTE_PATH] = LISTE.replace('punkt:5e6f7a8b', 'punkt:ffffffff'))],
     [
       'the network is gone and the list is not on the device',
-      (fake) => void fake.engine.lookupFresh.mockImplementation(async (path) => (path === PUNKTE_PATH ? { text: null, unknown: true } : fake.read(path))),
+      (fake) => {
+        fake.engine.peek.mockResolvedValue(null);
+        fake.engine.lookupFresh.mockImplementation(async (path) => (path === PUNKTE_PATH ? { text: null, unknown: true } : fake.read(path)));
+      },
     ],
     [
       'the list can not be written',
@@ -1493,7 +1499,7 @@ describe('the same tick in the list of open points', () => {
     const before = { ...fake.files };
     const host = await mountBriefing(fake);
     tick(host, LISTED);
-    await vi.waitFor(() => expect(fake.listReads()).toBe(1));
+    await vi.waitFor(() => expect(fake.listReads()).toContain('lookupFresh'));
     await settled(host);
     await effectsFlushed();
     expect(fake.files).toEqual({ ...before, [PATH]: ticked(briefing) });
@@ -1506,9 +1512,13 @@ describe('the same tick in the list of open points', () => {
     const host = await mountBriefing(fake);
     // Das erste Lesen der Liste dauert, das zweite nicht: Überholte der zweite Tipp den ersten, bliebe der Haken in der Liste stehen.
     const gate = deferred();
+    let first = true;
     fake.engine.lookupFresh.mockImplementation(async (path) => {
       const answer = await fake.read(path);
-      if (path === PUNKTE_PATH && fake.listReads() === 1) await gate.promise;
+      if (path === PUNKTE_PATH && first) {
+        first = false;
+        await gate.promise;
+      }
       return answer;
     });
     tick(host, LISTED);
@@ -1527,7 +1537,7 @@ describe('the same tick in the list of open points', () => {
     const host = await mountBriefing(fake);
     fake.engine.lookupFresh.mockImplementation((path) => (path === PUNKTE_PATH ? new Promise<Answer>(() => undefined) : fake.read(path)));
     tick(host, LISTED);
-    await vi.waitFor(() => expect(fake.listReads()).toBe(1)); // die Liste antwortet nie
+    await vi.waitFor(() => expect(fake.listReads()).toContain('lookupFresh')); // die Liste antwortet nie
     await settled(host);
     tick(host, UNLISTED);
     await vi.waitFor(() => expect(fake.files[PATH]).toBe(briefing.replaceAll('- [ ]', '- [x]')));
@@ -1548,7 +1558,7 @@ describe('the same tick in the list of open points', () => {
     await vi.waitFor(() => expect(polite(host).textContent).toBe(STALE_NOTICE));
     await settled(host);
     await effectsFlushed();
-    expect(fake.listReads()).toBe(0);
+    expect(fake.listReads()).toEqual([]);
     expect(fake.files[PUNKTE_PATH]).toBe(LISTE);
   });
 
@@ -1558,6 +1568,6 @@ describe('the same tick in the list of open points', () => {
     await spiegleInsBriefing(fake.as, DAY, '5e6f7a8b', true);
     await vi.waitFor(() => expect(box(host, LISTED)!.checked).toBe(true));
     await effectsFlushed();
-    expect(fake.listReads()).toBe(0);
+    expect(fake.listReads()).toEqual([]);
   });
 });

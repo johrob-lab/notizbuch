@@ -1,13 +1,19 @@
-import { expect, test, vi } from 'vitest';
+import { h, render, type ComponentChild } from 'preact';
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { appendErgaenzung } from '../../src/lib/dailyNote';
 import { PUNKTE_PATH } from '../../src/lib/filenames';
 import { setzePunkt } from '../../src/lib/punkte';
+import type { SyncEngine } from '../../src/sync/engine';
+import { BriefingCard } from '../../src/ui/BriefingCard';
 import { onNoteWrite } from '../../src/ui/noteQueue';
 import { setzeInListe, spiegleInsBriefing } from '../../src/ui/punkteSpiegel';
-import { LISTE } from './punkteHelpers';
-import { setupHarness } from './syncHelpers';
+import { useVaultText } from '../../src/ui/useVaultText';
+import { LISTE, NEU_GESCHRIEBEN } from './punkteHelpers';
+import { setupHarness, type FakeClient, type Harness } from './syncHelpers';
 
 // Ein Haken gilt in der Liste der offenen Punkte und im Briefing. Hier die beiden Funktionen mit einer erfundenen Engine, die Dateien im
-// Speicher hält, zuletzt einmal mit der echten. Den Weg aus der Karte prüft briefingCard.test.ts. Alles ist erfunden.
+// Speicher hält, danach mit der echten und offenen Ansichten. Den Weg aus der Karte prüft briefingCard.test.ts. Alles ist erfunden.
 
 const TAG = '2027-01-04';
 const NOTIZ_PFAD = '05 Daily Notes/2027-01-04.md';
@@ -31,6 +37,7 @@ function falscheEngine() {
   const dateien: Record<string, string> = { [PUNKTE_PATH]: LISTE, [NOTIZ_PFAD]: NOTIZ };
   const engine = {
     readOnly: false,
+    peek: vi.fn(async (path: string): Promise<string | null> => dateien[path] ?? null),
     lookupFresh: vi.fn(async (path: string): Promise<Antwort> => ({ text: dateien[path] ?? null, unknown: false })),
     write: vi.fn(async (path: string, text: string, _kind: 'md' | 'svg'): Promise<void> => {
       dateien[path] = text;
@@ -74,8 +81,22 @@ test('a point that already stands like that is not written again', async () => {
 const HINDERNISSE: [string, 'nichts' | 'fehler', (f: ReturnType<typeof falscheEngine>, path: string) => void][] = [
   ['the file is missing', 'nichts', (f, path) => void delete f.dateien[path]],
   ['the point is not in it', 'nichts', (f, path) => void (f.dateien[path] = f.dateien[path].replace('punkt:5e6f7a8b', 'punkt:ffffffff'))],
-  ['there is no network and no copy', 'fehler', (f) => void f.engine.lookupFresh.mockResolvedValue({ text: null, unknown: true })],
-  ['it can not be read', 'fehler', (f) => void f.engine.lookupFresh.mockRejectedValue(new TypeError('kein UTF-8'))],
+  [
+    'there is no network and no copy',
+    'fehler',
+    (f) => {
+      f.engine.peek.mockResolvedValue(null);
+      f.engine.lookupFresh.mockResolvedValue({ text: null, unknown: true });
+    },
+  ],
+  [
+    'it can not be read',
+    'fehler',
+    (f) => {
+      f.engine.peek.mockRejectedValue(new TypeError('kein UTF-8'));
+      f.engine.lookupFresh.mockRejectedValue(new TypeError('kein UTF-8'));
+    },
+  ],
   ['it can not be written', 'fehler', (f) => void f.engine.write.mockRejectedValue(new Error('nicht zu vereinen'))],
   ['the window only reads', 'fehler', (f) => void (f.engine.readOnly = true)],
 ];
@@ -110,6 +131,26 @@ test('changes right after each other reach the list in their order, each from th
   expect(dateien[PUNKTE_PATH]).toBe(LISTE.replace('- [ ] Plan B', '- [x] Plan B'));
 });
 
+// Einen neueren Stand, den `lookupFresh` von GitHub holt, meldet die Engine nicht: Eine offene Ansicht erfährt ihn nur von hier.
+test.each([
+  ['geschrieben', '5e6f7a8b', false],
+  ['nichts', 'ffffffff', false],
+  ['fehler', '5e6f7a8b', true],
+] as const)('something new that came with the read is told once, also when the answer is %s', async (ergebnis, id, schreibenScheitert) => {
+  const { engine, gemeldet } = falscheEngine(); // auf dem Gerät liegt noch LISTE
+  engine.lookupFresh.mockResolvedValue({ text: NEU_GESCHRIEBEN, unknown: false });
+  if (schreibenScheitert) engine.write.mockRejectedValue(new Error('nicht zu vereinen'));
+  expect(await setzeInListe(engine, id, { erledigt: true })).toBe(ergebnis);
+  expect(gemeldet).toEqual([PUNKTE_PATH]);
+});
+
+test('the same tick twice right after each other is told once: the second starts from what the first wrote', async () => {
+  const { engine, gemeldet } = falscheEngine();
+  const beide = [setzeInListe(engine, '5e6f7a8b', { erledigt: true }), setzeInListe(engine, '5e6f7a8b', { erledigt: true })];
+  expect(await Promise.all(beide)).toEqual(['geschrieben', 'nichts']);
+  expect(gemeldet).toEqual([PUNKTE_PATH]);
+});
+
 test('the write follows the read at once, nobody else gets a turn in between', async () => {
   const dateien: Record<string, string> = { [PUNKTE_PATH]: LISTE, [NOTIZ_PFAD]: NOTIZ };
   // Liest jemand anderes die Datei neu, bevor geschrieben ist, gilt für die Engine dessen Stand als Ausgangspunkt, und was die Routine
@@ -118,6 +159,7 @@ test('the write follows the read at once, nobody else gets a turn in between', a
   const beimSchreiben: boolean[] = [];
   const engine = {
     readOnly: false,
+    peek: async (path: string) => dateien[path],
     lookupFresh(path: string): Promise<Antwort> {
       dazwischen = false;
       const antwort = Promise.resolve({ text: dateien[path], unknown: false });
@@ -134,23 +176,106 @@ test('the write follows the read at once, nobody else gets a turn in between', a
   expect(beimSchreiben).toEqual([false, false]);
 });
 
-test('with the real engine a tick made offline goes up later, and a file that is not there never appears', async () => {
-  const h = await setupHarness();
-  try {
-    expect(await setzeInListe(h.e, '5e6f7a8b', { erledigt: true })).toBe('nichts'); // die Routine hat noch keine Liste geschrieben
-    h.fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
-    await h.e.read(PUNKTE_PATH);
-    h.fake.offline = true;
-    expect(await setzeInListe(h.e, '5e6f7a8b', { erledigt: true })).toBe('geschrieben');
-    await spiegleInsBriefing(h.e, TAG, '5e6f7a8b', true); // die Notiz liegt nicht auf dem Gerät, und das Netz fehlt
-    h.fake.offline = false;
-    await spiegleInsBriefing(h.e, TAG, '5e6f7a8b', true); // auf GitHub gibt es sie auch nicht
-    await h.e.flush();
-    expect(Object.keys(h.fake.files)).toEqual([PUNKTE_PATH]);
-    expect(h.fake.files[PUNKTE_PATH].text).toBe(setzePunkt(LISTE, '5e6f7a8b', { erledigt: true }));
-    h.e.close(); // die App hat die Engine ersetzt
-    expect(await setzeInListe(h.e, '5e6f7a8b', { erledigt: false })).toBe('fehler');
-  } finally {
-    await h.dispose();
+// ---------- Mit der echten Engine ----------
+
+/** Eine offene Ansicht der Liste, sie liest mit `useVaultText`. */
+function OffeneListe({ engine }: { engine: SyncEngine }) {
+  const text = useVaultText(engine, PUNKTE_PATH, { ohneNetz: true });
+  return h('pre', null, typeof text === 'string' ? text : '');
+}
+
+describe('with the real engine', () => {
+  let harness: Harness;
+  let fake: FakeClient;
+  let e: SyncEngine;
+  const hosts: HTMLElement[] = [];
+
+  beforeEach(async () => {
+    harness = await setupHarness();
+    ({ fake, e } = harness);
+  });
+  afterEach(async () => {
+    for (const host of hosts.splice(0)) {
+      act(() => render(null, host));
+      host.remove();
+    }
+    await harness.dispose();
+  });
+
+  /**
+   * Öffnet eine Ansicht und wartet, bis sie `text` zeigt. Auf- und abgebaut wird in `act`: Die Uhr ist hier unecht, und ein Effekt, der
+   * beim Aufräumen noch auf sie wartet, käme nie dran. Preact ließe danach auch in den nächsten Tests keinen mehr laufen.
+   */
+  async function oeffne(ansicht: ComponentChild, text: string): Promise<HTMLElement> {
+    const host = document.createElement('div');
+    document.body.append(host);
+    hosts.push(host);
+    act(() => render(ansicht, host));
+    await vi.waitFor(() => expect(host.textContent).toContain(text));
+    return host;
   }
+
+  /** So alt ist der letzte Blick auf jede Datei danach, dass `lookupFresh` wieder bei GitHub nachsieht. */
+  const spaeter = () => vi.setSystemTime(Date.now() + 31_000);
+
+  /** Ein anderes Gerät oder die Routine schreibt die Datei. Die nächste Abfrage findet sie unter den geänderten. */
+  function schreibtDort(path: string, text: string): void {
+    fake.files[path] = { text, sha: 's2' };
+    fake.head = 'h1';
+    fake.changes = [path];
+    spaeter();
+  }
+
+  test('a tick made offline goes up later, and a file that is not there never appears', async () => {
+    expect(await setzeInListe(e, '5e6f7a8b', { erledigt: true })).toBe('nichts'); // die Routine hat noch keine Liste geschrieben
+    fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+    await e.read(PUNKTE_PATH);
+    fake.offline = true;
+    expect(await setzeInListe(e, '5e6f7a8b', { erledigt: true })).toBe('geschrieben');
+    await spiegleInsBriefing(e, TAG, '5e6f7a8b', true); // die Notiz liegt nicht auf dem Gerät, und das Netz fehlt
+    fake.offline = false;
+    await spiegleInsBriefing(e, TAG, '5e6f7a8b', true); // auf GitHub gibt es sie auch nicht
+    await e.flush();
+    expect(Object.keys(fake.files)).toEqual([PUNKTE_PATH]);
+    expect(fake.files[PUNKTE_PATH].text).toBe(setzePunkt(LISTE, '5e6f7a8b', { erledigt: true }));
+    e.close(); // die App hat die Engine ersetzt
+    expect(await setzeInListe(e, '5e6f7a8b', { erledigt: false })).toBe('fehler');
+  });
+
+  test('the open card shows what another device added to the note, also when the briefing does not have the point', async () => {
+    fake.files[NOTIZ_PFAD] = { text: NOTIZ, sha: 's1' };
+    await e.pollRemote();
+    const karte = await oeffne(h(BriefingCard, { engine: e, day: TAG }), 'Dach messen');
+    schreibtDort(NOTIZ_PFAD, appendErgaenzung(NOTIZ, 'Vom anderen Gerät', false));
+    await spiegleInsBriefing(e, TAG, 'ffffffff', true);
+    expect(await harness.store.count('outbox')).toBe(0); // es gab nichts zu schreiben
+    await e.pollRemote();
+    expect(harness.remoteChanges).toEqual([]); // die Abfrage sagt nichts mehr: Die Kopie ist schon die neue
+    await vi.waitFor(() => expect(karte.textContent).toContain('Vom anderen Gerät'));
+  });
+
+  test('the open list shows what the routine wrote, also when the point is no longer in it', async () => {
+    fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+    await e.pollRemote();
+    const liste = await oeffne(h(OffeneListe, { engine: e }), 'Dach messen');
+    schreibtDort(PUNKTE_PATH, NEU_GESCHRIEBEN);
+    expect(await setzeInListe(e, '9c0d1e2f', { erledigt: false })).toBe('nichts'); // „Dach messen“ ist inzwischen weg
+    await e.pollRemote();
+    expect(harness.remoteChanges).toEqual([]);
+    await vi.waitFor(() => expect(liste.textContent).toBe(NEU_GESCHRIEBEN));
+  });
+
+  test('without anything new nobody hears of a tick that changes nothing, although GitHub was asked', async () => {
+    fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+    fake.files[NOTIZ_PFAD] = { text: NOTIZ, sha: 's1' };
+    await e.read(PUNKTE_PATH);
+    await e.read(NOTIZ_PFAD);
+    const gemeldet: string[] = [];
+    onNoteWrite(e, (path) => gemeldet.push(path));
+    spaeter();
+    expect(await setzeInListe(e, 'ffffffff', { erledigt: true })).toBe('nichts');
+    await spiegleInsBriefing(e, TAG, 'ffffffff', true);
+    expect(fake.count('get')).toBe(4); // je einmal beim Öffnen und einmal vor dem Ändern
+    expect(gemeldet).toEqual([]);
+  });
 });
