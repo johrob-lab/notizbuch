@@ -2,7 +2,7 @@ import { changeMarker } from './briefingEdit';
 import { parseItem, parseSections, splitMarkers, visibleText } from './dailyNote';
 import { addDays, isValidDay, type Day } from './dates';
 import { ROT_CLOSE, ROT_OPEN } from './markdown';
-import { plain } from './prioritaeten';
+import { ohneWikilinks } from './prioritaeten';
 
 // Die Liste der offenen Punkte, die die Routine schreibt: lesen, Kästchen und `bleibt` ändern, zwei Fassungen zusammenführen.
 // Alles andere an der Liste bleibt Byte für Byte. Ein Punkt ist eine Zeile mit Kästchen und der Kennung `punkt:` in ihrem
@@ -56,11 +56,21 @@ export function punktOf(line: string): string | null {
   return words && valueOf(words, 'punkt');
 }
 
-/** Der Text ohne Auszeichnung: Rot, Gelb und Fett verlieren ihre Zeichen, Links werden ihr Text. */
+// `[Text](Ziel)`, auch mit einem Klammerpaar im Ziel.
+const LINK = /\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/g;
+
+/**
+ * Der Text ohne Auszeichnung: Links werden ihr Text, Rot, Gelb und paariges `**` verlieren ihre Zeichen. Alles andere bleibt,
+ * wie es dasteht, auch `__` und einzelne Sterne (Dateinamen wie `Plan__2027.xlsx`).
+ */
 function ohneAuszeichnung(text: string): string {
   const ohneRot = text.split(ROT_OPEN).join('').split(ROT_CLOSE).join('');
-  // Gelb wie im Renderer: `a == b == c` ist keins.
-  return plain(ohneRot.replace(/==(?=[^\s=])(.*?[^\s=])==/g, '$1'));
+  // Gelb wie im Renderer: `a == b == c` ist keins. Fett ebenso.
+  return ohneWikilinks(ohneRot)
+    .replace(LINK, '$1')
+    .replace(/==(?=[^\s=])(.*?[^\s=])==/g, '$1')
+    .replace(/\*\*(?=[^\s*])(.*?[^\s*])\*\*/g, '$1')
+    .trim();
 }
 
 /**
@@ -189,6 +199,8 @@ export function mergePunkte(base: string | null, ours: string, theirs: string): 
     const stand: PunktStand = {};
     if (now.erledigt !== then.erledigt) stand.erledigt = now.erledigt;
     if (now.bleibt !== then.bleibt) stand.bleibt = now.bleibt;
+    // Nichts geändert: `setzePunkt` zerlegt den ganzen Text, bei vielen Punkten dauert das spürbar.
+    if (stand.erledigt === undefined && stand.bleibt === undefined) continue;
     merged = setzePunkt(merged, id, stand) ?? merged;
   }
   return merged;

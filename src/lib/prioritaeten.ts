@@ -11,13 +11,18 @@ const ANY_HEADING = /^\ufeff?(#{1,6})[ \t]+(\S.*?)\s*$/;
 const TABLE_SEPARATOR = /^[|:\s-]*-[|:\s-]*$/;
 const WIKILINK = /\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g;
 
+/** Wikilinks als ihr Text: `[[ziel|anzeige]]` wird `anzeige` (leere Anzeige: `ziel`), `[[ziel]]` wird `ziel`. */
+export function ohneWikilinks(text: string): string {
+  return text.replace(WIKILINK, (_all, target: string, label?: string) => label || target);
+}
+
 /**
  * Eine Zeile als schlichter Text: `[[ziel|anzeige]]` wird `anzeige` (leere Anzeige: `ziel`), `[[ziel]]` wird `ziel`,
  * Fettschrift (`**` und `__`) verliert ihre Zeichen. Eine Tabellenzeile (beginnt mit `|`) wird zu ihren nicht leeren Zellen,
  * getrennt durch " · ". Trennzeilen von Tabellen ergeben einen leeren Text.
  */
 export function plain(text: string): string {
-  let t = text.replace(WIKILINK, (_all, target: string, label?: string) => label || target).replace(/\*\*|__/g, '');
+  let t = ohneWikilinks(text).replace(/\*\*|__/g, '');
   const trimmed = t.trim();
   if (trimmed.startsWith('|')) {
     if (TABLE_SEPARATOR.test(trimmed)) return '';

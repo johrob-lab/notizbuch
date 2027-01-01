@@ -160,3 +160,40 @@ test('old means more than 30 days', () => {
   ));
   expect(gefiltert(liste, 'alt', '2027-01-04')[0].punkte.map((p) => p.id)).toEqual(['bbbbbbbb']);
 });
+
+// ---------- Nachgezogen ----------
+
+test('underscores, single stars and other characters stay, only paired bold goes, links show their text', () => {
+  expect(erster(thema('- [ ] Plan__2027__neu.xlsx und 2 ** 3, __so__ (22.12.) %%punkt:aaaaaaaa quelle:[[2026-12-22]]%%')).text).toBe('Plan__2027__neu.xlsx und 2 ** 3, __so__');
+  expect(erster(thema('- [ ] **Liste** in [der Ablage](https://beispiel.invalid/a_(b)) und [[Notiz]] (22.12.) %%punkt:aaaaaaaa quelle:[[2026-12-22]]%%')).text).toBe('Liste in der Ablage und Notiz');
+  expect(erster(thema('- [ ] |a| [offen] (b) (22.12.) %%punkt:aaaaaaaa quelle:[[2026-12-22]]%%')).text).toBe('|a| [offen] (b)');
+});
+
+test('the merge also takes bleibt away again', () => {
+  const base = setzePunkt(LISTE, '5e6f7a8b', { bleibt: true })!;
+  const theirs = setzePunkt(NEU_GESCHRIEBEN, '5e6f7a8b', { bleibt: true })!;
+  expect(mergePunkte(base, LISTE, theirs)).toBe(NEU_GESCHRIEBEN);
+});
+
+test('bleibt goes into the marker with punkt:, not into the first one', () => {
+  const md = '- [ ] Muster %%ob:ab12%% %%punkt:aaaaaaaa%%\n';
+  expect(setzePunkt(md, 'aaaaaaaa', { bleibt: true })).toBe('- [ ] Muster %%ob:ab12%% %%punkt:aaaaaaaa bleibt%%\n');
+});
+
+test('a capital X counts as ticked, when reading and when merging', () => {
+  const gross = LISTE.replace('- [ ] Liste A', '- [X] Liste A');
+  expect(parsePunkte(gross).abschnitte[1].punkte[0].erledigt).toBe(true);
+  expect(mergePunkte(LISTE, gross, NEU_GESCHRIEBEN)).toBe(setzePunkt(NEU_GESCHRIEBEN, '5e6f7a8b', { erledigt: true }));
+  // Von [X] zu [x] ist keine Änderung.
+  expect(mergePunkte(gross, gross.replace('[X]', '[x]'), NEU_GESCHRIEBEN)).toBe(NEU_GESCHRIEBEN);
+});
+
+test('the first line with the id that has a box is changed', () => {
+  const md = '- ohne %%punkt:aaaaaaaa%%\n- [ ] eins %%punkt:aaaaaaaa%%\n- [ ] zwei %%punkt:aaaaaaaa%%\n';
+  expect(setzePunkt(md, 'aaaaaaaa', { erledigt: true })).toBe(md.replace('[ ] eins', '[x] eins'));
+});
+
+test('a topic with a comma stays whole', () => {
+  const md = '## Vermutlich erledigt\n- [ ] Muster (25.11., Musterfoto, Nachtrag) %%punkt:aaaaaaaa quelle:[[2026-11-25]]%%\n';
+  expect(erster(md).thema).toBe('Musterfoto, Nachtrag');
+});
