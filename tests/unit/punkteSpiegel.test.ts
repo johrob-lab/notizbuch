@@ -10,7 +10,7 @@ import { onNoteWrite } from '../../src/ui/noteQueue';
 import { setzeInListe, spiegleInsBriefing } from '../../src/ui/punkteSpiegel';
 import { useVaultText } from '../../src/ui/useVaultText';
 import { LISTE, NEU_GESCHRIEBEN } from './punkteHelpers';
-import { setupHarness, type FakeClient, type Harness } from './syncHelpers';
+import { setupHarness, until, type FakeClient, type Harness } from './syncHelpers';
 
 // Ein Haken gilt in der Liste der offenen Punkte und im Briefing. Hier die beiden Funktionen mit einer erfundenen Engine, die Dateien im
 // Speicher hält, danach mit der echten und offenen Ansichten. Den Weg aus der Karte prüft briefingCard.test.ts. Alles ist erfunden.
@@ -151,6 +151,32 @@ test('the same tick twice right after each other is told once: the second starts
   expect(gemeldet).toEqual([PUNKTE_PATH]);
 });
 
+// Nur die Kennung im Marker zählt: Eine längere, die gleich beginnt, ist eine andere, und im Text ist es nur Text.
+test.each([
+  ['without the id', ''],
+  ['with a longer id that begins the same', '- [ ] Anderer Punkt %%punkt:ffffffff0%%\n'],
+  ['with the id only in the text', '- [ ] Notiz zu punkt:ffffffff %%ob:ef56%%\n'],
+])('a briefing on the device %s is left alone: GitHub is not asked, and nobody hears anything', async (_fall, zeile) => {
+  const { engine, dateien, gemeldet } = falscheEngine();
+  dateien[NOTIZ_PFAD] = NOTIZ + zeile;
+  // Auf GitHub liegt schon ein neueres Briefing mit dem Punkt. Dort fehlt ihm dann der Haken: Der Routine genügt der in der Liste.
+  engine.lookupFresh.mockResolvedValue({ text: `${NOTIZ}- [ ] Neuer Punkt %%punkt:ffffffff%%\n`, unknown: false });
+  await spiegleInsBriefing(engine, TAG, 'ffffffff', true);
+  expect(engine.lookupFresh).not.toHaveBeenCalled();
+  expect(engine.write).not.toHaveBeenCalled();
+  expect(gemeldet).toEqual([]);
+});
+
+test('a view that throws when it is told changes nothing about the tick, and nothing is thrown', async () => {
+  const { engine, dateien } = falscheEngine();
+  onNoteWrite(engine, () => {
+    throw new Error('Ansicht kaputt');
+  });
+  expect(await setzeInListe(engine, '5e6f7a8b', { erledigt: true })).toBe('geschrieben');
+  expect(await spiegleInsBriefing(engine, TAG, '5e6f7a8b', true)).toBeUndefined();
+  expect(dateien).toEqual({ [PUNKTE_PATH]: LISTE.replace('- [ ] Liste A', '- [x] Liste A'), [NOTIZ_PFAD]: NOTIZ.replace('- [ ] Liste A', '- [x] Liste A') });
+});
+
 test('the write follows the read at once, nobody else gets a turn in between', async () => {
   const dateien: Record<string, string> = { [PUNKTE_PATH]: LISTE, [NOTIZ_PFAD]: NOTIZ };
   // Liest jemand anderes die Datei neu, bevor geschrieben ist, gilt für die Engine dessen Stand als Ausgangspunkt, und was die Routine
@@ -242,16 +268,52 @@ describe('with the real engine', () => {
     expect(await setzeInListe(e, '5e6f7a8b', { erledigt: false })).toBe('fehler');
   });
 
-  test('the open card shows what another device added to the note, also when the briefing does not have the point', async () => {
+  test('the open card shows what another device added to the note, also when the point already stands like that', async () => {
+    fake.files[NOTIZ_PFAD] = { text: NOTIZ, sha: 's1' };
+    await e.pollRemote();
+    const karte = await oeffne(h(BriefingCard, { engine: e, day: TAG }), 'Dach messen');
+    schreibtDort(NOTIZ_PFAD, appendErgaenzung(NOTIZ, 'Vom anderen Gerät', false));
+    // Der Punkt steht im Briefing und hat schon keinen Haken. Mit einem, den es nicht hat, ginge es hier nicht mehr: Dann fragt der
+    // Spiegel GitHub gar nicht erst und bringt auch nichts Neues mit (siehe den nächsten Test).
+    await spiegleInsBriefing(e, TAG, '5e6f7a8b', false);
+    expect(await harness.store.count('outbox')).toBe(0); // es gab nichts zu schreiben
+    await e.pollRemote();
+    expect(harness.remoteChanges).toEqual([]); // die Abfrage sagt nichts mehr: Die Kopie ist schon die neue
+    await vi.waitFor(() => expect(karte.textContent).toContain('Vom anderen Gerät'));
+  });
+
+  test('a point the briefing does not have leaves the note alone, and what is new there comes with the next poll', async () => {
     fake.files[NOTIZ_PFAD] = { text: NOTIZ, sha: 's1' };
     await e.pollRemote();
     const karte = await oeffne(h(BriefingCard, { engine: e, day: TAG }), 'Dach messen');
     schreibtDort(NOTIZ_PFAD, appendErgaenzung(NOTIZ, 'Vom anderen Gerät', false));
     await spiegleInsBriefing(e, TAG, 'ffffffff', true);
-    expect(await harness.store.count('outbox')).toBe(0); // es gab nichts zu schreiben
+    expect((await harness.store.get('files', NOTIZ_PFAD))?.text).toBe(NOTIZ);
     await e.pollRemote();
-    expect(harness.remoteChanges).toEqual([]); // die Abfrage sagt nichts mehr: Die Kopie ist schon die neue
+    expect(harness.remoteChanges).toEqual([[NOTIZ_PFAD]]); // die Kopie war noch die alte, darum meldet es die Abfrage
     await vi.waitFor(() => expect(karte.textContent).toContain('Vom anderen Gerät'));
+  });
+
+  test('ten ticks at points the briefing does not have hold up nothing: with a hanging network a tick in the card is stored after 2 s', async () => {
+    fake.files[NOTIZ_PFAD] = { text: NOTIZ, sha: 's1' };
+    const karte = await oeffne(h(BriefingCard, { engine: e, day: TAG }), 'Muster anrufen');
+    spaeter();
+    fake.hang.add('get'); // GitHub antwortet nicht mehr
+    const anfragen = () => fake.log.filter((zeile) => zeile === `get ${NOTIZ_PFAD}`).length;
+    const davor = anfragen();
+    for (let i = 0; i < 10; i++) void spiegleInsBriefing(e, TAG, `0000000${i}`, true);
+    karte.querySelector('input[aria-label="Muster anrufen"]')!.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => anfragen() > davor, 'die Frage nach dem neuesten Stand');
+    await vi.advanceTimersByTimeAsync(2_000); // so lange wartet ein Haken in der Karte selbst auf GitHub
+    await until(async () => (await harness.store.get('outbox', NOTIZ_PFAD)) !== undefined, 'der Haken in der Notiz');
+    expect((await harness.store.get('outbox', NOTIZ_PFAD))?.text).toBe(NOTIZ.replace('- [ ] Muster', '- [x] Muster'));
+    expect(anfragen() - davor).toBe(1); // die für den Haken in der Karte, keine für die zehn
+  });
+
+  test('a note that is not on the device yet is still fetched for the tick', async () => {
+    fake.files[NOTIZ_PFAD] = { text: NOTIZ, sha: 's1' };
+    await spiegleInsBriefing(e, TAG, '5e6f7a8b', true);
+    expect((await harness.store.get('outbox', NOTIZ_PFAD))?.text).toBe(NOTIZ.replace('- [ ] Liste A', '- [x] Liste A'));
   });
 
   test('the open list shows what the routine wrote, also when the point is no longer in it', async () => {
@@ -274,7 +336,8 @@ describe('with the real engine', () => {
     onNoteWrite(e, (path) => gemeldet.push(path));
     spaeter();
     expect(await setzeInListe(e, 'ffffffff', { erledigt: true })).toBe('nichts');
-    await spiegleInsBriefing(e, TAG, 'ffffffff', true);
+    // Im Briefing ein Punkt, der dort steht und schon keinen Haken hat: Nach einem, den es nicht hat, fragt der Spiegel nicht mehr.
+    await spiegleInsBriefing(e, TAG, '5e6f7a8b', false);
     expect(fake.count('get')).toBe(4); // je einmal beim Öffnen und einmal vor dem Ändern
     expect(gemeldet).toEqual([]);
   });
