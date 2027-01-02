@@ -560,6 +560,23 @@ test('a tick made elsewhere in the app shows in the open list', async () => {
   expect(kaestchen(host, 'Muster am Mo 14.12. zusagen').checked).toBe(true);
 });
 
+test('a tick goes into the briefing named by the list it was written to, not by the one still on the screen', async () => {
+  // Am Morgen steht noch die Liste von gestern Abend da. Der erste Haken holt die neue, und die nennt schon das Briefing von heute.
+  const GESTERN_PFAD = '05 Daily Notes/2027-01-03.md';
+  const vonGestern = LISTE.replace('2027-01-04T07:15 briefing:2027-01-04', '2027-01-03T19:00 briefing:2027-01-03');
+  const { engine, dateien, as } = falscheEngine({ [PUNKTE_PATH]: vonGestern, [GESTERN_PFAD]: NOTIZ, [NOTIZ_PFAD]: NOTIZ });
+  const host = await mount(as);
+  engine.lookupFresh.mockImplementationOnce(async (path) => {
+    dateien[path] = LISTE;
+    return { text: LISTE, unknown: false };
+  });
+  klappe(host, 'Musterplanung');
+  tippe(host, 'Liste A einspielen');
+  for (let i = 0; i < 5; i++) await weiter();
+  const mitHaken = (text: string) => text.replace('- [ ] Liste A', '- [x] Liste A');
+  expect(dateien).toEqual({ [PUNKTE_PATH]: mitHaken(LISTE), [GESTERN_PFAD]: NOTIZ, [NOTIZ_PFAD]: mitHaken(NOTIZ) });
+});
+
 // ---------- Bleibt offen und Zuletzt abgehakt ----------
 
 test('Bleibt offen is pressed at once, says where the point goes, is written as a word, and a second tap takes it back', async () => {

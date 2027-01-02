@@ -4,7 +4,7 @@ import { parsePunkte, type PunkteListe, type PunktStand } from '../lib/punkte';
 import type { SyncEngine } from '../sync/engine';
 import type { Meldung } from './KartenHinweise';
 import { lastAnswer } from './lastAnswers';
-import { setzeInListe, spiegleInsBriefing } from './punkteSpiegel';
+import { setzeAusDerListe } from './punkteSpiegel';
 import { FAILED } from './texts';
 import { OHNE_NETZ, UNLESBAR, useVaultText } from './useVaultText';
 
@@ -60,13 +60,12 @@ export function usePunkte(engine: SyncEngine): { stand: Stand; gelesen: PunkteLi
     return () => clearTimeout(timer);
   }, [fehler]);
 
-  const briefing = gelesen?.briefing ?? null;
   const setze = useCallback(
     (id: string, neu: PunktStand) => {
       const tipp: Tipp = { id, neu };
       setFehler(null);
       setTipps((jetzt) => [...jetzt, tipp]);
-      void setzeInListe(engine, id, neu).then((ergebnis) => {
+      void setzeAusDerListe(engine, id, neu).then((ergebnis) => {
         if (ergebnis === 'fehler') {
           setTipps((jetzt) => jetzt.filter((anderer) => anderer !== tipp));
           setFehler({ text: FAILED });
@@ -74,10 +73,9 @@ export function usePunkte(engine: SyncEngine): { stand: Stand; gelesen: PunkteLi
         }
         // An der Anzeige ändert das nichts, darum wird nicht neu gezeichnet.
         tipp.fertigBei = lastAnswer(engine, PUNKTE_PATH) ?? null;
-        if (neu.erledigt !== undefined && briefing !== null) void spiegleInsBriefing(engine, briefing, id, neu.erledigt);
       });
     },
-    [engine, briefing],
+    [engine],
   );
 
   const stand = useMemo<Stand>(() => {

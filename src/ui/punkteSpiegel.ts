@@ -1,6 +1,6 @@
 import type { Day } from '../lib/dates';
 import { dailyNotePath, PUNKTE_PATH } from '../lib/filenames';
-import { punktOf, setzePunkt, type PunktStand } from '../lib/punkte';
+import { parsePunkte, punktOf, setzePunkt, type PunktStand } from '../lib/punkte';
 import type { SyncEngine } from '../sync/engine';
 import { announceNoteWrite, noteQueue } from './noteQueue';
 
@@ -12,6 +12,9 @@ import { announceNoteWrite, noteQueue } from './noteQueue';
 type Ziel = Pick<SyncEngine, 'peek' | 'lookupFresh' | 'write' | 'readOnly'>;
 /** `nichts`: Datei oder Punkt fehlt, oder er steht schon so. `fehler`: Es ließ sich nicht lesen oder nicht schreiben. */
 type Ergebnis = 'geschrieben' | 'nichts' | 'fehler';
+/** Wie es ausging, und die Fassung der Datei, die danach gilt. `null`: Es gibt sie nicht, oder es war ein Fehler. */
+type Ausgang = { ergebnis: Ergebnis; text: string | null };
+const FEHLER: Ausgang = { ergebnis: 'fehler', text: null };
 
 /**
  * Setzt den Stand eines Punkts in der Datei `path`, in ihrer Warteschlange (so gelten die Aufrufe in ihrer Reihenfolge) und vom
@@ -25,24 +28,24 @@ type Ergebnis = 'geschrieben' | 'nichts' | 'fehler';
  * auch nicht mehr, weil die Kopie dann schon stimmt. Was vorher auf dem Gerät lag, sagt `peek`. Lag dort nichts, holt schon `peek` die
  * Datei, und das gilt nicht als neu. Ohne Neues bleibt es still, sonst läsen offene Ansichten umsonst neu.
  */
-async function setze(engine: Ziel, path: string, id: string, stand: PunktStand, lohnt: (kopie: string) => boolean = () => true): Promise<Ergebnis> {
-  if (engine.readOnly) return 'fehler';
+async function setze(engine: Ziel, path: string, id: string, stand: PunktStand, lohnt: (kopie: string) => boolean = () => true): Promise<Ausgang> {
+  if (engine.readOnly) return FEHLER;
   let neues = false;
   try {
-    return await noteQueue(engine, path)(async (): Promise<Ergebnis> => {
+    return await noteQueue(engine, path)(async (): Promise<Ausgang> => {
       const vorher = await engine.peek(path);
-      if (vorher !== null && !lohnt(vorher)) return 'nichts';
+      if (vorher !== null && !lohnt(vorher)) return { ergebnis: 'nichts', text: vorher };
       const { text, unknown } = await engine.lookupFresh(path);
-      if (unknown) return 'fehler';
+      if (unknown) return FEHLER;
       neues = text !== vorher;
       const neu = text === null ? null : setzePunkt(text, id, stand);
-      if (neu === null) return 'nichts';
+      if (neu === null) return { ergebnis: 'nichts', text };
       await engine.write(path, neu, 'md');
       neues = true;
-      return 'geschrieben';
+      return { ergebnis: 'geschrieben', text: neu };
     });
   } catch {
-    return 'fehler';
+    return FEHLER;
   } finally {
     try {
       if (neues) announceNoteWrite(engine, path);
@@ -53,8 +56,20 @@ async function setze(engine: Ziel, path: string, id: string, stand: PunktStand, 
 }
 
 /** Ändert einen Punkt in der Liste, in ihrer Warteschlange und vom neuesten Stand aus. `nichts`: Es gibt ihn nicht oder er steht schon so. */
-export function setzeInListe(engine: Ziel, id: string, stand: PunktStand): Promise<Ergebnis> {
-  return setze(engine, PUNKTE_PATH, id, stand);
+export async function setzeInListe(engine: Ziel, id: string, stand: PunktStand): Promise<Ergebnis> {
+  return (await setze(engine, PUNKTE_PATH, id, stand)).ergebnis;
+}
+
+/**
+ * Wie `setzeInListe`, für einen Tipp in der Liste selbst: Ein Haken kommt auch ins Briefing. In welches, sagt die Fassung, in die
+ * geschrieben wurde, nicht die, die noch zu sehen ist: Der erste Tipp am Morgen holt oft schon die neue, und die nennt das Briefing von
+ * heute. Die Antwort wartet nicht darauf.
+ */
+export async function setzeAusDerListe(engine: Ziel, id: string, stand: PunktStand): Promise<Ergebnis> {
+  const { ergebnis, text } = await setze(engine, PUNKTE_PATH, id, stand);
+  const briefing = text === null ? null : parsePunkte(text).briefing;
+  if (stand.erledigt !== undefined && briefing !== null) void spiegleInsBriefing(engine, briefing, id, stand.erledigt);
+  return ergebnis;
 }
 
 /**
