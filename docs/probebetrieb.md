@@ -6,17 +6,17 @@ Du brauchst keine Vorkenntnisse. Jeder Schritt sagt, was du antippst und was dan
 
 ## Sammelrunde: alle offenen Proben auf einmal
 
-Hier stehen alle offenen Proben in einer Reihenfolge, damit du sie in einem Zug machen kannst: 3.21, 3.23, 3.25, 3.28 und 3.30 bis 3.38. Die Runde geht über drei Tage, weil manche Proben erst am Abend oder am nächsten Morgen fertig sind. Nimm dafür drei Arbeitstage hintereinander, denn du brauchst jeden Tag den Firmen-PC. Tag 1 dauert etwa zweieinhalb Stunden (davon eine halbe Stunde am Firmen-PC und 10 Minuten am Abend), Tag 2 knapp eine Stunde, Tag 3 etwa 20 Minuten.
+Hier stehen alle offenen Proben in einer Reihenfolge, damit du sie in einem Zug machen kannst: 3.21, 3.23, 3.25, 3.28 und 3.30 bis 3.39. Die Runde geht über drei Tage, weil manche Proben erst am Abend oder am nächsten Morgen fertig sind. Nimm dafür drei Arbeitstage hintereinander, denn du brauchst jeden Tag den Firmen-PC. An Tag 1 brauchst du auch kurz das iPhone. Tag 1 dauert etwa zweidreiviertel Stunden (davon eine halbe Stunde am Firmen-PC und eine Viertelstunde am Abend), Tag 2 knapp eine Stunde, Tag 3 etwa 20 Minuten.
 
 Die Proben selbst stehen unten in Abschnitt 3 und gelten weiter. Die Runde ordnet sie nur. Ein Verweis wie „3.30, Schritte 1 bis 7“ heißt: Mach in Probe 3.30 die Schritte 1 bis 7 so, wie sie dort stehen, und prüf, was dort unter „Erwartet“ steht.
 
-Passt etwas nicht, meldest du es so, wie es am Ende der Proben steht: Mach ein Bildschirmfoto (am iPad obere Taste und eine Lautstärketaste gleichzeitig kurz drücken, am Firmen-PC Windows-Taste, Umschalt und S gleichzeitig drücken, dann ein Rechteck aufziehen) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Probe und den Schritt, die Uhrzeit und, wenn es eine gab, die genaue Meldung auf. Dieser letzte Schritt der Proben fehlt darum in den Verweisen.
+Passt etwas nicht, meldest du es so, wie es am Ende der Proben steht: Mach ein Bildschirmfoto (am iPad obere Taste und eine Lautstärketaste gleichzeitig kurz drücken, am iPhone Seitentaste und Lauter-Taste gleichzeitig kurz drücken, am Firmen-PC Windows-Taste, Umschalt und S gleichzeitig drücken, dann ein Rechteck aufziehen) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Probe und den Schritt, die Uhrzeit und, wenn es eine gab, die genaue Meldung auf. Dieser letzte Schritt der Proben fehlt darum in den Verweisen.
 
 **Vorher**
 
 1. Einen Tag vorher: Schreib Claude „Morgen mache ich die Sammelrunde, bitte Probe-Punkte für 3.28 anlegen.“ Claude legt dann „Probe Fokus Punkt“ in der Tagesnotiz von Tag 1 an und die Probe-Punkte der Besprechung „Probe Tabelle“ wieder in der Tagesnotiz ihres Tages. Gibt es „Probe Tabelle“ nicht mehr, nennt dir Claude Tag und Uhrzeit, und du legst sie an und stellst **Art** auf **Tabelle Arbeitsvorbereitung** wie in 3.27 Schritt 4. Hast du an Tag 1 keine Besprechung, für die Claude Punkte vorbereitet hat, bestell im selben Satz auch Probe-Punkte für 3.37.
-2. Neue Version holen, einmal je Gerät: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm. Am Firmen-PC drückst du in Edge die Taste **F5**. Das ist Schritt 1 von 3.21, 3.23, 3.25 und 3.33 bis 3.38, die Verweise unten sind darum ohne Schritt 1.
-3. Zeitregeln: Mach zwischen 18:45 und 19:15 Uhr nichts aus der Runde, sonst tippt die Abendroutine einen Zwischenstand ab. Mach Tag 1 am iPad und am Firmen-PC bis 18:45 Uhr fertig, denn 3.25, 3.28 und 3.37 räumen vor 19 Uhr auf. 3.21 legt echte Erinnerungen an: Nimm dort nur Abschnitte, die es ruhig geben darf.
+2. Neue Version holen, einmal je Gerät: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm. Mach am iPhone dasselbe, du brauchst es für 3.39. Am Firmen-PC drückst du in Edge die Taste **F5**. Das ist Schritt 1 von 3.21, 3.23, 3.25 und 3.33 bis 3.39, die Verweise unten sind darum ohne Schritt 1.
+3. Zeitregeln: Mach zwischen 18:45 und 19:15 Uhr nichts aus der Runde, sonst tippt die Abendroutine einen Zwischenstand ab. Mach Tag 1 am iPad und am Firmen-PC bis 18:45 Uhr fertig, denn 3.25, 3.28 und 3.37 räumen vor 19 Uhr auf. Mach 3.39 erst nach 07:30 Uhr, vorher fehlt das Morgenbriefing von Tag 1. 3.21 legt echte Erinnerungen an: Nimm dort nur Abschnitte, die es ruhig geben darf.
 
 **Tag 1, iPad**
 
@@ -26,13 +26,14 @@ Die Proben, deren Schrift bis zum Abend oder bis Tag 3 stehen bleiben muss, komm
 2. 3.32, Schritte 1 bis 5.
 3. 3.21, Schritte 2 bis 5. Seit 3.31 öffnet **Sperren** nicht mehr die laufenden Monate, sondern die Planungsmonate oder eine spätere, zuletzt offene Seite. Zu „Jänner und Februar 2027“ blätterst du in Schritt 3 darum mit **‹** zurück.
 4. 3.38, Schritte 2 bis 4, 6 und 7. Schritt 5 kommt an Tag 2, wenn die Sperren aus 3.21 da sind.
-5. 3.30, Schritte 1 bis 7.
-6. 3.33, Schritte 2 bis 7.
-7. 3.36, Schritte 2 bis 11.
-8. 3.37, Schritte 2 bis 7.
-9. 3.35, Schritte 2 bis 11.
-10. 3.23, Schritte 2 bis 10.
-11. 3.28, Schritt 1.
+5. 3.39, Schritte 2 bis 8 (für Schritt 8 brauchst du das iPhone).
+6. 3.30, Schritte 1 bis 7.
+7. 3.33, Schritte 2 bis 7.
+8. 3.36, Schritte 2 bis 11.
+9. 3.37, Schritte 2 bis 7.
+10. 3.35, Schritte 2 bis 11.
+11. 3.23, Schritte 2 bis 10.
+12. 3.28, Schritt 1.
 
 **Tag 1, Firmen-PC**
 
@@ -52,6 +53,7 @@ Nach 19:15 Uhr, wenn die Abendroutine durch ist:
 1. 3.21, Schritt 15, erster Teil: der Blick in Outlook nach Schritt 4.
 2. 3.23, Schritt 11.
 3. 3.23, Schritt 12. Radiere dabei nur die Wörter aus 3.23 weg, die zwei Zeilen aus 3.35 bleiben bis Tag 3 stehen.
+4. 3.39, Schritt 9.
 
 **Morgen 2 und Tag 2**
 
@@ -74,7 +76,7 @@ Tag 2 ist sonst ein normaler Arbeitstag: Schreib wie gewohnt und lass **Prüfen*
 1. Am iPad: 3.35, Schritt 13.
 2. Erst am iPad, dann am Firmen-PC: 3.21, Schritt 16.
 
-Schreib Claude „Sammelrunde durch“ und was nicht gepasst hat.
+Schreib Claude „Sammelrunde durch“ und was nicht gepasst hat. Für 3.39 schreib auf jeden Fall dazu, welche iPadOS-Version dein iPad hat (**Einstellungen → Allgemein → Info → iPadOS-Version**).
 
 ## Diese Wörter kommen vor
 
@@ -805,7 +807,7 @@ Als Fehler gilt:
 
 ### 3.26 Das Notizbuch am iPhone
 
-Neu ist, dass du das Notizbuch auch am iPhone nutzen kannst. Stellst du beim Einrichten oder in den Einstellungen das Gerät auf **iPhone**, zeigt die App eine schmale Ansicht mit drei Reitern unten: **Briefing**, **Termine** und **Suche**. Das **Briefing** zeigt die Karte **Morgenbriefing** eines Tages in voller Breite, mit allem, was sie am iPad kann (abhaken, Stift, Sprechblase zum Antworten, Feld **Ergänzen**). Die Reiter **Termine** und **Suche** sind nur zum Lesen: Die Termine kommen aus dem Vault, die Suche durchsucht eine Kopie deiner Notizen auf dem iPhone, ohne KI und ohne Netz. Am iPhone gibt es kein Mitlesen und kein „Frag Claude“. Das iPad und der Firmen-PC bleiben, wie sie sind. Wo: echtes Vault, iPhone, dazu iPad. Dauer: etwa 40 Minuten, dazu etwa 20 Minuten für das Einrichten. Voraussetzung: Der Pull Request ist gemergt und die neue Version ist am iPad geladen. Das iPhone hat iOS 27.3 und ist im WLAN.
+Neu ist, dass du das Notizbuch auch am iPhone nutzen kannst. Stellst du beim Einrichten oder in den Einstellungen das Gerät auf **iPhone**, zeigt die App eine schmale Ansicht mit vier Reitern unten: **Briefing**, **To-Dos**, **Termine** und **Suche**. Das **Briefing** zeigt die Karte **Morgenbriefing** eines Tages in voller Breite, mit allem, was sie am iPad kann (abhaken, Stift, Sprechblase zum Antworten, Feld **Ergänzen**). **To-Dos** ist die Liste der offenen Punkte, die prüfst du in 3.39. Die Reiter **Termine** und **Suche** sind nur zum Lesen: Die Termine kommen aus dem Vault, die Suche durchsucht eine Kopie deiner Notizen auf dem iPhone, ohne KI und ohne Netz. Am iPhone gibt es kein Mitlesen und kein „Frag Claude“. Das iPad und der Firmen-PC bleiben, wie sie sind. Wo: echtes Vault, iPhone, dazu iPad. Dauer: etwa 40 Minuten, dazu etwa 20 Minuten für das Einrichten. Voraussetzung: Der Pull Request ist gemergt und die neue Version ist am iPad geladen. Das iPhone hat iOS 27.3 und ist im WLAN.
 
 Schreib in der Probe nur die Texte von unten. Sie sind erfunden und harmlos. „TT.MM.“ steht unten für das Datum von heute.
 
@@ -813,7 +815,7 @@ Einrichten:
 
 1. Eigenen Schlüssel fürs iPhone anlegen: Du brauchst einen eigenen Token (siehe „Diese Wörter kommen vor“) mit denselben Rechten wie der des iPads. So lässt er sich allein sperren, wenn das iPhone verloren geht. Geh die Schritte aus 1.2 durch (github.com → Profilbild → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**), mit diesen Unterschieden: **Token name** `Notizbuch iPhone`, bei **Repository access** → **Only select repositories** das echte Vault `johrob-lab/2-gehirn`, bei **Repository permissions** → **Contents** → **Access** → **Read and write**. Tippe auf das Kopier-Symbol neben dem Token und markiere ihn nicht von Hand: Markiert kommt oft nur ein Teil an, und die App sagt dann „Der Zugang klappt nicht. Bitte Token prüfen.“ Der Token bleibt in der Zwischenablage. Am besten legst du ihn gleich am iPhone an, dann kannst du ihn dort einfügen.
 2. Zum Home-Bildschirm: Öffne am iPhone in Safari die Adresse des Notizbuchs (bei GitHub im Repo `notizbuch` unter **Settings** → **Pages**). Tippe rechts neben der Adresszeile auf **•••** (Seitenmenü), dann auf **Teilen**, scrolle nach unten und tippe auf **Zum Home-Bildschirm** (je nach Version heißt es **Zu Home-Bildschirm hinzufügen**). Schalte **Als Web-App öffnen** ein und tippe auf **Hinzufügen**. Steht das Tab-Layout von Safari auf „Unten“ oder „Oben“, gibt es das Menü **•••** nicht: Tippe dann gleich auf **Teilen**. Fehlt der Eintrag **Zum Home-Bildschirm**, scrolle ganz nach unten, tippe auf **Aktionen bearbeiten** und nimm ihn dazu. Erwartet: Auf dem Home-Bildschirm liegt ein neues Symbol. Heißen die Einträge bei dir anders, schreib die Namen auf, die du siehst.
-3. Über das Symbol öffnen: Schließe Safari und öffne das Notizbuch über das neue Symbol, nicht in Safari. Beide haben getrennte Speicher. Es erscheint **Notizbuch einrichten**. Tippe in das Feld **Token**, halte den Finger kurz darauf und tippe auf **Einsetzen**. Wähle bei **Repository** den Eintrag `johrob-lab/2-gehirn`. Bei **Gerät** steht **iPhone** schon vorgewählt (die App schlägt es auf einem schmalen Bildschirm vor). Stelle bei **Gültig bis** das Datum ein, das du beim Token gewählt hast, und tippe auf **Prüfen und speichern**. Erwartet: Nach ein paar Sekunden öffnet sich die App im Reiter **Briefing** mit der Seite von heute. Der Kopf zeigt ‹, „Heute, Do 29.10.“ (mit dem Datum von heute) und ›, rechts ein Zahnrad ⚙. Unten stehen die drei Reiter **Briefing**, **Termine** und **Suche**.
+3. Über das Symbol öffnen: Schließe Safari und öffne das Notizbuch über das neue Symbol, nicht in Safari. Beide haben getrennte Speicher. Es erscheint **Notizbuch einrichten**. Tippe in das Feld **Token**, halte den Finger kurz darauf und tippe auf **Einsetzen**. Wähle bei **Repository** den Eintrag `johrob-lab/2-gehirn`. Bei **Gerät** steht **iPhone** schon vorgewählt (die App schlägt es auf einem schmalen Bildschirm vor). Stelle bei **Gültig bis** das Datum ein, das du beim Token gewählt hast, und tippe auf **Prüfen und speichern**. Erwartet: Nach ein paar Sekunden öffnet sich die App im Reiter **Briefing** mit der Seite von heute. Der Kopf zeigt ‹, „Heute, Do 29.10.“ (mit dem Datum von heute) und ›, rechts ein Zahnrad ⚙. Unten stehen die vier Reiter **Briefing**, **To-Dos**, **Termine** und **Suche**.
 4. Kopie der Notizen laden: Tippe unten auf **Suche**. Erwartet: Eine Zeile wie „Stand: heute 10:52“ steht über dem Feld „Suchen in deinen Notizen“ und dem Knopf **Suchen**. Beim allerersten Mal zeigt die Zeile den Fortschritt, bis alle Notizen geladen sind. Warte, bis dort „Stand: heute …“ steht.
 
 Prüfen:
@@ -1141,6 +1143,38 @@ Als Fehler gilt:
 - Nach dem Abendlauf fehlen in Schritt 5 die Sperren aus 3.21.
 - In Schritt 7 bricht die Leiste in eine zweite Zeile um.
 - In Schritt 8 ist ein Reiter abgeschnitten, oder **Strg** mit Mausrad vergrößert die ganze Oberfläche statt nur der Seite.
+
+- [ ] Klappt
+
+### 3.39 To-Dos (iPad und iPhone)
+
+Neu: **To-Dos** ist kein grauer Knopf mehr. Er öffnet die Liste **Offene Punkte**: alles, was noch offen ist, nach Themen geordnet, zum Abhaken und Ausmisten. Am iPhone ist sie ein eigener Reiter. Dafür ist das Morgenbriefing kurz: Es zeigt nur noch, was jetzt zählt, und darunter jedes Thema als Knopf, der in die Liste führt. Ein Haken gilt in der Liste und im Briefing zugleich, an beiden Geräten. Die Routinen schreiben die Liste morgens und abends neu, was tagsüber dazukommt, steht darum erst am Abend darin. Wo: echtes Vault, iPad und iPhone (eingerichtet wie in 3.26). Dauer: etwa 10 Minuten, dazu ein kurzer Blick am Abend oder am nächsten Tag. Mach die Schritte 2 bis 8 an einem Arbeitstag zwischen 07:30 und 18:45 Uhr. Dann ist das Morgenbriefing schon da, und die Abendroutine holt deine Haken noch am selben Tag.
+
+Hake in dieser Probe nur ab, was wirklich erledigt ist. Am Abend kommt der Haken in deine Notizen, und bei Aufgaben aus Mails geht dazu eine Meldung an Outlook. Bis dahin kannst du jeden Haken mit einem zweiten Tipp wieder wegnehmen.
+
+1. Neue Version holen: Beende die App am iPad einmal ganz: Wische vom unteren Rand nach oben, halte kurz und wische die App nach oben weg. Öffne sie dann wieder über das Symbol auf dem Home-Bildschirm. Mach am iPhone dasselbe.
+2. Kurzes Briefing: Öffne am iPad die Tagesseite von heute, tippe in der Karte **Morgenbriefing** auf **Briefing durchgehen** und scroll zu „Offene Punkte“. Erwartet: Die lange Liste ist weg. Dort stehen höchstens noch diese Blöcke: „Sperren und Betra“, „Outlook-Aufgaben“, „Nur in Outlook To Do“, „Fällig“, „Aus deiner Handschrift“, „Neu seit dem letzten Briefing“ und „Alle Punkte nach Thema“. Was leer ist, fehlt. Unter „Alle Punkte nach Thema“ ist jedes Thema ein Knopf mit der Zahl seiner Punkte.
+3. Thema antippen: Tippe dort auf ein Thema mit vielen Punkten. Erwartet: Die Liste geht auf, das Thema ist aufgeklappt und steht im Bild. Scroll ein Stück hinunter und tippe bei einem Punkt rechts auf das Datum. Erwartet: Die Tagesseite dieses Tages geht auf. Geh mit einem Wisch zurück: Setz einen Finger ganz am linken Rand des Bildschirms an, oben in der Höhe der Leiste und nicht auf dem Blatt darunter, und wisch nach rechts. Erwartet: Die Liste ist wieder da, an derselben Stelle wie vorher. Tut sich beim Wischen nichts, schreib es dir auf und tippe oben auf **To-Dos**.
+4. Leiste und Filter: Tippe oben auf **Heute**, dann auf **To-Dos**, und scroll in der Liste ganz nach oben. Erwartet: Unter **Offene Punkte** steht der Stand von heute früh, zum Beispiel „Stand 04.01., 07:15 · 270 offen“, darunter stehen die Knöpfe **Alle**, **Mit Frist** und **Älter als 30 Tage**. Tippe auf **Mit Frist**. Erwartet: Du siehst nur noch Punkte mit einer Frist, und alle Themen sind aufgeklappt. Ist eine Frist vorbei, steht sie rot da. Tippe auf **Älter als 30 Tage**. Erwartet: Du siehst nur noch Punkte, die es seit mehr als 30 Tagen gibt. Das Datum rechts kann jünger sein, es zeigt, wo der Punkt zuletzt steht. Tippe auf **Alle**. Erwartet: Die ganze Liste ist wieder da. Dreh das iPad ins Querformat und wieder zurück. Erwartet: In beiden Lagen ist die Leiste oben eine einzige Zeile.
+5. Ausmisten: Der erste Abschnitt der Liste heißt **Vermutlich erledigt**, unter jedem Punkt steht der Grund. Entscheide dort drei Punkte wirklich: Ist einer erledigt, tippe auf sein Kästchen. Ist er noch offen, tippe auf **Bleibt offen**. Erwartet: Jeder Tipp zeigt sich sofort. Ein abgehakter Punkt wird grau und durchgestrichen und bleibt bis zum Abend stehen. **Bleibt offen** wird grün, und darunter steht, unter welches Thema der Punkt zurückkommt. Nimm einen der drei Tipps mit einem zweiten Tipp zurück und setz ihn wieder. Erwartet: Beides zeigt sich sofort, und nichts springt von selbst um. Mach ein Bildschirmfoto (obere Taste und eine Lautstärketaste gleichzeitig kurz drücken), dann weißt du in Schritt 9 noch, welche Punkte es waren. Hat der Abschnitt weniger als drei Punkte oder fehlt er, hake in einem Thema ab, was wirklich erledigt ist.
+6. Tag ansehen: Klapp ein Thema auf, scroll ein Stück hinunter und tippe bei einem Punkt rechts auf das Datum. Erwartet: Die Tagesseite dieses Tages geht auf. Tippe oben auf **To-Dos**. Erwartet: Die Liste steht an derselben Stelle wie vorher, und dieselben Themen sind aufgeklappt.
+7. Liste und Briefing: Tippe oben auf **Heute** und such im Briefing unter „Fällig“ einen Punkt, der wirklich erledigt ist und noch keinen Haken hat. Gibt es keinen, lass diesen Schritt aus. Tippe auf **To-Dos**, scroll ganz nach oben, tippe auf **Mit Frist** und hake den Punkt dort ab. Tippe auf **Heute**. Erwartet: Im Briefing hat er denselben Haken.
+8. iPhone: Öffne das Notizbuch am iPhone und tippe unten auf den neuen Reiter **To-Dos**. Erwartet: Du siehst dieselbe Liste wie am iPad, mit deinen Haken. Fehlt einer, warte eine halbe Minute, geh kurz zum Home-Bildschirm und öffne das Notizbuch wieder. Tippe bei einem Punkt auf den Text. Erwartet: Es passiert nichts, und es blitzt auch nichts grau auf. Scroll ein Stück hinunter und tippe rechts auf ein Datum. Erwartet: Die App wechselt zu **Briefing** und zeigt diesen Tag. Tippe oben auf das Datum. Erwartet: Das Briefing zeigt wieder heute. Tippe unten auf **To-Dos**. Erwartet: Die Liste steht an derselben Stelle wie vorher. Schalte den Flugmodus ein (Kontrollzentrum: vom oberen rechten Rand nach unten wischen, das Flugzeug antippen, und darauf achten, dass das WLAN-Symbol weg ist) und hake einen Punkt ab, der wirklich erledigt ist. Erwartet: Der Haken ist sofort da, und oben steht „Wartet auf Netz · 1 Änderung“ (oder „2 Änderungen“). Schalte den Flugmodus wieder aus. Erwartet: Nach etwa 15 Sekunden ist diese Anzeige weg, und der Haken ist noch da.
+9. Am Abend nach 19:15 Uhr: Öffne das Notizbuch am iPad, tippe oben auf **To-Dos** und scroll ganz nach oben. Erwartet: Unter **Offene Punkte** steht ein neuer Stand. Ist es noch der von heute früh, warte ein paar Minuten. Tippe auf **Alle**, scroll ganz nach unten und tippe auf **Zuletzt abgehakt**. Erwartet: Dort stehen alle Punkte, die du heute abgehakt hast, auch der vom iPhone. Dazwischen können andere stehen, zum Beispiel was die Abendroutine abgehakt hat, mit dem Grund darunter. Tippe bei einem deiner Punkte rechts auf das Datum. Such ihn auf der Tagesseite in der Karte **Morgenbriefing**, meist steht er dort im Abschnitt **Tagesabschluss (Chat)**. Abschnitte klappst du mit einem Tipp auf ihren Namen auf und zu. Erwartet: Der Punkt hat jetzt auch dort den Haken. Tippe oben auf **To-Dos**. Erwartet: Was du in Schritt 5 mit **Bleibt offen** entschieden hast, steht wieder unter seinem Thema und nicht mehr unter **Vermutlich erledigt**.
+10. Melden: Schreib Claude auf jeden Fall, welche iPadOS-Version dein iPad hat (**Einstellungen → Allgemein → Info → iPadOS-Version**). Passt etwas nicht, mach ein Bildschirmfoto (am iPad obere Taste und eine Lautstärketaste gleichzeitig kurz drücken, am iPhone Seitentaste und Lauter-Taste gleichzeitig kurz drücken) und gib kurz Bescheid, was du getan und was du gesehen hast. Schreib dazu die Uhrzeit und, wenn es eine gab, die genaue Meldung auf.
+
+Als Fehler gilt:
+
+- In Schritt 2 steht im Briefing noch die lange Liste, oder die Themen sind keine Knöpfe.
+- In Schritt 3 bleibt das Thema zu, oder es ist nicht im Bild.
+- In Schritt 3, 6 oder 8 steht die Liste nach dem Zurückkommen an einer anderen Stelle.
+- In Schritt 4 bricht die Leiste in eine zweite Zeile um, oder es stehen Punkte da, die nicht zum gewählten Knopf passen.
+- In Schritt 5 springt ein Tipp von selbst zurück.
+- In Schritt 7 fehlt im Briefing der Haken.
+- In Schritt 8 fehlt am iPhone auch nach dem zweiten Öffnen ein Haken vom iPad, beim Tipp auf den Text blitzt etwas grau auf, oder der Haken aus dem Flugmodus ist danach weg.
+- In Schritt 9 fehlt ein Punkt unter **Zuletzt abgehakt**, auf seiner Tagesseite ist er noch offen, oder dort hat ein anderer Punkt den Haken.
+- In Schritt 9 steht ein Punkt mit **Bleibt offen** noch immer unter **Vermutlich erledigt**.
+- Es kommt die Meldung „Konfliktkopie angelegt: …“.
 
 - [ ] Klappt
 
