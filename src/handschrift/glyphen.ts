@@ -8,10 +8,14 @@ import { ZEICHEN, grundlinieY, zeichenStriche } from '../pages/handschrift';
 // Aus den Strichen des Alphabet-Blatts werden die Umrisse der Zeichen. Reine Rechnung ohne DOM und ohne opentype.js.
 
 /**
- * Maße der Schrift: `em` Schrift-Einheiten je em, `groesse` Seiteneinheiten sind 1 em. `rand` (links und rechts je
- * Zeichen) und `wortabstand` in Seiteneinheiten.
+ * Maße der Schrift: `em` Schrift-Einheiten je em, `groesse` Einheiten des Blatts sind 1 em. `rand` (links und rechts je
+ * Zeichen) und `wortabstand` in Einheiten des Blatts.
+ *
+ * In den Karten ist 1 em 32 Einheiten groß (app.css), die Zeichen stehen dort also 32/26 = rund 1,23-mal so groß wie auf dem
+ * Blatt: Hannes schreibt klein, im Text wirkt es sonst verloren. Der Faktor ist fest, nicht gemessen: Wer größer schreibt,
+ * bekommt eine größere Schrift.
  */
-export const SCHRIFT = { em: 1000, groesse: 32, rand: 3, wortabstand: 15 } as const;
+export const SCHRIFT = { em: 1000, groesse: 26, rand: 1.2, wortabstand: 8 } as const;
 
 /** Ein Zeichen in Schrift-Einheiten: ganzzahlig, y nach oben, die Grundlinie bei 0. */
 export type Glyphe = { zeichen: string; breite: number; konturen: Pt2[][] };

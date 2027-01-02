@@ -1,4 +1,5 @@
 import { expect, test as base, type Page } from '@playwright/test';
+import { SCHRIFT } from '../../src/handschrift/glyphen';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { HANDSCHRIFT_PFAD } from '../../src/lib/filenames';
@@ -107,13 +108,16 @@ const breite = (page: Page, familie: string, zeichen: string) =>
     { f: familie, z: zeichen },
   );
 
-/** So breit wird ein Zeichen aus einem einzigen Strich: der Strich mit seiner Breite, links und rechts je 3 Einheiten Rand. */
+/** So viel größer als auf dem Blatt stehen die Zeichen in den Karten: 1 em ist dort 32 Einheiten groß. */
+const MASSSTAB = 32 / SCHRIFT.groesse;
+
+/** So breit wird ein Zeichen aus einem einzigen Strich in den Karten: der Strich mit seiner Breite, dazu links und rechts der Rand. */
 function breiteAus(s: Stroke): number {
   const xs = s.pts.map((p) => p.x);
-  return Math.max(...xs) - Math.min(...xs) + s.w + 6;
+  return (Math.max(...xs) - Math.min(...xs) + s.w + 2 * SCHRIFT.rand) * MASSSTAB;
 }
 
-/** Das „a“ in der eigenen Schrift ist so breit wie das Zeichen aus dem einen Strich auf dem Blatt, auf 0,5 genau. */
+/** Das „a“ in der eigenen Schrift ist so breit, wie es aus dem einen Strich auf dem Blatt werden soll, auf 0,5 genau. */
 async function aFolgtDemStrich(page: Page): Promise<void> {
   const familie = await eigeneFamilie(page);
   const [strich] = await striche(page);
@@ -337,21 +341,22 @@ test.describe('vorbereitete Punkte', () => {
     }, text);
 
   /**
-   * Wie viele Bildpunkte in der Farbe der Punkte (#1f4fa3) direkt über der ersten Zeile der Karte auf dieser Seite stehen, in einem
-   * Streifen 20 Einheiten hoch und so breit wie ihr Text: Dort steht nur, was oben über die Zeile hinausgeht. Gezählt wird auf einem
-   * Bildschirmfoto des Streifens, im Browser über ein Canvas.
+   * Wie weit die Schrift oben über die erste Zeile der Karte auf dieser Seite hinausragt, in Einheiten, 0 ohne. Es zählt die oberste
+   * Reihe mit Bildpunkten in der Farbe der Punkte (#1f4fa3), in einem Streifen direkt über der Zeile, 30 Einheiten hoch und so breit
+   * wie ihr Text. Gesucht wird auf einem Bildschirmfoto des Streifens, im Browser über ein Canvas.
    */
-  async function tinteUeberDerErstenZeile(page: Page): Promise<number> {
-    const streifen = await karte(page).evaluate((el) => {
+  async function ueberDerErstenZeile(page: Page): Promise<number> {
+    const HOEHE = 30;
+    const streifen = await karte(page).evaluate((el, hoehe) => {
       const rahmen = el.getBoundingClientRect();
       const s = rahmen.height / (el as HTMLElement).offsetHeight;
       // Die erste Zeile dieser Seite. Auf einer Folgeseite stehen die Zeilen davor, nach oben geschoben, über der Karte.
       const zeile = [...el.querySelectorAll('li')].find((li) => li.getBoundingClientRect().bottom > rahmen.top + 1)!;
       const text = zeile.lastElementChild!.getBoundingClientRect();
-      return { x: text.left, y: zeile.getBoundingClientRect().top - 20 * s, width: text.width, height: 20 * s };
-    });
+      return { x: text.left, y: zeile.getBoundingClientRect().top - hoehe * s, width: text.width, height: hoehe * s };
+    }, HOEHE);
     const bild = (await page.screenshot({ clip: streifen })).toString('base64');
-    return page.evaluate(async (data) => {
+    const anteil = await page.evaluate(async (data) => {
       const img = new Image();
       img.src = `data:image/png;base64,${data}`;
       await img.decode();
@@ -362,10 +367,12 @@ test.describe('vorbereitete Punkte', () => {
       ctx.drawImage(img, 0, 0);
       const { data: px } = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const nahe = (wert: number, soll: number) => Math.abs(wert - soll) <= 40;
-      let anzahl = 0;
-      for (let i = 0; i < px.length; i += 4) if (nahe(px[i], 0x1f) && nahe(px[i + 1], 0x4f) && nahe(px[i + 2], 0xa3)) anzahl++;
-      return anzahl;
+      for (let i = 0; i < px.length; i += 4) {
+        if (nahe(px[i], 0x1f) && nahe(px[i + 1], 0x4f) && nahe(px[i + 2], 0xa3)) return 1 - Math.floor(i / 4 / canvas.width) / canvas.height;
+      }
+      return 0;
     }, bild);
+    return anteil * HOEHE;
   }
 
   const zurBesprechung = async (page: Page, n: number) => {
@@ -476,7 +483,7 @@ test.describe('vorbereitete Punkte', () => {
   });
 
   test('a word wider than the line wraps instead of being cut off', async ({ page }) => {
-    // 16 breite „a“ ohne Lücke (je 77,2 Einheiten, zusammen 1235) sind breiter als die ganze Karte (954). Das Wort bricht um und
+    // 16 breite „a“ ohne Lücke (je 90,6 Einheiten, zusammen 1449) sind breiter als die ganze Karte (954). Das Wort bricht um und
     // bleibt ganz in der Karte, statt rechts abgeschnitten zu werden.
     const WORT = 'a'.repeat(16);
     const repoFiles = { ...files, [NOTE]: notiz([`- [ ] ${WORT}`]), [HANDSCHRIFT_PFAD]: blattText([BREITES_A]) };
@@ -491,19 +498,21 @@ test.describe('vorbereitete Punkte', () => {
   });
 
   test('a tall letter in the first line keeps its top on page 1', async ({ page }) => {
-    // Die Grundlinie der ersten Zeile liegt knapp 25 Einheiten unter dem oberen Rand der Karte, das hohe „l“ reicht 42 darüber (mit
-    // dem runden Ende). Auf Seite 1 steht es ganz da. Auf Seite 2 bleibt über der ersten Zeile nichts zu sehen: Dort stünde sonst
-    // das Ende der Zeile davor, die schon auf Seite 1 steht. 40 Aufgaben, Seite 1 fasst 31.
+    // Die Grundlinie der ersten Zeile liegt knapp 25 Einheiten unter dem oberen Rand der Karte und knapp 32 unter dem der Zeile. Das
+    // hohe „l“ reicht auf dem Blatt 42 darüber (mit dem runden Ende), hier also knapp 52. Auf Seite 1 steht es ganz da, bis zur
+    // Spitze. Auf Seite 2 bleibt über der ersten Zeile nichts zu sehen: Dort stünde sonst das Ende der Zeile davor, die schon auf
+    // Seite 1 steht. 40 Aufgaben, Seite 1 fasst 31.
+    const ueberDerZeile = 42 * MASSSTAB - 31.6;
     const repoFiles = { ...files, [NOTE]: notiz(Array.from({ length: 40 }, () => '- [ ] lll')), [HANDSCHRIFT_PFAD]: blattText([HOHES_L]) };
     await openSeeded(page, hashOf(1), { files: repoFiles });
     await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
     await expect(weiterAufSeite2(page)).toBeAttached();
-    await expect.poll(() => tinteUeberDerErstenZeile(page)).toBeGreaterThan(0);
+    await expect.poll(async () => Math.abs((await ueberDerErstenZeile(page)) - ueberDerZeile)).toBeLessThanOrEqual(1);
 
     await zurBesprechung(page, 2);
     await expect(karte(page)).toBeVisible();
     expect(await eigeneDerKarte(page)).not.toBeNull();
-    expect(await tinteUeberDerErstenZeile(page)).toBe(0);
+    expect(await ueberDerErstenZeile(page)).toBe(0);
   });
 
   test('a change from another device reaches the open meeting', async ({ page }) => {
@@ -517,7 +526,7 @@ test.describe('vorbereitete Punkte', () => {
     repo.commit(HANDSCHRIFT_PFAD, blattText([a, b]));
     await sendToBackground(page);
     await bringToForeground(page);
-    // Die Karte bekommt eine neue eigene Schrift, und darin ist das „b“ so breit wie sein Strich.
+    // Die Karte bekommt eine neue eigene Schrift, und darin ist das „b“ so breit, wie es aus seinem Strich werden soll.
     await expect.poll(async () => [null, vorher].includes(await eigeneDerKarte(page))).toBe(false);
     const neu = (await eigeneDerKarte(page))!;
     expect(Math.abs((await breite(page, neu, 'b')) - breiteAus(b))).toBeLessThanOrEqual(0.5);

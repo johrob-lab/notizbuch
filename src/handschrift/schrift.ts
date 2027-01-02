@@ -15,8 +15,8 @@ export const CAVEAT_MASSE = {
   fsSelection: 0xc0, // REGULAR und USE_TYPO_METRICS
 } as const;
 
-/** Der Wortabstand (`SCHRIFT.wortabstand` = 15 Seiteneinheiten) in Schrift-Einheiten, gerundet. */
-export const LEERZEICHEN_BREITE = 469;
+/** Der Wortabstand (`SCHRIFT.wortabstand`) in Schrift-Einheiten, gerundet. */
+export const LEERZEICHEN_BREITE = Math.round((SCHRIFT.wortabstand * SCHRIFT.em) / SCHRIFT.groesse);
 
 /** Breite der leeren Ersatz-Glyphe `.notdef`. */
 const NOTDEF_BREITE = 500;
