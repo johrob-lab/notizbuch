@@ -1321,7 +1321,7 @@ test('a follow-up after a selection question sends no image', async () => {
   expect(pageImage).not.toHaveBeenCalled();
   expect([...host.querySelectorAll('.frag-wann')].map((el) => el.textContent!.slice(5))).toEqual([' · ohne Seite', ' · Auswahl auf Do 29.10.2026']);
 
-  // Stellt Hannes „Seite mitschicken“ selbst an, geht die Seite mit der nächsten Frage mit, wie sonst.
+  // Stellt jemand „Seite mitschicken“ selbst an, geht die Seite mit der nächsten Frage mit, wie sonst.
   await act(() => tap(toggle(host), 'mouse', performance.now()));
   expect(toggle(host).getAttribute('aria-checked')).toBe('true');
   await ask(host, 'Und auf der Seite?');

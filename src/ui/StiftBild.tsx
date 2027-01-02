@@ -23,7 +23,7 @@ const RAND = '#c9ccd2';
 /** Unterkante des Körpers: Das Bild schneidet ab. */
 const UNTEN = 70;
 
-/** Die Feder der Füllfeder (von Hannes am 20.12.2026 abgenommen). */
+/** Die Feder der Füllfeder (am 20.12.2026 abgenommen). */
 export const FEDER =
   'M8.5,24 C7.5,21 5,17.5 5,14.5 C5,12.5 8.5,11.5 10.5,6.5 C11.5,4 12.2,2 12.5,1 L13.5,1 C13.8,2 14.5,4 15.5,6.5 C17.5,11.5 21,12.5 21,14.5 C21,17.5 18.5,21 17.5,24 Z';
 const FEDER_GLANZ = 'M8.5,24 C7.5,21 5,17.5 5,14.5 C5,12.5 8.5,11.5 10.5,6.5 C11.5,4 12.2,2 12.5,1 L13,1 L13,24 Z';
