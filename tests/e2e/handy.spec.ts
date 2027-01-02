@@ -720,8 +720,11 @@ test('eine Notiz ohne passende Überschrift öffnet oben, Zurück zur Liste blei
 
 test('kommt die App wieder in den Vordergrund, frischt sie die Kopie der Notizen auf', async ({ page }) => {
   const repo = await start(page);
+  await expect(page.getByText('Stand: heute 12:00')).toBeAttached();
+  // Auch das Öffnen der Suche frischt sie auf. Erst wenn das durch ist (die Uhr geht inzwischen weiter), zählt das Zurückkommen.
+  await page.clock.setFixedTime(new Date('2026-10-29T12:01:00+01:00'));
   await tab(page, 'Suche').click();
-  await expect(page.getByText('Stand: heute 12:00')).toBeVisible();
+  await expect(page.getByText('Stand: heute 12:01')).toBeVisible();
   // Während die App im Hintergrund liegt, kommt im Vault eine Notiz dazu.
   await sendToBackground(page);
   repo.commit('02 Projekte/Neue Notiz Muster.md', '# Neue Notiz Muster\n\nDas Wort Zwischenstandmuster steht nur hier.\n');
