@@ -378,6 +378,37 @@ test('ticks made offline survive a rewritten list', async ({ page }) => {
   await expect(checkbox(page, 'Plan B ablegen')).toBeChecked();
 });
 
+test('when the routine rewrites the open list, a tap right then ticks nothing, and one’s own tick holds up no other', async ({ page }) => {
+  const repo = await opened(page);
+  await zurListe(page);
+  await kopf(page, PLANUNG).click();
+  const mitte = async (text: string) => {
+    const box = (await checkbox(page, text).boundingBox())!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  };
+  // Der eigene Haken steht in der Datei und ist neu gelesen: Gleich der nächste Tipp zählt auch.
+  await page.touchscreen.tap(...(await mitte('Muster 1')));
+  await expect.poll(async () => (await queued(page))[LISTE_PFAD]).toBe(abgehakt(LISTE, 'aa000001'));
+  await page.touchscreen.tap(...(await mitte('Muster 2')));
+  await expect(checkbox(page, 'Muster 2')).toBeChecked();
+  await upload(page, repo, 1);
+
+  // Die Routine schreibt neu, darum stehen danach andere Punkte an denselben Stellen.
+  const neu = abgehakt(LISTE, 'aa000001', 'aa000002')
+    .replace('2027-01-04T07:15', '2027-01-04T19:00')
+    .replace(/## Vermutlich erledigt\n(.+\n)+\n/, '');
+  repo.commit(LISTE_PFAD, neu);
+  const [x, y] = await mitte('Muster 5');
+  await bringToForeground(page);
+  // Der Tipp kommt gleich nach dem Tausch: `expect` sähe nur alle paar hundert Millisekunden nach.
+  await page.waitForFunction(() => document.querySelector('.punkte-liste')?.textContent?.includes('Stand 04.01., 19:00'));
+  await page.touchscreen.tap(x, y);
+  await nachDemWechsel(page);
+  await expect(liste(page).getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await page.touchscreen.tap(x, y);
+  await expect(liste(page).getByRole('checkbox', { checked: true })).toHaveCount(3);
+});
+
 // ---------- Themen aus dem Briefing ----------
 
 test('a topic in the briefing opens the list there', async ({ page }) => {

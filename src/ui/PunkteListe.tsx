@@ -4,7 +4,7 @@ import { formatDay, type Day } from '../lib/dates';
 import { gefiltert, type Punkt, type PunkteAbschnitt, type PunkteFilter, type PunktStand } from '../lib/punkte';
 import type { SyncEngine } from '../sync/engine';
 import { KartenHinweise } from './KartenHinweise';
-import { schluckeDoppeltipp } from './pointerBits';
+import { schluckeDoppeltipp, schluckeTipps } from './pointerBits';
 import { routeHash } from './router';
 import { usePunkte } from './usePunkte';
 
@@ -133,6 +133,15 @@ export function PunkteListe({ engine, heute, ziel }: Props): JSX.Element {
   useLayoutEffect(() => {
     if (da && wurzel.current) wurzel.current.scrollTop = ansicht.stelle;
   }, [ansicht, da]);
+
+  // Hat die Routine neu geschrieben, während die Liste offen ist, stehen auf einmal andere Punkte an denselben Stellen: Ein Tipp in diesem
+  // Augenblick galt noch der alten Fassung und zählt nicht. Woran man das erkennt, ist der Stand im Kopf der Datei, ein Haken ändert ihn nie.
+  const davor = useRef(gelesen);
+  useLayoutEffect(() => {
+    const alt = davor.current;
+    davor.current = gelesen;
+    if (alt && gelesen && alt.stand !== gelesen.stand && wurzel.current) schluckeTipps(wurzel.current);
+  }, [gelesen]);
 
   // Ein Ziel wartet, bis es sein Thema gibt. Dann geht das Thema auf, und der Filter steht wieder auf „Alle“: Er könnte das Thema
   // verstecken oder nur einen Teil seiner Punkte zeigen. Die Überschrift rückt mit dem nächsten Zeichnen ins Bild (`gezeigt`): Dann ist

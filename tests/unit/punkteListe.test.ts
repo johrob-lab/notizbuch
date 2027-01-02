@@ -577,6 +577,47 @@ test('a tick goes into the briefing named by the list it was written to, not by 
   expect(dateien).toEqual({ [PUNKTE_PATH]: mitHaken(LISTE), [GESTERN_PFAD]: NOTIZ, [NOTIZ_PFAD]: mitHaken(NOTIZ) });
 });
 
+// ---------- Die Routine schreibt, während die Liste offen ist ----------
+
+/** Ein Tipp mit dem Finger. Der Browser meldet ihn mit `detail` 1, `click()` meldet 0 wie die Tastatur. */
+const finger = (host: HTMLElement, text: string) => act(() => void kaestchen(host, text).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })));
+
+test('right after the routine has rewritten the list a tap ticks nothing, a moment later it does', async () => {
+  const { dateien, fremd, as } = falscheEngine();
+  const host = await mount(as);
+  klappe(host, 'Musterplanung');
+  act(() => fremd(PUNKTE_PATH, NEU_GESCHRIEBEN));
+  await weiter();
+  expect(stand(host)).toContain('19:00');
+  finger(host, 'Plan B ablegen');
+  await weiter();
+  expect(kaestchen(host, 'Plan B ablegen').checked).toBe(false);
+  expect(dateien[PUNKTE_PATH]).toBe(NEU_GESCHRIEBEN);
+
+  await new Promise((resolve) => setTimeout(resolve, 800)); // zwei Bilder und 400 ms, der Rest ist Luft
+  finger(host, 'Plan B ablegen');
+  await weiter();
+  expect(dateien[PUNKTE_PATH]).toBe(setzePunkt(NEU_GESCHRIEBEN, '3a4b5c6d', { erledigt: true }));
+});
+
+test('the first list, one’s own ticks and a tick from another device hold up no tap', async () => {
+  const { dateien, fremd, as } = falscheEngine();
+  const host = await mount(as); // eben erst erschienen
+  klappe(host, 'Musterplanung');
+  finger(host, 'Liste A einspielen');
+  await weiter();
+  expect(dateien[PUNKTE_PATH]).toBe(setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })); // geschrieben und neu gelesen
+  finger(host, 'Plan B ablegen');
+  await weiter();
+  const beide = setzePunkt(setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!, '3a4b5c6d', { erledigt: true })!;
+  expect(dateien[PUNKTE_PATH]).toBe(beide);
+  act(() => fremd(PUNKTE_PATH, setzePunkt(beide, '1a2b3c4d', { erledigt: true })!));
+  await weiter();
+  finger(host, 'Plan B ablegen');
+  await weiter();
+  expect(kaestchen(host, 'Plan B ablegen').checked).toBe(false);
+});
+
 // ---------- Bleibt offen und Zuletzt abgehakt ----------
 
 test('Bleibt offen is pressed at once, says where the point goes, is written as a word, and a second tap takes it back', async () => {

@@ -238,7 +238,9 @@ test('schluckeDoppeltipp: for 400 ms after the change no tap reaches the content
 
   link.addEventListener('click', schluckeDoppeltipp);
   link.dispatchEvent(maus('click'));
-  vi.advanceTimersToNextFrame(); // der neue Inhalt ist gezeichnet
+  // Im ersten Bild steht oft noch der alte Inhalt, der neue ist spätestens im zweiten da. Ab dort zählen die 400 ms.
+  vi.advanceTimersToNextFrame();
+  vi.advanceTimersToNextFrame();
   vi.advanceTimersByTime(399);
   expect(schick(kaestchen, maus('mousedown'))).toEqual([[], false]);
   expect(schick(kaestchen, maus('click'))).toEqual([[], false]);
@@ -252,5 +254,19 @@ test('schluckeDoppeltipp: for 400 ms after the change no tap reaches the content
   vi.advanceTimersByTime(1);
   expect(schick(kaestchen, maus('click'))).toEqual([['click Kästchen'], true]);
   expect(schick(seite, zeiger('pen', 100))).toEqual([['pointerdown Seite'], true]);
+  app.remove();
+});
+
+test.each(['ctrlKey', 'metaKey', 'shiftKey'])('schluckeDoppeltipp: with %s the page stays, and so does every tap on it', (taste) => {
+  const app = document.createElement('div');
+  app.innerHTML = '<div class="inhalt"><a href="#/todos">Thema</a><button></button></div>';
+  document.body.append(app);
+  const klicks = vi.fn();
+  app.querySelector('a')!.addEventListener('click', schluckeDoppeltipp);
+  app.querySelector('button')!.addEventListener('click', klicks);
+  const klick = (o: MouseEventInit = {}) => new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...o });
+  app.querySelector('a')!.dispatchEvent(klick({ [taste]: true }));
+  app.querySelector('button')!.dispatchEvent(klick());
+  expect(klicks).toHaveBeenCalledTimes(1);
   app.remove();
 });
