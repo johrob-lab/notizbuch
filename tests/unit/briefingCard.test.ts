@@ -244,6 +244,13 @@ test('a note that is not there yet comes by itself, what is being typed stays, a
   input.value = 'Halb getippt';
   input.dispatchEvent(new Event('input', { bubbles: true }));
 
+  // Ein Versuch ohne Netz ändert nichts, das Feld bleibt offen.
+  fake.state.answer = { text: null, unknown: true };
+  document.dispatchEvent(new Event('visibilitychange'));
+  await settled(host);
+  expect(host.textContent).toContain('Noch kein Briefing für diesen Tag');
+  expect(addButton(host).disabled).toBe(false);
+
   fake.state.answer = { text: note, unknown: false };
   document.dispatchEvent(new Event('visibilitychange'));
   await loaded(host);

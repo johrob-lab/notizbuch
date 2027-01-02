@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { isNotUtf8 } from '../sync/base64';
 import type { SyncEngine } from '../sync/engine';
 import { normalizePath } from '../sync/paths';
 import { askingFor, lastAnswer } from './lastAnswers';
@@ -25,7 +26,7 @@ export const OHNE_NETZ = Symbol('ohneNetz');
  * Mit `ohneNetz` fragt der Haken `engine.lookup` und unterscheidet „die Datei gibt es nicht“ (`null`) von „ohne Netz nicht zu
  * holen“ (`OHNE_NETZ`). Solange eines von beiden gilt, fragt er neu, wenn das Netz zurück ist, die App in den Vordergrund kommt und
  * alle drei Minuten: Auch eine Datei, die die Routine erst noch schreibt, kommt so von selbst (die Engine sieht nur nach denen, die sie
- * schon hat). Ohne die Wahl bleibt alles wie oben.
+ * schon hat). Scheitert ein solcher Versuch, bleibt `null` stehen. Ohne die Wahl bleibt alles wie oben.
  */
 export function useVaultText(
   engine: SyncEngine,
@@ -44,6 +45,8 @@ export function useVaultText(
     let latest = 0;
     // Solange es keinen Text gab, lohnt ein neuer Versuch bei einem Anlass von `retryCues`.
     let wartet = false;
+    // Es steht fest, dass es die Datei nicht gibt: Scheitert ein neuer Versuch, ändert das nichts daran.
+    let fehlt = false;
     const load = () => {
       const mine = ++latest;
       const keep = askingFor(engine, nfc);
@@ -54,12 +57,14 @@ export function useVaultText(
         (answer) => {
           // Ein Fehlschlag, der Netz heißt, ist keine Antwort über die Datei: Die nächste Seite beginnt nicht mit `null`.
           if (answer !== OHNE_NETZ) keep(answer);
-          if (current && mine === latest) {
-            wartet = answer === OHNE_NETZ || answer === null;
+          if (current && mine === latest && !(fehlt && answer === OHNE_NETZ)) {
+            fehlt = ohneNetz && answer === null;
+            wartet = fehlt || answer === OHNE_NETZ;
             setText(answer);
           }
         },
-        () => {
+        (error) => {
+          if (fehlt && !isNotUtf8(error)) return;
           keep(null);
           if (current && mine === latest) setText(UNLESBAR);
         },

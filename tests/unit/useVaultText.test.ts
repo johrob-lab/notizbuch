@@ -239,6 +239,34 @@ test('mit ohneNetz: eine Datei, die es noch nicht gibt, kommt von selbst, und da
   expect(engine.lookup).toHaveBeenCalledTimes(3);
 });
 
+test('mit ohneNetz: dass es die Datei nicht gibt, bleibt stehen, wenn ein neuer Versuch scheitert, und der nächste zählt wieder', async () => {
+  const { engine, as } = fakeEngine();
+  engine.lookup
+    .mockResolvedValueOnce({ text: null, unknown: false })
+    .mockResolvedValueOnce({ text: null, unknown: true })
+    .mockRejectedValueOnce(Object.assign(new Error('Server Error'), { status: 500 }));
+  const host = mount(as, PFAD, true);
+  await settle();
+  const versuch = async () => {
+    act(() => void window.dispatchEvent(new Event('online')));
+    await settle();
+    return shown(host);
+  };
+  expect(await versuch()).toBe('null'); // ohne Netz
+  expect(await versuch()).toBe('null'); // ein Fehler am Server
+  expect(await versuch()).toBe('a');
+});
+
+test('mit ohneNetz: kommt die Datei später und ist kein UTF-8, ist der Text UNLESBAR', async () => {
+  const { engine, as } = fakeEngine();
+  engine.lookup.mockResolvedValueOnce({ text: null, unknown: false }).mockRejectedValueOnce(new TypeError('The encoded data was not valid for encoding utf-8'));
+  const host = mount(as, PFAD, true);
+  await settle();
+  act(() => void window.dispatchEvent(new Event('online')));
+  await settle();
+  expect(shown(host)).toBe('UNLESBAR');
+});
+
 test('ohne die Wahl bleibt es null wie bisher', async () => {
   const { engine, as } = fakeEngine();
   engine.lookup.mockResolvedValue({ text: null, unknown: true });
