@@ -152,3 +152,51 @@ export function schluckeKlickNachStift(): () => void {
   window.addEventListener('pointerdown', stop, true);
   return stop;
 }
+
+/** So lange zählt kein Tipp in einem Inhalt, der eben gewechselt hat. */
+const RUHE_MS = 400;
+/** So nah am ersten Tipp setzt ein Stift auf, der doppelt tippt. Weiter weg schreibt er. */
+const DOPPELTIPP_RADIUS_PX = 24;
+
+/** Nimmt ein Ereignis, das in `bereich` ankommt, aus dem Verkehr: Es hat keine Wirkung und erreicht niemanden mehr. */
+function verwirf(e: Event, bereich: Element): void {
+  if (!(e.target instanceof Node) || !bereich.contains(e.target)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
+
+/**
+ * Was in `bereich` steht, hat eben gewechselt: Ein Tipp, der noch dem Alten galt, träfe etwas Fremdes, zum Beispiel das Kästchen eines
+ * anderen Punkts. Darum erreicht ihn 400 ms lang kein Klick mit Zeiger (`detail` ab 1), auch nicht die Maustaste davor, die einem Feld den
+ * Fokus gäbe. Ziehen geht weiter, ebenso die Tastatur und alles neben `bereich`. Das Signal, das zurückkommt, meldet das Ende.
+ */
+export function schluckeTipps(bereich: Element): AbortSignal {
+  const ende = new AbortController();
+  const klick = (e: MouseEvent) => {
+    if (e.detail >= 1) verwirf(e, bereich);
+  };
+  window.addEventListener('mousedown', klick, { capture: true, signal: ende.signal });
+  window.addEventListener('click', klick, { capture: true, signal: ende.signal });
+  // Die Zeit läuft ab dem zweiten Bild: Auf dem ersten steht nach einem Link oft noch das Alte. Dauert der Wechsel länger, wartet auch der
+  // Tipp so lange.
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => ende.abort(), RUHE_MS)));
+  return ende.signal;
+}
+
+/**
+ * Für einen Link, der den Inhalt wechselt (ein Thema der offenen Punkte, ein Tag), als `onClick`: Wer aus Versehen doppelt tippt, trifft
+ * mit dem zweiten Tipp, was jetzt an derselben Stelle steht. Darum zählen danach kurz keine Tipps im Inhalt (`schluckeTipps`), nur daneben:
+ * in der Leiste oben, am iPhone im Kopf und auf den Reitern. Ein Stift macht schon mit dem Aufsetzen einen Punkt auf die Seite: An
+ * derselben Stelle zählt auch das so lange nicht. Weiter weg schreibt er sofort, damit nie ein Strich verloren geht.
+ */
+export function schluckeDoppeltipp(e: MouseEvent): void {
+  // So öffnet der Link ein eigenes Fenster, und diese Seite bleibt, wie sie ist.
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const inhalt = (e.currentTarget as Element).closest('.handy-inhalt, .inhalt');
+  if (!inhalt) return;
+  const aufsetzen = (zweiter: PointerEvent) => {
+    const nah = Math.hypot(zweiter.clientX - e.clientX, zweiter.clientY - e.clientY) <= DOPPELTIPP_RADIUS_PX;
+    if (zweiter.pointerType === 'pen' && nah) verwirf(zweiter, inhalt);
+  };
+  window.addEventListener('pointerdown', aufsetzen, { capture: true, signal: schluckeTipps(inhalt) });
+}

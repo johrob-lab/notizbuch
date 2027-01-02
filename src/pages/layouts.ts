@@ -448,12 +448,13 @@ export function besprechungLayout(meta: Record<string, string>): Layout {
 }
 
 /**
- * Wo auf einer Besprechungsseite die vorbereiteten Punkte stehen (`VorbereitetCard`): rechts vom roten Rand, über allen Linien
- * des Schreibfelds. Jede Zeile der Punkte liegt auf einer Linie (Zeilenabstand 7 mm). Nur auf dem Bildschirm, nie in der Datei.
+ * Wo auf einer Besprechungsseite die vorbereiteten Punkte stehen (`VorbereitetCard`): rechts vom roten Rand, so hoch wie alle Linien
+ * des Schreibfelds und 15 Einheiten tiefer. So steht jede Zeile der Punkte auf einer gedruckten Linie (Zeilenabstand 7 mm), die
+ * Grundlinie ihrer Schrift 2 bis 3 Einheiten darüber. Nur auf dem Bildschirm, nie in der Datei.
  */
 export function vorbereitetRect(): Rect {
   const x = MEETING_MARGIN + 14;
-  return [x, MEETING_HEAD, RIGHT - x, MEETING_ROWS * LINE];
+  return [x, MEETING_HEAD + 15, RIGHT - x, MEETING_ROWS * LINE];
 }
 
 /** Der Zeilenabstand der Besprechungsseite in Seiteneinheiten (7 mm). */

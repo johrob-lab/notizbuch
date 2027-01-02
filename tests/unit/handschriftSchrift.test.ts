@@ -16,7 +16,7 @@ test('the file has the heights of Caveat and one glyph per character', () => {
   expect(font.glyphs.get(0).advanceWidth).toBe(500);
   expect(font.charToGlyph('a').advanceWidth).toBe(glyphen[0].breite);
   expect(font.charToGlyph('€').unicode).toBe(0x20ac);
-  expect(font.charToGlyph(' ').advanceWidth).toBe(469);
+  expect(font.charToGlyph(' ').advanceWidth).toBe(308); // Math.round(8 * 1000 / 26)
   expect(font.charToGlyph('c').index).toBe(0); // fehlt: der Browser nimmt die fertige Schrift
   expect(font.getEnglishName('fontFamily')).toBe('Eigene Handschrift');
   expect(font.getEnglishName('fontSubfamily')).toBe('Regular');

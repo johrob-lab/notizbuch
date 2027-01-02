@@ -8,6 +8,9 @@ const MAX_THEMA_LENGTH = 80;
 /** Das Alphabet-Blatt „Eigene Handschrift“: eine einzige Seite ohne Datum. */
 export const HANDSCHRIFT_PFAD = `${PAGES_DIR}/_Handschrift.svg`;
 
+/** Die Liste der offenen Punkte. Die Routine schreibt sie, die App ändert darin nur Kästchen und `bleibt`. */
+export const PUNKTE_PATH = `${PAGES_DIR}/_Offene Punkte.md`;
+
 /** Die Terminliste, die das Morgenbriefing schreibt. Die App liest sie nur. */
 export const TERMINE_PATH = '04 Ressourcen/Kalender/Termine.md';
 

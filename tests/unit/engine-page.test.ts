@@ -213,7 +213,9 @@ test('the second window then writes on its old text: the upload meets the new ve
   const { second, shown2, uploaded } = await secondWindowUploadsTheChangeOfTheFirst((shown) => toggleTask(shown, lineOf(shown, 'Liste Planobjekte')));
   await second.write(A, toggleTask(shown2, lineOf(shown2, 'Reorga abstimmen')), 'md'); // ohne neu zu lesen
   await second.flush();
-  expect(puts(A)).toEqual([`put ${A} s1`, `put ${A} s1`, `put ${A} ${uploaded}`]); // Fenster 1 hoch, 409, zusammengeführt
+  // Fenster 1 hoch, dann gleich zusammengeführt: Die Seite von Fenster 2 hält nicht, was auf GitHub liegt, darum gibt es
+  // keinen Versuch mit der alten sha mehr, den GitHub ohnehin mit 409 ablehnt.
+  expect(puts(A)).toEqual([`put ${A} s1`, `put ${A} ${uploaded}`]);
   const text = fake.files[A].text;
   expect(text).toContain('- [x] Liste Planobjekte'); // der Haken von Fenster 1
   expect(text).toContain('- [ ] Reorga abstimmen'); // der Haken von Fenster 2

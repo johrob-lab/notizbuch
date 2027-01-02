@@ -4,6 +4,8 @@ import { answerState, BETRA_FALSCH, betraNummer, betraOf, canAnswer, sperreOf } 
 import { isValidDay } from '../lib/dates';
 import { isAnswerOrHint, isItemLine, parseItem, visibleText } from '../lib/dailyNote';
 import { ROT_CLOSE, ROT_OPEN } from '../lib/markdown';
+import { schluckeDoppeltipp } from './pointerBits';
+import { leseAdresse } from './router';
 import { Icon } from './Toolbar';
 
 // Die Tagesnotiz als Bauteile der Karte „Morgenbriefing“. Der Renderer (`renderNote`) liefert HTML mit Zeilennummern. Hier
@@ -93,11 +95,15 @@ const STRUCTURE = new Set(['ul', 'ol', 'table', 'thead', 'tbody', 'tr']);
 /** Diese Elemente beenden den Text eines Listenpunkts: Was danach kommt, ist Untergliederung. */
 const BLOCKS = new Set(['ul', 'ol', 'p', 'blockquote', 'pre', 'table', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
-/** Wohin ein Link führen darf: auf einen Tag der App oder ins Netz. Alles andere ist nur Text. */
+/** Ob eine Adresse in die Liste der offenen Punkte führt, mit oder ohne Thema. */
+const isTodos = (href: string | null): boolean => href !== null && leseAdresse(href)?.view === 'todos';
+
+/** Wohin ein Link führen darf: auf einen Tag der App, in die Liste der offenen Punkte oder ins Netz. Alles andere ist nur Text. */
 function linkOf(href: string | null): { href: string; external: boolean } | null {
   if (href === null) return null;
   const day = /^#\/tag\/(\d{4}-\d{2}-\d{2})$/.exec(href)?.[1];
   if (day !== undefined) return isValidDay(day) ? { href, external: false } : null;
+  if (isTodos(href)) return { href, external: false };
   return /^https?:\/\/[^\s]+$/i.test(href) ? { href, external: true } : null;
 }
 
@@ -243,8 +249,24 @@ function children(parent: ParentNode, ctx: NoteContext): ComponentChildren[] {
   return convertNodes(Array.from(parent.childNodes), ctx, parent instanceof Element && STRUCTURE.has(parent.localName));
 }
 
+/**
+ * Die Themenzeile des Morgenbriefings: ein Absatz nur aus Links in die Liste der offenen Punkte, getrennt durch ` · `, davor höchstens
+ * eine fette Überschrift. Die Links stehen als Knöpfe nebeneinander, ohne die Punkte dazwischen, die Überschrift in einem eigenen
+ * Absatz darüber wie bei den anderen Blöcken. Steht in dem Absatz noch etwas anderes, ist er keine (`null`): Die Links bleiben im Satz.
+ */
+function topicRow(p: Element, ctx: NoteContext): ComponentChildren {
+  const isTopic = (node: Node): node is Element => isElement(node) && node.localName === 'a' && isTodos(node.getAttribute('href'));
+  const parts = Array.from(p.childNodes).filter((node) => isElement(node) || !/^[\s·]*$/.test(node.nodeValue ?? ''));
+  const title = parts[0] && isElement(parts[0]) && parts[0].localName === 'strong' ? parts[0] : null;
+  const topics = title ? parts.slice(1) : parts;
+  if (topics.length === 0 || !topics.every(isTopic)) return null;
+  const buttons = topics.map((topic) => h('a', { class: 'knopf', href: topic.getAttribute('href') ?? undefined, onClick: schluckeDoppeltipp }, ...children(topic, ctx)));
+  return [title && h('p', null, convert(title, ctx)), h('p', { class: 'themen' }, ...buttons)];
+}
+
 function convert(el: Element, ctx: NoteContext): ComponentChildren {
   const tag = el.localName;
+  if (tag === 'p') return topicRow(el, ctx) ?? h('p', null, ...children(el, ctx));
   if (PLAIN.has(tag)) return h(tag, null, ...children(el, ctx));
   if (/^h[1-6]$/.test(tag)) return h('h4', null, ...children(el, ctx));
   if (tag === 'li') return item(el, ctx);
@@ -253,7 +275,7 @@ function convert(el: Element, ctx: NoteContext): ComponentChildren {
     if (!link) return children(el, ctx);
     return link.external
       ? h('a', { href: link.href, target: '_blank', rel: 'noopener noreferrer' }, ...children(el, ctx))
-      : h('a', { href: link.href }, ...children(el, ctx));
+      : h('a', { href: link.href, onClick: schluckeDoppeltipp }, ...children(el, ctx));
   }
   // Ein Anhang, den der Renderer durch einen Hinweis ersetzt hat. Der Text ist fest, er kommt nicht aus der Notiz.
   if (tag === 'span' && el.classList.contains('anhang')) return h('span', { class: 'anhang' }, 'Anhang');

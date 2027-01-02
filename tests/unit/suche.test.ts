@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { KopieDatei } from '../../src/gehirn/kopie';
 import { fundstellen, suchen, trefferText } from '../../src/gehirn/suche';
+import { PUNKTE_PATH } from '../../src/lib/filenames';
 
 const HEUTE = '2026-11-26';
 const d = (path: string, text: string, sha = `${path}#${text}`): KopieDatei => ({ path, sha, text });
@@ -23,6 +24,12 @@ const VAULT: KopieDatei[] = [
 const pfade = (r: { treffer: { path: string }[] }) => r.treffer.map((t) => t.path);
 
 describe('suchen', () => {
+  it('lässt die Liste der offenen Punkte aus, jeder Punkt steht schon in seiner Notiz', () => {
+    const notiz = '05 Daily Notes/2026-11-25.md';
+    const dateien = [d(PUNKTE_PATH, '## Beispielhaus\n- [ ] Dach messen (25.11.)\n'), d(notiz, '- [ ] Dach messen\n')];
+    expect(suchen(dateien, { text: 'Dach' }, HEUTE)).toMatchObject({ treffer: [{ path: notiz }], weitere: 0 });
+    expect(suchen(dateien, { text: 'Dach', ordner: '07 Anhänge/Notizbuch' }, HEUTE)).toEqual({ treffer: [], weitere: 0 });
+  });
   it('findet Abkürzung als ganzes Wort', () => {
     expect(pfade(suchen(VAULT, { text: 'STE' }, HEUTE))).toEqual(['05 Daily Notes/2026-11-25.md']);
     // Mitten im Wort nur bei Wörtern über vier Zeichen.

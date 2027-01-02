@@ -35,6 +35,7 @@ import { SettingsPage } from './Settings';
 import { Setup } from './Setup';
 import { TagPage } from './TagPage';
 import { ACCESS_BUSY, FAILED, OTHER_WINDOW, SWITCHING } from './texts';
+import { TodosPage } from './TodosPage';
 import { TopBar } from './TopBar';
 import { WochePage } from './WochePage';
 import './app.css';
@@ -120,8 +121,9 @@ function Seite({ route, listDir, readFile, onSteps, onSperrenOpen, ...page }: { 
     case 'handschrift':
       return <HandschriftPage {...page} />;
     case 'besprechungen':
+    case 'todos':
     case 'einstellungen':
-      return null; // Einstellungen und Liste der Besprechungen sind keine Seite zum Schreiben, die App zeigt sie selbst
+      return null; // Einstellungen und die beiden Listen sind keine Seite zum Schreiben, die App zeigt sie selbst
     case 'jahr':
     case 'halbjahr':
       return null; // Die Jahresseiten sind nur zum Ansehen, die App zeigt sie selbst (`JahrPage`)
@@ -497,11 +499,13 @@ export function App() {
 
   // Jahresplaner und Jahresübersicht: nur zum Ansehen, die App zeigt sie selbst (`JahrPage`).
   const jahresseite = route.view === 'jahr' || route.view === 'halbjahr';
+  // Die Liste der Besprechungen und die der offenen Punkte: zum Lesen und Antippen, auch sie zeigt die App selbst.
+  const listenseite = route.view === 'besprechungen' || route.view === 'todos';
 
-  // Vollbild gilt nur auf Seiten, nie in den Einstellungen, in der Liste der Besprechungen und auf den Jahresseiten, und nie am iPhone (der
+  // Vollbild gilt nur auf Seiten, nie in den Einstellungen, in den beiden Listen und auf den Jahresseiten, und nie am iPhone (der
   // Merker bleibt für das iPad gespeichert).
   const vollbild = boot.phase === 'bereit' && boot.settings.device !== 'iPhone' ? vollbildOf(boot.settings) : null;
-  const fullscreen = vollbild !== null && vollbild.an && route.view !== 'einstellungen' && route.view !== 'besprechungen' && !jahresseite;
+  const fullscreen = vollbild !== null && vollbild.an && route.view !== 'einstellungen' && !listenseite && !jahresseite;
 
   // Wohin ‹ und › führen, in der Leiste oben wie im Rad: Die Schritte einer Besprechung gelten nur für die Seite, die sie gemeldet hat.
   const steps = pageSteps?.hash === here ? pageSteps.steps : undefined;
@@ -509,9 +513,9 @@ export function App() {
   const nav = { back, forward, labels: STEP_LABELS[route.view], canBack: routeHash(back) !== here, canForward: routeHash(forward) !== here };
 
   // Die Reiter gehören zum Jahr und Monat der Seite, bei einer Woche zu denen ihres Donnerstags, auf den Jahresseiten zu deren Jahr.
-  // Die Einstellungen, die Liste der Besprechungen, die Sperren und das Alphabet-Blatt sind keine Seiten des Kalenders und haben keine.
+  // Die Einstellungen, die beiden Listen, die Sperren und das Alphabet-Blatt sind keine Seiten des Kalenders und haben keine.
   const shown = shownMonth(route);
-  const monthTabs = route.view !== 'einstellungen' && route.view !== 'besprechungen' && route.view !== 'sperren' && route.view !== 'handschrift';
+  const monthTabs = route.view !== 'einstellungen' && !listenseite && route.view !== 'sperren' && route.view !== 'handschrift';
 
   // „Frag Claude“ gibt es nur am iPad mit gespeichertem Schlüssel, in dem Fenster, das schreiben darf, und nicht, während der Zugang
   // umgestellt wird. Sonst gibt es weder Knopf noch Fenster.
@@ -680,6 +684,9 @@ export function App() {
               settingsPage(boot, false)
             ) : route.view === 'besprechungen' ? (
               <BesprechungenPage key={`${here} ${listRound}`} engine={boot.engine} listDir={boot.listDir} />
+            ) : route.view === 'todos' ? (
+              // Ohne Schlüssel aus der Adresse: Ein anderes Thema geht in derselben Liste auf.
+              <TodosPage engine={boot.engine} heute={today} thema={route.key} />
             ) : jahresseite ? (
               <JahrPage key={here} route={route} engine={boot.engine} />
             ) : (
@@ -708,7 +715,7 @@ export function App() {
             )}
             {/* Auf den Jahresseiten gilt kein Monat als offen, hervorgehoben ist dort der Reiter „JAHR“. */}
             {monthTabs && !fullscreen && <MonthTabs year={Number(shown.slice(0, 4))} current={jahresseite ? '' : shown} jahrAktiv={jahresseite} />}
-            {/* Außerhalb der Seite: Beim Blättern bleibt es offen. In den Einstellungen, der Liste der Besprechungen, auf dem Blatt
+            {/* Außerhalb der Seite: Beim Blättern bleibt es offen. In den Einstellungen, den beiden Listen, auf dem Blatt
                 „Eigene Handschrift“ und auf den Jahresseiten ist es versteckt. */}
             {canAsk && (
               <AskWindow
@@ -718,7 +725,7 @@ export function App() {
                 kiKey={askKey}
                 model={kiModelOf(boot.settings)}
                 page={askPage}
-                away={route.view === 'einstellungen' || route.view === 'besprechungen' || route.view === 'handschrift' || jahresseite}
+                away={route.view === 'einstellungen' || listenseite || route.view === 'handschrift' || jahresseite}
                 control={askControl}
               />
             )}

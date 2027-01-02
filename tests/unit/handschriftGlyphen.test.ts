@@ -1,11 +1,16 @@
 import { parse } from 'opentype.js';
 import { expect, test } from 'vitest';
-import { glyphenAusStrichen, MAX_ECKEN } from '../../src/handschrift/glyphen';
+import { glyphenAusStrichen, MAX_ECKEN, SCHRIFT } from '../../src/handschrift/glyphen';
 import { baueSchrift } from '../../src/handschrift/schrift';
 import type { Pt2 } from '../../src/ink/gestures';
 import { outlinePolygons } from '../../src/ink/outline';
 import { kaestchen } from '../../src/pages/handschrift';
 import { bogen, linie, strich } from './handschriftStriche';
+
+/** So viele Schrift-Einheiten ist eine Einheit des Blatts. */
+const JE_EINHEIT = SCHRIFT.em / SCHRIFT.groesse;
+
+const nahe = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
 
 /** Fläche nach der Gaußschen Trapezformel. */
 function flaeche(k: readonly Pt2[]): number {
@@ -15,17 +20,27 @@ function flaeche(k: readonly Pt2[]): number {
   }, 0) / 2;
 }
 
+test('26 units of the sheet are 1 em, the margin is 1.2 units on each side', () => {
+  // Die Zahlen stehen hier ausgeschrieben: Aus `SCHRIFT` gerechnet fiele ein falscher Wert dort nicht auf.
+  const [g] = glyphenAusStrichen([strich('hoch', [[120, 228], [120, 202]])]); // Kästchen 0, 26 hoch ab der Grundlinie 228
+  const xs = g.konturen.flat().map((p) => p.x);
+  const ys = g.konturen.flat().map((p) => p.y);
+  nahe(Math.min(...ys), -23); // das runde Ende: 0.6 * 1000 / 26
+  nahe(Math.max(...ys), 1023); // 1000 und das runde Ende
+  nahe(Math.min(...xs), 46); // 1.2 * 1000 / 26
+  expect(g.breite).toBe(138); // Math.round((1.2 + 2 * 1.2) * 1000 / 26)
+});
+
 test('a straight line becomes a glyph with round ends, on the baseline', () => {
   const [g] = glyphenAusStrichen([linie]);
   expect(g.zeichen).toBe('a');
-  expect(g.breite).toBe(850); // Math.round((20 + 1.2 + 6) * 31.25)
+  expect(g.breite).toBe(Math.round((20 + 1.2 + 2 * SCHRIFT.rand) * JE_EINHEIT));
   const xs = g.konturen.flat().map((p) => p.x);
   const ys = g.konturen.flat().map((p) => p.y);
-  const nahe = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
-  nahe(Math.min(...xs), 94); // 3 * 31.25
-  nahe(Math.max(...xs), 756); // (20 + 1.2 + 3) * 31.25
-  nahe(Math.min(...ys), 294); // (10 - 0.6) * 31.25
-  nahe(Math.max(...ys), 331); // (10 + 0.6) * 31.25
+  nahe(Math.min(...xs), SCHRIFT.rand * JE_EINHEIT);
+  nahe(Math.max(...xs), (20 + 1.2 + SCHRIFT.rand) * JE_EINHEIT);
+  nahe(Math.min(...ys), (10 - 0.6) * JE_EINHEIT);
+  nahe(Math.max(...ys), (10 + 0.6) * JE_EINHEIT);
   expect(g.konturen.flat().every((p) => Number.isInteger(p.x) && Number.isInteger(p.y))).toBe(true);
 });
 
@@ -34,7 +49,7 @@ test('a tap becomes a dot', () => {
   expect(g.zeichen).toBe('b');
   expect(g.konturen).toHaveLength(1);
   expect(g.konturen[0]).toHaveLength(12);
-  expect(g.breite).toBe(225); // Math.round((1.2 + 6) * 31.25)
+  expect(g.breite).toBe(Math.round((1.2 + 2 * SCHRIFT.rand) * JE_EINHEIT));
 });
 
 test('fountain pen and pencil keep their own widths', () => {
@@ -42,14 +57,14 @@ test('fountain pen and pencil keep their own widths', () => {
     const feder = strich('feder', [[280, 200], [295, 200], [310, 200]], tool); // Kästchen 2
     feder.pts.forEach((p, i) => (p.w = i + 1));
     const xs = outlinePolygons(feder.pts).flat().map((p) => p.x);
-    expect(glyphenAusStrichen([feder])[0].breite).toBe(Math.round((Math.max(...xs) - Math.min(...xs) + 6) * 31.25));
+    expect(glyphenAusStrichen([feder])[0].breite).toBe(Math.round((Math.max(...xs) - Math.min(...xs) + 2 * SCHRIFT.rand) * JE_EINHEIT));
   }
 });
 
 test('the line pens use the width of the stroke, not of the points', () => {
   const duenn = strich('duenn', [[110, 218], [130, 218]]);
   duenn.pts.forEach((p) => (p.w = 5));
-  expect(glyphenAusStrichen([duenn])[0].breite).toBe(850);
+  expect(glyphenAusStrichen([duenn])[0].breite).toBe(Math.round((20 + 1.2 + 2 * SCHRIFT.rand) * JE_EINHEIT));
 });
 
 test('all strokes of a box make one glyph, the highlighter and empty boxes do not count', () => {

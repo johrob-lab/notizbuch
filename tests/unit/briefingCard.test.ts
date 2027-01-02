@@ -2,11 +2,14 @@ import { h, render } from 'preact';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { BETRA_FALSCH, STALE_NOTICE } from '../../src/lib/briefingEdit';
 import { appendErgaenzung } from '../../src/lib/dailyNote';
+import { PUNKTE_PATH } from '../../src/lib/filenames';
 import type { SyncEngine } from '../../src/sync/engine';
 import { ANSWER_GONE, BriefingCard } from '../../src/ui/BriefingCard';
 import { announceNoteWrite, noteQueue, onNoteWrite } from '../../src/ui/noteQueue';
+import { spiegleInsBriefing } from '../../src/ui/punkteSpiegel';
 import { FAILED } from '../../src/ui/texts';
 import { fixture } from './helpers';
+import { LISTE } from './punkteHelpers';
 
 // Die Karte „Morgenbriefing“ mit einer erfundenen Engine: Hier lässt sich bestimmen, wann ein Schreiben fertig wird und woran es
 // scheitert. Der Weg durch den Browser (Finger, Fokus, Zoom) ist Sache der Tests in tests/e2e/tag.spec.ts.
@@ -231,6 +234,36 @@ test('a day that is not on the device and can not be asked about says so, then l
   await loaded(host);
   expect(host.textContent).not.toContain('Briefing offline nicht verfügbar');
   expect(addButton(host).disabled).toBe(false);
+});
+
+test('a note that is not there yet comes by itself, what is being typed stays, and then the card asks no more', async () => {
+  const fake = fakeEngine({ text: null, unknown: false });
+  const host = mount(fake.as);
+  await vi.waitFor(() => expect(host.textContent).toContain('Noch kein Briefing für diesen Tag'));
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Ergänzung"]')!;
+  input.value = 'Halb getippt';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+
+  // Ein Versuch ohne Netz ändert nichts, das Feld bleibt offen.
+  fake.state.answer = { text: null, unknown: true };
+  document.dispatchEvent(new Event('visibilitychange'));
+  await settled(host);
+  expect(host.textContent).toContain('Noch kein Briefing für diesen Tag');
+  expect(addButton(host).disabled).toBe(false);
+
+  fake.state.answer = { text: note, unknown: false };
+  document.dispatchEvent(new Event('visibilitychange'));
+  await loaded(host);
+  await settled(host);
+  expect(host.textContent).not.toContain('Noch kein Briefing');
+  expect(host.querySelector('input[aria-label="Ergänzung"]')).toBe(input); // dasselbe Feld
+  expect(input.value).toBe('Halb getippt');
+
+  const reads = fake.engine.lookup.mock.calls.length;
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('online'));
+  await settled(host);
+  expect(fake.engine.lookup).toHaveBeenCalledTimes(reads);
 });
 
 test('a server error is no unreadable note and is tried again, a note that is not UTF-8 is unreadable and is not', async () => {
@@ -1395,5 +1428,176 @@ describe('Antwort löschen', () => {
     render(null, host); // zurück-Wischen mitten in der Frage
     await vi.waitFor(() => expect(dialogs()).toHaveLength(0));
     expect(fake.engine.write).not.toHaveBeenCalled();
+  });
+});
+
+// ---------- Derselbe Haken in der Liste der offenen Punkte ----------
+
+describe('the same tick in the list of open points', () => {
+  const DAY = '2027-01-04';
+  const PATH = '05 Daily Notes/2027-01-04.md';
+  // Der erste Punkt steht mit seiner Kennung auch in `LISTE`, der zweite (zum Beispiel aus Outlook) hat keine.
+  const LISTED = 'Liste A einspielen (22.12., Musterplanung)';
+  const UNLISTED = 'Muster anrufen';
+  const briefing = [
+    '# 2027-01-04',
+    '',
+    '## Morgenbriefing (automatisch)',
+    '',
+    '**Fällig**',
+    `- [ ] ${LISTED} %%quelle:[[2026-12-22]] punkt:5e6f7a8b%%`,
+    `- [ ] ${UNLISTED} %%todo:AAMkTEST4%%`,
+    '',
+  ].join('\n');
+  const ticked = (md: string) => md.replace('- [ ] Liste A', '- [x] Liste A');
+
+  /** Wie `fakeEngine`, aber mit mehreren Dateien: Notiz und Liste ändern sich getrennt. */
+  function filesEngine() {
+    const files: Record<string, string> = { [PATH]: briefing, [PUNKTE_PATH]: LISTE };
+    const read = async (path: string): Promise<Answer> => ({ text: files[path] ?? null, unknown: false });
+    const engine = {
+      readOnly: false,
+      peek: vi.fn(async (path: string): Promise<string | null> => files[path] ?? null),
+      lookup: vi.fn(read),
+      lookupFresh: vi.fn(read),
+      write: vi.fn(async (path: string, text: string): Promise<void> => {
+        files[path] = text;
+      }),
+      addRemoteChangeListener: vi.fn(() => () => undefined),
+    };
+    /** Womit die Liste bisher gelesen wurde, je Lesen ein Eintrag. Ein Haken braucht `peek` und `lookupFresh`. */
+    const listReads = () =>
+      (['lookup', 'peek', 'lookupFresh'] as const).flatMap((name) => engine[name].mock.calls.filter(([path]) => path === PUNKTE_PATH).map(() => name));
+    return { engine, files, read, listReads, as: engine as unknown as SyncEngine };
+  }
+
+  async function mountBriefing(fake: ReturnType<typeof filesEngine>): Promise<HTMLElement> {
+    const host = mount(fake.as, DAY);
+    await vi.waitFor(() => expect(box(host, LISTED)).not.toBeNull());
+    await settled(host);
+    return host;
+  }
+
+  const saysNothing = (host: HTMLElement) => expect([polite(host).textContent, alert(host).textContent]).toEqual(['', '']);
+
+  test('a tick at a line with punkt: stands in the note first and then in the list, and taken away it is gone from both', async () => {
+    const fake = filesEngine();
+    const host = await mountBriefing(fake);
+    tick(host, LISTED);
+    await vi.waitFor(() => expect(fake.files).toEqual({ [PATH]: ticked(briefing), [PUNKTE_PATH]: ticked(LISTE) }));
+    await vi.waitFor(() => expect(box(host, LISTED)!.checked).toBe(true));
+    tick(host, LISTED);
+    await vi.waitFor(() => expect(fake.files).toEqual({ [PATH]: briefing, [PUNKTE_PATH]: LISTE }));
+    expect(fake.engine.write.mock.calls.map(([path]) => path)).toEqual([PATH, PUNKTE_PATH, PATH, PUNKTE_PATH]);
+    await settled(host);
+    saysNothing(host);
+  });
+
+  test('at a line without punkt: the list is not even read', async () => {
+    const fake = filesEngine();
+    const host = await mountBriefing(fake);
+    tick(host, UNLISTED);
+    tick(host, LISTED); // steht dieser in der Liste, wäre auch der davor schon dort angekommen
+    await vi.waitFor(() => expect(fake.files[PUNKTE_PATH]).toBe(ticked(LISTE)));
+    expect(fake.files[PATH]).toBe(briefing.replaceAll('- [ ]', '- [x]'));
+    expect(fake.listReads()).toEqual(['peek', 'lookupFresh']); // nur der zweite Haken
+  });
+
+  const obstacles: [string, (fake: ReturnType<typeof filesEngine>) => void][] = [
+    ['the list is missing', (fake) => void delete fake.files[PUNKTE_PATH]],
+    ['the point is not in the list', (fake) => void (fake.files[PUNKTE_PATH] = LISTE.replace('punkt:5e6f7a8b', 'punkt:ffffffff'))],
+    [
+      'the network is gone and the list is not on the device',
+      (fake) => {
+        fake.engine.peek.mockResolvedValue(null);
+        fake.engine.lookupFresh.mockImplementation(async (path) => (path === PUNKTE_PATH ? { text: null, unknown: true } : fake.read(path)));
+      },
+    ],
+    [
+      'the list can not be written',
+      (fake) =>
+        void fake.engine.write.mockImplementation(async (path, text) => {
+          if (path === PUNKTE_PATH) throw new Error('voll');
+          fake.files[path] = text;
+        }),
+    ],
+  ];
+
+  test.each(obstacles)('when %s the tick stays in the note, nothing else changes, and the card says nothing', async (_case, obstacle) => {
+    const fake = filesEngine();
+    obstacle(fake);
+    const before = { ...fake.files };
+    const host = await mountBriefing(fake);
+    tick(host, LISTED);
+    await vi.waitFor(() => expect(fake.listReads()).toContain('lookupFresh'));
+    await settled(host);
+    await effectsFlushed();
+    expect(fake.files).toEqual({ ...before, [PATH]: ticked(briefing) });
+    expect(box(host, LISTED)!.checked).toBe(true);
+    saysNothing(host);
+  });
+
+  test('two quick taps on the same box end the same in both files', async () => {
+    const fake = filesEngine();
+    const host = await mountBriefing(fake);
+    // Das erste Lesen der Liste dauert, das zweite nicht: Überholte der zweite Tipp den ersten, bliebe der Haken in der Liste stehen.
+    const gate = deferred();
+    let first = true;
+    fake.engine.lookupFresh.mockImplementation(async (path) => {
+      const answer = await fake.read(path);
+      if (path === PUNKTE_PATH && first) {
+        first = false;
+        await gate.promise;
+      }
+      return answer;
+    });
+    tick(host, LISTED);
+    await vi.waitFor(() => expect(box(host, LISTED)!.checked).toBe(true));
+    tick(host, LISTED);
+    await vi.waitFor(() => expect(box(host, LISTED)!.checked).toBe(false));
+    await settled(host);
+    gate.release();
+    const listWrites = () => fake.engine.write.mock.calls.filter(([path]) => path === PUNKTE_PATH).map(([, text]) => text);
+    await vi.waitFor(() => expect(listWrites()).toEqual([ticked(LISTE), LISTE]));
+    expect(fake.files).toEqual({ [PATH]: briefing, [PUNKTE_PATH]: LISTE });
+  });
+
+  test('the card does not wait for the list: it is done once the note is written, and the next tick goes through', async () => {
+    const fake = filesEngine();
+    const host = await mountBriefing(fake);
+    fake.engine.lookupFresh.mockImplementation((path) => (path === PUNKTE_PATH ? new Promise<Answer>(() => undefined) : fake.read(path)));
+    tick(host, LISTED);
+    await vi.waitFor(() => expect(fake.listReads()).toContain('lookupFresh')); // die Liste antwortet nie
+    await settled(host);
+    tick(host, UNLISTED);
+    await vi.waitFor(() => expect(fake.files[PATH]).toBe(briefing.replaceAll('- [ ]', '- [x]')));
+    await settled(host);
+    saysNothing(host);
+  });
+
+  test('a tick that does not get into the note does not get into the list either', async () => {
+    const fake = filesEngine();
+    const host = await mountBriefing(fake);
+    fake.engine.write.mockRejectedValueOnce(new Error('voll'));
+    tick(host, LISTED);
+    await vi.waitFor(() => expect(alert(host).textContent).toBe(FAILED));
+    await settled(host);
+    // Inzwischen hat die Zeile auf einem anderen Gerät einen anderen Text bekommen: Der Tipp ist veraltet.
+    fake.files[PATH] = briefing.replace('Liste A einspielen', 'Liste A heute einspielen');
+    tick(host, LISTED);
+    await vi.waitFor(() => expect(polite(host).textContent).toBe(STALE_NOTICE));
+    await settled(host);
+    await effectsFlushed();
+    expect(fake.listReads()).toEqual([]);
+    expect(fake.files[PUNKTE_PATH]).toBe(LISTE);
+  });
+
+  test('a tick that comes from the list shows in the open card and does not go back to the list', async () => {
+    const fake = filesEngine();
+    const host = await mountBriefing(fake);
+    await spiegleInsBriefing(fake.as, DAY, '5e6f7a8b', true);
+    await vi.waitFor(() => expect(box(host, LISTED)!.checked).toBe(true));
+    await effectsFlushed();
+    expect(fake.listReads()).toEqual([]);
   });
 });

@@ -29,17 +29,18 @@ export function kopieZeile(stand: KopieStand | null, laeuft: boolean, jetzt: num
   return zeit === null ? 'Stand: unbekannt' : `Stand: ${zeit}`;
 }
 
-/** Der Tag im Kopf des Briefings: `Heute, Do 29.10.`, `Gestern, …`, `Morgen, …`, sonst `Sa 31.10.`. */
-export function kopfDatum(tag: Day, heute: Day): string {
-  if (tag === heute) return `Heute, ${formatDayShort(tag)}`;
-  if (tag === addDays(heute, -1)) return `Gestern, ${formatDayShort(tag)}`;
-  if (tag === addDays(heute, 1)) return `Morgen, ${formatDayShort(tag)}`;
-  return formatDayShort(tag);
+/** Der Tag im Kopf des Briefings in zwei Teilen: `Heute, ` und `Do 29.10.`, ebenso `Gestern, ` und `Morgen, `, sonst ist das Wort leer. */
+export function kopfDatum(tag: Day, heute: Day): { wort: string; datum: string } {
+  const wort = tag === heute ? 'Heute, ' : tag === addDays(heute, -1) ? 'Gestern, ' : tag === addDays(heute, 1) ? 'Morgen, ' : '';
+  return { wort, datum: formatDayShort(tag) };
 }
 
-/** Der Tag nach einem Wechsel von „heute“: Wer auf dem alten Heute stand, folgt dem neuen, wer geblättert hat, bleibt. */
-export function naechsterTag(tag: Day, alteHeute: Day, neueHeute: Day): Day {
-  return tag === alteHeute ? neueHeute : tag;
+/**
+ * Der Tag nach einem Wechsel von „heute“: Wer auf dem alten Heute stand oder den Tag über einen Link geöffnet hat (`ausLink`), folgt dem
+ * neuen, wer geblättert hat, bleibt.
+ */
+export function naechsterTag(tag: Day, alteHeute: Day, neueHeute: Day, ausLink: boolean): Day {
+  return tag === alteHeute || ausLink ? neueHeute : tag;
 }
 
 /**

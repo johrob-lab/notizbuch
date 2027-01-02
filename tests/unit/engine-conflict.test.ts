@@ -4,6 +4,9 @@ import { parsePage } from '../../src/ink/svg';
 import { ConflictError, OfflineError } from '../../src/sync/github';
 import type { SyncEngine } from '../../src/sync/engine';
 import { fixture, lineOf } from './helpers';
+import { PUNKTE_PATH } from '../../src/lib/filenames';
+import { setzePunkt } from '../../src/lib/punkte';
+import { LISTE, NEU_GESCHRIEBEN } from './punkteHelpers';
 import { A, B, M, S, httpError, meetingPage, svgPage, type FakeClient, type Harness, setupHarness } from './syncHelpers';
 
 const base = fixture('05 Daily Notes/2026-10-29.md');
@@ -541,5 +544,283 @@ test('svg: a newer text that cannot be put on top of the merged upload is not se
   expect(fake.files[SVG_COPY].text).toBe('kaputt'); // und die neuere Fassung steht in der Kopie, nichts ist still verworfen
   expect(h.conflicts).toEqual([{ path: S, copyPath: SVG_COPY }]);
   expect(await h.store.get('files', S)).toMatchObject({ text: fake.files[S].text, sha: fake.files[S].sha });
+  expect(await h.store.getAll('outbox')).toEqual([]);
+});
+
+// ---------- Die Liste der offenen Punkte ----------
+
+test('the routine rewrites the list while a tick is waiting: one upload with both, no copy', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  await e.write(PUNKTE_PATH, setzePunkt(LISTE, '1a2b3c4d', { erledigt: true })!, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(setzePunkt(NEU_GESCHRIEBEN, '1a2b3c4d', { erledigt: true }));
+  expect(fake.messages).toHaveLength(1);
+  expect(h.conflicts).toEqual([]);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+});
+
+test('ticks set while the merged list is on its way, or before the page has read it, keep their points', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  const eins = setzePunkt(LISTE, '1a2b3c4d', { erledigt: true })!;
+  await e.write(PUNKTE_PATH, eins, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  const put = fake.hold('put');
+  const flushed = e.flush();
+  await put.reached;
+  // Während des Hochladens: Haken am ersten Punkt wieder weg, einer am zweiten dazu.
+  const zwei = setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!;
+  await e.write(PUNKTE_PATH, zwei, 'md');
+  put.release();
+  await flushed;
+  const rebased = setzePunkt(NEU_GESCHRIEBEN, '5e6f7a8b', { erledigt: true })!;
+  expect((await h.store.get('outbox', PUNKTE_PATH))?.text).toBe(rebased);
+
+  // Die Seite hält noch ihren alten Text und hakt darauf weiter.
+  await e.write(PUNKTE_PATH, setzePunkt(zwei, '1a2b3c4d', { bleibt: true })!, 'md');
+  const alle = setzePunkt(rebased, '1a2b3c4d', { bleibt: true })!;
+  expect((await h.store.get('outbox', PUNKTE_PATH))?.text).toBe(alle);
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(alle);
+  expect(h.conflicts).toEqual([]);
+});
+
+// ---------- Zurückgenommen nach dem Zusammenführen ----------
+
+test('a tick taken back after a merge, before the page has read it, is gone on GitHub too', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  await e.write(PUNKTE_PATH, setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(setzePunkt(NEU_GESCHRIEBEN, '5e6f7a8b', { erledigt: true }));
+  await e.write(PUNKTE_PATH, LISTE, 'md');
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(NEU_GESCHRIEBEN);
+  expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(NEU_GESCHRIEBEN);
+  expect(h.conflicts).toEqual([]);
+});
+
+test('svg: a stroke erased after a merge, before the page has read it, is gone on GitHub too', async () => {
+  fake.files[S] = { text: svgPage('a'), sha: 's1' };
+  await e.read(S);
+  fake.files[S] = { text: svgPage('a', 'r'), sha: 's2' };
+  await e.write(S, svgPage('a', 'o'), 'svg');
+  await e.flush();
+  await e.write(S, svgPage('a'), 'svg'); // Strich o wieder wegradiert
+  await e.flush();
+  expect(parsePage(fake.files[S].text).strokes.map((s) => s.id).sort()).toEqual(['a', 'r']);
+  expect(h.conflicts).toEqual([]);
+});
+
+test('writing the sent text once more after a merge loses nothing', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  const ours = setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!;
+  await e.write(PUNKTE_PATH, ours, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  await e.flush();
+  const vereint = fake.files[PUNKTE_PATH].text;
+  await e.write(PUNKTE_PATH, ours, 'md');
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(vereint);
+  expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(vereint);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+  expect(h.conflicts).toEqual([]);
+});
+
+test('taken back and set again before the upload, the merged version stays', async () => {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  const ours = setzePunkt(LISTE, '5e6f7a8b', { erledigt: true })!;
+  await e.write(PUNKTE_PATH, ours, 'md');
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+  await e.flush();
+  const vereint = fake.files[PUNKTE_PATH].text;
+  await e.write(PUNKTE_PATH, LISTE, 'md');
+  await e.write(PUNKTE_PATH, ours, 'md');
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(vereint);
+  expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(vereint);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+});
+
+// ---------- Der Ausgangspunkt der Seite ist ihr eigener Text ----------
+
+const PA = '1a2b3c4d';
+const PB = '5e6f7a8b';
+/** Die Liste mit Haken an diesen Punkten. */
+const mitHaken = (md: string, ...ids: string[]) => ids.reduce((text, id) => setzePunkt(text, id, { erledigt: true })!, md);
+const puts = (path: string) => fake.log.filter((line) => line.startsWith(`put ${path} `)).length;
+
+/** Gleicht ab und schreibt `text`, während das (gelungene) Hochladen unterwegs ist. */
+async function writeDuringUpload(path: string, text: string) {
+  const put = fake.hold('put');
+  const flushed = e.flush();
+  await put.reached;
+  await e.write(path, text, 'md');
+  put.release();
+  await flushed;
+}
+
+/** Die Seite hat die Liste gelesen, auf GitHub liegt inzwischen die neue Fassung der Routine. */
+async function listRewritten() {
+  fake.files[PUNKTE_PATH] = { text: LISTE, sha: 's1' };
+  await e.read(PUNKTE_PATH);
+  fake.files[PUNKTE_PATH] = { text: NEU_GESCHRIEBEN, sha: 's2' };
+}
+
+test('a tick set during a merged upload and taken back after the next one is gone on GitHub', async () => {
+  await listRewritten();
+  await e.write(PUNKTE_PATH, mitHaken(LISTE, PB), 'md');
+  await writeDuringUpload(PUNKTE_PATH, mitHaken(LISTE, PB, PA));
+  await e.flush();
+  await e.write(PUNKTE_PATH, mitHaken(LISTE, PB), 'md'); // ohne neu zu lesen
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(mitHaken(NEU_GESCHRIEBEN, PB));
+  expect((await h.store.get('files', PUNKTE_PATH))?.text).toBe(fake.files[PUNKTE_PATH].text);
+});
+
+test('a tick taken back and set again around an upload with another one arrives on GitHub', async () => {
+  await listRewritten();
+  await e.write(PUNKTE_PATH, mitHaken(LISTE, PA), 'md');
+  await e.flush();
+  await e.write(PUNKTE_PATH, LISTE, 'md');
+  await writeDuringUpload(PUNKTE_PATH, mitHaken(LISTE, PB));
+  await e.flush();
+  await e.write(PUNKTE_PATH, mitHaken(LISTE, PB, PA), 'md');
+  await e.flush();
+  expect(fake.files[PUNKTE_PATH].text).toBe(mitHaken(NEU_GESCHRIEBEN, PB, PA));
+  expect(e.status.value).toEqual({ state: 'gesichert', pending: 0 });
+});
+
+const HEUTE = base.replace('Urlaube im Plan nachziehen', 'Urlaube heute nachziehen');
+
+/** Die Seite hat ihren Haken geschickt, er wurde mit einer fremden Änderung vereint, und sie hat noch nicht neu gelesen. */
+async function mergedButNotReread() {
+  fake.files[A] = { text: base, sha: 's1' };
+  await e.read(A);
+  const sent = toggleTask(base, lineOf(base, 'Liste Planobjekte'));
+  await e.write(A, sent, 'md');
+  fake.files[A] = { text: HEUTE, sha: 's2' };
+  await e.flush();
+  return { sent, merged: fake.files[A].text };
+}
+
+/** Die lokale Kopie ist, was auf GitHub liegt, und nichts wartet. */
+async function localIsRemote(remote: string) {
+  expect(fake.files[A].text).toBe(remote);
+  expect((await h.store.get('files', A))?.text).toBe(remote);
+  expect(await h.store.getAll('outbox')).toEqual([]);
+}
+
+test('a change taken back after a conflict copy leaves the local copy on the remote text', async () => {
+  fake.files[A] = { text: base, sha: 's1' };
+  await e.read(A);
+  fake.files[A] = { text: HEUTE, sha: 's2' };
+  await e.write(A, base.replace('Urlaube im Plan nachziehen', 'Urlaube morgen nachziehen'), 'md');
+  await e.flush();
+  expect(h.conflicts).toHaveLength(1);
+  await e.write(A, base, 'md');
+  await e.flush();
+  await localIsRemote(HEUTE);
+});
+
+test('the same after a merge: the conflict copy keeps the mark', async () => {
+  const { sent, merged } = await mergedButNotReread();
+  const theirs = merged.replace('Urlaube heute nachziehen', 'Urlaube gestern nachziehen');
+  fake.files[A] = { text: theirs, sha: 's9' };
+  await e.write(A, sent.replace('Urlaube im Plan nachziehen', 'Urlaube morgen nachziehen'), 'md');
+  await e.flush();
+  expect(h.conflicts).toHaveLength(1);
+  await e.write(A, sent, 'md');
+  await e.flush();
+  await localIsRemote(theirs);
+});
+
+test('deleted and written again before the delete goes out: the merged text stays', async () => {
+  const { sent, merged } = await mergedButNotReread();
+  await e.write(A, base, 'md');
+  await e.remove(A);
+  await e.write(A, sent, 'md');
+  await e.flush();
+  await localIsRemote(merged);
+});
+
+test('a delete that is called off keeps the mark for the next write', async () => {
+  const { sent, merged } = await mergedButNotReread();
+  await e.write(A, base, 'md');
+  await e.remove(A);
+  await e.flush(); // die alte sha passt nicht mehr: Das Löschen entfällt
+  expect(fake.files[A].text).toBe(merged);
+  await e.write(A, sent, 'md');
+  await e.flush();
+  await localIsRemote(merged);
+});
+
+test('when the newer text cannot be moved onto the merged one, taking it back still merges', async () => {
+  fake.files[A] = { text: base, sha: 's1' };
+  await e.read(A);
+  const sent = toggleTask(base, lineOf(base, 'Liste Planobjekte'));
+  await e.write(A, sent, 'md');
+  fake.files[A] = { text: HEUTE, sha: 's2' };
+  await writeDuringUpload(A, sent.replace('Urlaube im Plan nachziehen', 'Urlaube morgen nachziehen'));
+  const merged = fake.files[A].text;
+  await e.write(A, sent, 'md');
+  await e.flush();
+  await localIsRemote(merged);
+});
+
+test('after a normal upload the mark is gone: taking a change back sends nothing', async () => {
+  const { sent } = await mergedButNotReread();
+  // Auf GitHub steht wieder genau das Geschickte: Das nächste Hochladen geht ohne Zusammenführen durch.
+  fake.files[A] = { text: sent, sha: 's9' };
+  const next = toggleTask(sent, lineOf(sent, 'Reorga abstimmen'));
+  await e.write(A, next, 'md');
+  await writeDuringUpload(A, sent);
+  expect(fake.files[A].text).toBe(next);
+  await e.write(A, next, 'md');
+  const requests = fake.log.length;
+  await e.flush();
+  expect(fake.log.length).toBe(requests);
+  await localIsRemote(next);
+});
+
+test('after the newer text moved onto the merged one the mark is gone too', async () => {
+  const { sent } = await mergedButNotReread();
+  await e.write(A, toggleTask(sent, lineOf(sent, 'Reorga abstimmen')), 'md');
+  await writeDuringUpload(A, toggleTask(toggleTask(sent, lineOf(sent, 'Reorga abstimmen')), lineOf(sent, 'Liste Planobjekte')));
+  const uploaded = fake.files[A].text;
+  await e.read(A);
+  await e.write(A, uploaded, 'md');
+  const before = puts(A);
+  const requests = fake.log.length;
+  await e.flush();
+  expect(puts(A)).toBe(before);
+  expect(fake.log.length).toBe(requests);
+  await localIsRemote(uploaded);
+});
+
+test('deleting a page with an unread stroke of the other device waiting: the delete is called off', async () => {
+  fake.files[S] = { text: svgPage('a'), sha: 's1' };
+  await e.read(S);
+  fake.files[S] = { text: svgPage('a', 'r'), sha: 's2' }; // ein anderes Gerät hat Strich r ergänzt
+  await e.write(S, svgPage('a', 'p'), 'svg');
+  const put = fake.hold('put');
+  const flushed = e.flush();
+  await put.reached;
+  await e.write(S, svgPage('a', 'p', 'o'), 'svg');
+  put.release();
+  await flushed;
+  await e.write(S, svgPage('a', 'p'), 'svg'); // o wieder weg
+  await e.flush(); // nichts hochzuladen
+  expect(await h.store.getAll('outbox')).toEqual([]);
+  await e.write(S, svgPage('a', 'p', 'q'), 'svg'); // ohne neu zu lesen
+  await e.remove(S);
+  await e.flush();
+  expect(parsePage(fake.files[S].text).strokes.map((s) => s.id).sort()).toEqual(['a', 'p', 'r']);
+  expect((await h.store.get('files', S))?.text).toBe(fake.files[S].text);
   expect(await h.store.getAll('outbox')).toEqual([]);
 });

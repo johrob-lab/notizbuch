@@ -1,4 +1,5 @@
 import { formatDayLong, type Day } from '../lib/dates';
+import { PUNKTE_PATH } from '../lib/filenames';
 import { csvZeilen, datenImText, datumDerNotiz, normalisiert } from './daten';
 import type { KopieDatei } from './kopie';
 
@@ -320,6 +321,8 @@ export function suchen(
   type Kandidat = Omit<Treffer, 'zeilen'> & { quelle: Abschnitt; passend: Set<number>; csv: boolean };
   const alle: Kandidat[] = [];
   for (const datei of dateien) {
+    // Die Liste der offenen Punkte sammelt nur, was schon in den Notizen steht: Jeder Treffer käme doppelt.
+    if (datei.path === PUNKTE_PATH) continue;
     if (ordner && !normalisiert(datei.path).startsWith(ordner)) continue;
     let index = indexe.get(datei.path);
     if (!index || index.sha !== datei.sha) {

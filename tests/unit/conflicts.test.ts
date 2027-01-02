@@ -4,6 +4,9 @@ import { copyPathFor, mergeByKind } from '../../src/sync/conflicts';
 import { fixture, lineOf } from './helpers';
 import { toggleTask } from '../../src/lib/dailyNote';
 import { meetingPage, svgPage } from './syncHelpers';
+import { PUNKTE_PATH } from '../../src/lib/filenames';
+import { setzePunkt } from '../../src/lib/punkte';
+import { LISTE, NEU_GESCHRIEBEN } from './punkteHelpers';
 
 // Alles hier ist erfunden.
 
@@ -84,4 +87,13 @@ test('svg: with the base a stroke erased on one side does not come back', () => 
 test('svg: a base that is not a page does not stop the merge', () => {
   const merged = mergeByKind('svg', 'kein SVG', svgPage('a', 'o'), svgPage('a', 'r'));
   expect(parsePage(merged as string).strokes.map((s) => s.id).sort()).toEqual(['a', 'o', 'r']);
+});
+
+test('md: only the list of open points is merged by its points, every other note line by line', () => {
+  const ours = setzePunkt(LISTE, '1a2b3c4d', { erledigt: true })!; // in der neuen Liste hat diese Zeile einen anderen Text
+  expect(mergeByKind('md', LISTE, ours, NEU_GESCHRIEBEN)).toBeNull();
+  expect(mergeByKind('md', LISTE, ours, NEU_GESCHRIEBEN, '05 Daily Notes/2026-10-29.md')).toBeNull();
+  expect(mergeByKind('md', LISTE, ours, NEU_GESCHRIEBEN, PUNKTE_PATH)).toBe(setzePunkt(NEU_GESCHRIEBEN, '1a2b3c4d', { erledigt: true }));
+  // Auch mit zerlegtem Umlaut im Pfad ist es dieselbe Datei.
+  expect(mergeByKind('md', LISTE, ours, NEU_GESCHRIEBEN, PUNKTE_PATH.normalize('NFD'))).not.toBeNull();
 });

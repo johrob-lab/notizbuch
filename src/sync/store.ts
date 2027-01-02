@@ -10,7 +10,10 @@ export type FileRecord = {
   text: string;
   /** sha der Fassung auf GitHub, auf der `base` beruht. `null`, solange es die Datei dort nicht gibt. */
   sha: string | null;
-  /** Text dieser Fassung auf GitHub. Beim Zusammenführen ist das der gemeinsame Ausgangspunkt. */
+  /**
+   * Beim Zusammenführen der gemeinsame Ausgangspunkt: der Text dieser Fassung auf GitHub. Solange eine Änderung mit
+   * `basisNurHier` wartet, kann es auch ein Text sein, der nie auf GitHub lag.
+   */
   base: string | null;
   /** Zeitpunkt des letzten Abgleichs mit GitHub (ms seit 1970), 0 für eine Datei, die noch nie oben war. */
   syncedAt: number;
@@ -22,9 +25,14 @@ export type OutboxEntry = {
   /** Die neueste Fassung. Bei einer Löschung die letzte lokale Fassung: Ohne bekannte sha löscht der Abgleich nur genau sie. */
   text: string;
   kind: 'md' | 'svg';
-  /** sha und Text der Fassung auf GitHub, aus der die Änderung entstand (beim ersten Schreiben festgehalten). */
+  /** sha und Text der Fassung, aus der die Änderung entstand (beim ersten Schreiben festgehalten), siehe `basisNurHier`. */
   baseSha: string | null;
   baseText: string | null;
+  /**
+   * `baseText` ist nicht (mehr) der Text, der unter `baseSha` auf GitHub liegt, sondern der eigene der Seite, auch einer,
+   * der nie dort war. Dann wird beim Hochladen immer zusammengeführt, und `text` gleich `baseText` heißt nicht gesichert.
+   */
+  basisNurHier?: boolean;
   queuedAt: number;
   /** Die Datei soll auf GitHub gelöscht werden. */
   deleted?: boolean;

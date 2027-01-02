@@ -44,8 +44,11 @@ export class ReadOnlyError extends Error {
 }
 
 type Remote = { text: string; sha: string };
-/** Die Fassung auf GitHub, aus der der Text entstand, den die Seite gerade hält. */
-type PageVersion = { sha: string | null; baseText: string | null };
+/**
+ * Der Ausgangspunkt des Textes, den die Seite gerade hält: meist die Fassung auf GitHub, aus der er entstand. Mit
+ * `basisNurHier` liegt `baseText` nicht (mehr) unter `sha` dort, er kann auch nie auf GitHub gewesen sein.
+ */
+type PageVersion = { sha: string | null; baseText: string | null; basisNurHier?: boolean };
 type Timer = ReturnType<typeof setTimeout>;
 /**
  * Die Wartezeit einer Art: wann ihre erste Änderung seit dem letzten Durchgang kam (`null`: keine), und ihr Zeitgeber, solange
@@ -416,15 +419,15 @@ export class SyncEngine {
       // Kopie: Hat sie sich seit dem Lesen geändert (fremde Änderung, Konflikt), muss der Upload das merken und
       // zusammenführen, statt die fremde Änderung mit dem Stand der Kopie still zu überschreiben.
       const from: PageVersion = queued
-        ? { sha: queued.baseSha, baseText: queued.baseText }
+        ? { sha: queued.baseSha, baseText: queued.baseText, basisNurHier: queued.basisNurHier }
         : (this.#page.get(path) ?? { sha: record?.sha ?? null, baseText: record?.base ?? null });
       // Wartet ein anderer Text als der, den die Seite hält, wurde die wartende Änderung unter ihr auf das Hochgeladene gesetzt
       // (siehe `#rebase`), und die Seite hat das noch nicht gelesen. Ihr Text beruht dann auf ihrem alten und kommt in den
       // wartenden dazu, statt ihn zu ersetzen: Sonst ginge verloren, was das andere Gerät beigetragen hat.
-      const next = queued && !queued.deleted && held !== undefined && held !== queued.text ? mergeByKind(kind, held, text, queued.text) : text;
+      const next = queued && !queued.deleted && held !== undefined && held !== queued.text ? mergeByKind(kind, held, text, queued.text, path) : text;
       if (next === null) throw new Error('Die Änderung ließ sich nicht mit dem neuen Stand vereinen. Die Seite liest ihn gleich neu.');
       await Promise.all([
-        tx.objectStore('outbox').put({ path, text: next, kind, baseSha: from.sha, baseText: from.baseText, queuedAt: queued?.queuedAt ?? Date.now() }),
+        tx.objectStore('outbox').put({ path, text: next, kind, baseSha: from.sha, baseText: from.baseText, basisNurHier: from.basisNurHier, queuedAt: queued?.queuedAt ?? Date.now() }),
         tx.objectStore('files').put({ path, text: next, sha: from.sha, base: from.baseText, syncedAt: record?.syncedAt ?? 0 }),
       ]);
     });
@@ -453,6 +456,7 @@ export class SyncEngine {
         kind: queued?.kind ?? (path.endsWith('.svg') ? 'svg' : 'md'),
         baseSha, // `null` heißt: beim Abgleich erst nachsehen, welche Fassung auf GitHub liegt
         baseText: queued ? queued.baseText : (record?.base ?? null),
+        basisNurHier: queued?.basisNurHier,
         queuedAt: queued?.queuedAt ?? Date.now(),
         deleted: true,
       };
@@ -690,6 +694,8 @@ export class SyncEngine {
   }
 
   async #sendWrite(entry: OutboxEntry): Promise<void> {
+    // Ein Ausgangspunkt, der nicht (mehr) so auf GitHub liegt: Dort kann alles Mögliche stehen, darum immer zusammenführen.
+    if (entry.basisNurHier) return this.#resolveConflict(entry.path);
     // Steht wieder der Text von GitHub da (Haken gesetzt und zurückgenommen), gibt es nichts hochzuladen.
     if (entry.baseSha !== null && entry.text === entry.baseText) {
       return this.#settle(entry, { sha: entry.baseSha, text: entry.text });
@@ -720,7 +726,7 @@ export class SyncEngine {
         writes.push(tx.objectStore('files').put(syncedRecord(path, uploaded)));
         text = uploaded.text;
       } else if (uploaded.text === sent.text) {
-        writes.push(tx.objectStore('outbox').put({ ...current, baseSha: uploaded.sha, baseText: uploaded.text }));
+        writes.push(tx.objectStore('outbox').put({ ...current, baseSha: uploaded.sha, baseText: uploaded.text, basisNurHier: false }));
         if (record) writes.push(tx.objectStore('files').put({ ...record, sha: uploaded.sha, base: uploaded.text, syncedAt: Date.now() }));
       } else if (!current.deleted) {
         // Ein Löschen bleibt, wie es ist: Es trifft auf den neuen Stand und entfällt, der Stand von GitHub bleibt.
@@ -734,14 +740,10 @@ export class SyncEngine {
       return text;
     });
     const held = this.#pageText.get(path);
-    // Hält die Seite genau den Text, den sie geschickt hat, und liegt er jetzt auf GitHub, ist das ihre neue Grundlage.
-    // Wurde zusammengeführt, beruht ihr Text weiter auf der alten: Schreibt sie darauf weiter, wird wieder zusammengeführt.
-    // Hält sie etwas anderes (ein anderes Fenster hat die Änderung geschrieben, oder die neuere Fassung kam eben auf das
-    // Hochgeladene), rückt nichts vor: Ihr nächstes Schreiben nimmt `write` in den wartenden Text auf, oder es trifft auf den
-    // 409 und wird zusammengeführt, statt die Änderung des anderen Fensters oder Geräts zu überschreiben. Ihre Fassung rückt
-    // vor, sobald sie neu liest.
-    if (held === sent.text) {
-      this.#page.set(path, uploaded.text === sent.text ? { sha: uploaded.sha, baseText: uploaded.text } : { sha: sent.baseSha, baseText: sent.baseText });
+    // Hält die Seite etwas anderes, als jetzt auf GitHub liegt, ist ihr eigener Text der Ausgangspunkt (`basisNurHier`), und
+    // beim Hochladen wird immer zusammengeführt. So zählt nur, was sie selbst seither ändert.
+    if (held !== undefined) {
+      this.#page.set(path, held === uploaded.text ? { sha: uploaded.sha, baseText: uploaded.text } : { sha: sent.baseSha, baseText: held, basisNurHier: true });
     }
     // Zeigt die Seite etwas anderes, als die lokale Kopie jetzt ist (zusammengeführt, auf das Hochgeladene gesetzt, oder von
     // einem anderen Fenster hochgeladen), soll sie neu lesen. Hat sie die Datei nie geholt, gibt es nichts zu lesen. Schrieb
@@ -754,13 +756,13 @@ export class SyncEngine {
    * kommt auf das Hochgeladene: zusammengeführt mit dem Geschickten als Ausgangspunkt. So bleibt zurückgenommen, was hier
    * nach dem Schicken zurückgenommen wurde (ein Strich, ein Haken), und was das andere Gerät beigetragen hat, bleibt auch.
    * Lässt sich das nicht vereinen, bleibt der Text, wie er ist, und der Ausgangspunkt ist das Geschickte mit der alten sha:
-   * Der Upload trifft dann auf den neuen Stand (409) und wird wie jeder andere zusammengeführt oder zur Konfliktkopie. Nie gilt
+   * Beim Hochladen wird dann gleich wie bei jedem Konflikt zusammengeführt oder die Konfliktkopie angelegt. Nie gilt
    * er als „nichts hochzuladen“, weil er zufällig wieder dem alten Stand gleicht.
    */
   #rebase(sent: OutboxEntry, current: OutboxEntry, uploaded: Remote): OutboxEntry {
-    const rebased = mergeByKind(current.kind, sent.text, current.text, uploaded.text);
-    if (rebased === null) return { ...current, baseText: sent.text };
-    return { ...current, text: rebased, baseSha: uploaded.sha, baseText: uploaded.text };
+    const rebased = mergeByKind(current.kind, sent.text, current.text, uploaded.text, current.path);
+    if (rebased === null) return { ...current, baseText: sent.text, basisNurHier: true };
+    return { ...current, text: rebased, baseSha: uploaded.sha, baseText: uploaded.text, basisNurHier: false };
   }
 
   // ---------- Gleichzeitige Änderungen ----------
@@ -774,7 +776,7 @@ export class SyncEngine {
       let text = entry.text;
       let baseSha: string | null = null; // Ist die Datei auf GitHub weg, wird die eigene als neue Datei hochgeladen.
       if (remote) {
-        const merged = mergeByKind(entry.kind, entry.baseText, entry.text, remote.text);
+        const merged = mergeByKind(entry.kind, entry.baseText, entry.text, remote.text, path);
         if (merged === null) return this.#keepRemote(entry, remote);
         if (merged === remote.text) return this.#settle(entry, remote); // GitHub hat schon alles, nichts hochzuladen
         text = merged;
@@ -814,9 +816,11 @@ export class SyncEngine {
       await Promise.all(writes);
       return wants;
     });
-    // Die Seite hält weiter ihren Text, der auf dem alten Stand beruht. Schreibt sie darauf weiter, trifft der Upload auf
-    // den fremden Stand und wird zusammengeführt oder wieder zur Kopie, statt ihn zu überschreiben.
-    this.#page.set(path, { sha: entry.baseSha, baseText: entry.baseText });
+    // Die Seite hält weiter ihren Text, der auf dem alten Stand beruht. Auf GitHub liegt der so sicher nicht mehr
+    // (`basisNurHier`): Schreibt sie darauf weiter, wird zusammengeführt oder wieder kopiert, statt den fremden Stand zu
+    // überschreiben, auch wenn sie genau den alten Text schreibt. Kannte sie die Datei nie (`baseSha` ist `null`), gibt es
+    // keinen alten Text, dann bleibt es beim Merker der Änderung.
+    this.#page.set(path, { sha: entry.baseSha, baseText: entry.baseText, basisNurHier: entry.baseSha !== null || entry.basisNurHier });
     if (wantsCopy) this.onConflict?.({ path, copyPath });
     this.#remoteChanged([path]);
   }
@@ -838,6 +842,8 @@ export class SyncEngine {
   // ---------- Löschen ----------
 
   async #sendDelete(entry: OutboxEntry): Promise<void> {
+    // Die Seite kennt nicht, was unter der sha auf GitHub liegt: Das Löschen nähme Fremdes mit, das sie nie gezeigt hat.
+    if (entry.basisNurHier) return this.#cancelDelete(entry);
     const { path } = entry;
     try {
       let sha = entry.baseSha;
@@ -890,7 +896,7 @@ export class SyncEngine {
         tx.objectStore('outbox').delete(path),
         tx.objectStore('files').put(syncedRecord(path, remote)),
       ]);
-      return { sha: current.baseSha, baseText: current.baseText };
+      return { sha: current.baseSha, baseText: current.baseText, basisNurHier: current.basisNurHier };
     });
     if (wasBasedOn) {
       // Die Seite hält weiter ihren Text, der auf der alten Fassung beruht. Schreibt sie darauf weiter, trifft der Upload
