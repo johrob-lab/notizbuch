@@ -88,5 +88,8 @@ export async function doppeltipp(page: Page, x: number, y: number): Promise<void
   await page.touchscreen.tap(x, y);
 }
 
-/** Wartet, bis nach einem Link auf ein Thema oder einen Tag wieder jeder Tipp zählt (`schluckeDoppeltipp`, 400 ms). */
-export const nachDemWechsel = (page: Page): Promise<void> => page.waitForTimeout(500);
+/**
+ * Wartet, bis nach einem Link auf ein Thema oder einen Tag, oder wenn die Routine die Liste neu geschrieben hat, wieder jeder Tipp zählt:
+ * Die App braucht dafür zwei Bilder und 400 ms (`pointerBits.ts`), der Rest ist Luft für eine langsame Maschine.
+ */
+export const nachDemWechsel = (page: Page): Promise<void> => page.waitForTimeout(800);

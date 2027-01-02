@@ -377,7 +377,7 @@ test('a table page shows no handwriting while it is still loading', async ({ pag
   await expect(page.locator('section.karte.vorbereitet')).toHaveCount(0);
 });
 
-test('a notes page shows the handwriting once it has loaded, also a new page without a file', async ({ page, browser }) => {
+test('a notes page shows the handwriting once it has loaded, also a new page without a file', async ({ page, browser, baseURL }) => {
   const repo = await openSeeded(page, hashOf(2), { files });
   const release = await holdFile(page, PAGE1);
   await page.evaluate((h) => void (window.location.hash = h), hashOf(1));
@@ -390,7 +390,7 @@ test('a notes page shows the handwriting once it has loaded, also a new page wit
 
   // Eine Besprechung ohne Seitendatei (neue Seite 1) in einem frischen Kontext: Der Speicher der Dateien ist dort leer, Seite 1
   // kommt nicht aus dem Zwischenspeicher des ersten Teils. Die Handschrift erscheint auch dort.
-  const context = await browser.newContext({ baseURL: 'http://localhost:4173', serviceWorkers: 'block', viewport: { width: 1200, height: 1700 } });
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block', viewport: { width: 1200, height: 1700 } });
   try {
     const fresh = await context.newPage();
     await fresh.clock.setFixedTime(new Date('2026-10-29T12:00:00+01:00'));
