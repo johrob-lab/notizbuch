@@ -389,6 +389,27 @@ test.describe('vorbereitete Punkte', () => {
     return oben === null ? 0 : (1 - oben) * HOEHE;
   }
 
+  /**
+   * Wie weit die Grundlinien dieser Texte der Karte über der nächsten gedruckten Linie darunter liegen, in Einheiten. Die Linien stehen
+   * im Hintergrund, den die Seite gerade zeigt. Die Grundlinie zeigt ein leeres Element am Ende des Texts: Seine Unterkante liegt
+   * darauf, auf eine halbe Einheit genau.
+   */
+  const ueberDerLinie = (page: Page, texte: string[]) =>
+    karte(page).evaluate((el, gesucht) => {
+      const seite = window.__notizbuch;
+      const linien = [...seite.screenBackground().matchAll(/M0 ([\d.]+)h/g)].map((m) => seite.toClient(0, Number(m[1])).y);
+      const s = seite.toClient(0, 1).y - seite.toClient(0, 0).y;
+      return gesucht.map((t) => {
+        const text = [...el.querySelectorAll('li > span, .mehr')].find((x) => x.textContent === t)!;
+        const marke = document.createElement('i');
+        marke.style.display = 'inline-block';
+        text.append(marke);
+        const grundlinie = marke.getBoundingClientRect().bottom;
+        marke.remove();
+        return (Math.min(...linien.filter((y) => y >= grundlinie)) - grundlinie) / s;
+      });
+    }, texte);
+
   const zurBesprechung = async (page: Page, n: number) => {
     await go(page, hashOf(n));
     await page.waitForFunction((nr) => window.__notizbuch?.currentPage?.().meta.seitennr === nr, String(n));
@@ -438,6 +459,33 @@ test.describe('vorbereitete Punkte', () => {
     await checkbox(page, 'Liste der Sperren prüfen').click();
     await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeChecked();
     await expect.poll(async () => (await queued(page))[NOTE]).toBe(NOTE_TEXT.replace(TASK, '- [x] Liste der Sperren prüfen'));
+  });
+
+  test('the points stand on the printed lines in both fonts', async ({ page }) => {
+    // 40 Aufgaben: Seite 1 fasst 31, auf der letzten Linie steht der Hinweis, Seite 2 beginnt mit Punkt 32. Jede Grundlinie liegt knapp
+    // über ihrer Linie. Läge sie darunter, wäre die nächste Linie fast einen ganzen Abstand weit weg. Der Hinweis hat eine kleinere
+    // Schrift und steht einen Punkt höher.
+    const repoFiles = { ...files, [NOTE]: notiz(Array.from({ length: 40 }, (_, i) => `- [ ] Punkt ${i + 1}`)), [HANDSCHRIFT_PFAD]: VOLL };
+    await openSeeded(page, hashOf(1), { files: repoFiles });
+    const aufDenLinien = async () => {
+      await expect(weiterAufSeite2(page)).toBeAttached();
+      const [hinweis, ...seite1] = await ueberDerLinie(page, ['weiter auf Seite 2', 'Punkt 1', 'Punkt 12', 'Punkt 31']);
+      await zurBesprechung(page, 2);
+      await expect(karte(page)).toBeVisible();
+      const seite2 = await ueberDerLinie(page, ['Punkt 32', 'Punkt 40']);
+      for (const abstand of [...seite1, ...seite2]) expect(abstand).toBeLessThanOrEqual(4);
+      expect(hinweis).toBeLessThanOrEqual(5);
+    };
+    await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
+    await aufDenLinien();
+
+    // Dasselbe in der fertigen Schrift.
+    await zuDenEinstellungen(page);
+    await schalteAuf(page, 'aus');
+    await zurBesprechung(page, 1);
+    await expect.poll(() => familieDerKarte(page)).toBe('');
+    await page.evaluate(() => document.fonts.load('500 32px Caveat'));
+    await aufDenLinien();
   });
 
   test('switched off, empty or broken sheet: the ready-made font', async ({ page }) => {

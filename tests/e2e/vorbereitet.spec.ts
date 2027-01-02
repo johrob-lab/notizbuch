@@ -2,7 +2,7 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { serializePage } from '../../src/ink/svg';
 import { besprechungLayout, meetingLayout } from '../../src/pages/layouts';
 import { openSeeded, queued } from './helpers/app';
-import { centerOf, palm, pen } from './helpers/pointer';
+import { centerOf, palm, pen, topOfColor } from './helpers/pointer';
 
 // Vorbereitete Punkte auf Seite 1 einer Besprechung: Sie kommen aus der Tagesnotiz (Abschnitt „Besprechungen (vorbereitet)“),
 // stehen nur auf dem Bildschirm, lassen sich abhaken und lassen den Stift durch. Auf Tabellenseiten stehen sie nicht über der
@@ -96,6 +96,15 @@ test('shows the prepared points on page 1 and ticks one in the daily note', asyn
   await expect(checkbox(page, 'Liste der Sperren prüfen')).toBeChecked();
   const ticked = NOTE_TEXT.replace(TASK, '- [x] Liste der Sperren prüfen');
   await expect.poll(async () => (await queued(page))[NOTE]).toBe(ticked);
+});
+
+test('a point without a box has one dot, in the ink of the points', async ({ page }) => {
+  await openSeeded(page, hashOf(1), { files });
+  await expect(card(page).getByText('Hinweis ohne Kästchen')).toBeVisible();
+  const punkt = (await card(page).locator('.punkt').boundingBox())!;
+  expect(await topOfColor(page, punkt, [0x1f, 0x4f, 0xa3])).not.toBeNull();
+  // Der graue Punkt (#7d877f) steht vor den Notizen in den Karten der Tagesseite, hier nicht.
+  expect(await topOfColor(page, punkt, [0x7d, 0x87, 0x7f])).toBeNull();
 });
 
 test('a pen stroke over the prepared points lands on the page', async ({ page }) => {

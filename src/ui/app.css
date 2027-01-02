@@ -3129,6 +3129,15 @@ svg.stiftbild.mit-rand {
 }
 
 /*
+ * Die ganze Karte liegt 15 Einheiten tiefer als ihr Platz (`vorbereitetRect`): So steht die Schrift auf den gedruckten Linien, ihre
+ * Grundlinie 2 bis 3 Einheiten darüber. Nicht die Zeilen rücken in der Karte: Dort bleiben Text, Kästchen, Ausschnitt und Hinweis
+ * zueinander, wie sie sind. Die Vorschau hat keine gedruckten Linien und bleibt an ihrem Platz.
+ */
+.karte.vorbereitet {
+  margin-top: 15px;
+}
+
+/*
  * Ein Wort, das breiter ist als die Zeile, bricht um, statt rechts abgeschnitten zu werden: So bleibt jeder Punkt lesbar, auch in
  * der eigenen Schrift, die viel breiter sein kann als die fertige. `anywhere`, nicht `break-word`: Nur so wird der Text neben dem
  * Kästchen (ein Flex-Element) schmaler als sein längstes Wort. Die Vorschau bricht genauso um.
@@ -3168,7 +3177,7 @@ svg.stiftbild.mit-rand {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  /* Die Schrift sitzt auf der Linie statt mitten zwischen zwei Linien. */
+  /* 7 Einheiten höher in ihrer Zeile: So hat auch die letzte einer Seite Platz für Unterlängen, bevor `.zeilen` schneidet. */
   position: relative;
   top: -7px;
 }
@@ -3191,6 +3200,11 @@ svg.stiftbild.mit-rand {
   height: 42px;
   /* Ein Punkt aus Tinte, etwas über der Linie */
   background: radial-gradient(circle at 15px 27px, currentColor 0 4px, transparent 4.5px);
+}
+
+/* Der graue Punkt aus den Karten der Tagesseite (`.karte .punkt::before`) käme sonst dazu. */
+.karte.vorbereitet .punkt::before {
+  content: none;
 }
 
 .karte.vorbereitet .haken {
