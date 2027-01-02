@@ -345,3 +345,34 @@ export function colorAt(page: Page, at: [number, number]): Promise<[number, numb
     { at },
   );
 }
+
+/**
+ * Wie weit oben in einem Ausschnitt des Bildschirms die Farbe `color` zum ersten Mal steht: die Oberkante der obersten Reihe mit so einem
+ * Bildpunkt als Anteil der Höhe (0 ist ganz oben), `null` ohne. Anders als `inkNear` und `colorAt` sieht das auch, was als Karte über
+ * der Seite steht. Jeder Kanal darf um 40 abweichen: Die Ränder der Schrift sind geglättet.
+ */
+export async function topOfColor(
+  page: Page,
+  clip: { x: number; y: number; width: number; height: number },
+  color: [number, number, number],
+): Promise<number | null> {
+  const shot = (await page.screenshot({ clip })).toString('base64');
+  return page.evaluate(
+    async ({ shot: data, color: soll }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < px.length; i += 4) {
+        if (soll.every((wert, k) => Math.abs(px[i + k] - wert) <= 40)) return Math.floor(i / 4 / canvas.width) / canvas.height;
+      }
+      return null;
+    },
+    { shot, color },
+  );
+}

@@ -3144,14 +3144,16 @@ svg.stiftbild.mit-rand {
 }
 
 /*
- * Auf Seite 1 darf die Schrift oben eine Linie (42 Einheiten) über die Karte hinaus, links, rechts und unten wird geschnitten wie
- * sonst: So bleibt ein hoher Buchstabe in der ersten Zeile ganz. Die eigene Schrift steht rund 1,23-mal so groß da wie auf dem Blatt
- * (`SCHRIFT` in glyphen.ts): Was dort bis zur oberen Linie reicht, ist hier rund 52 hoch und ragt gut 27 über die Karte hinaus.
- * Karte und Zeilen schneiden dafür mit `clip-path` statt mit `overflow: clip`, das an allen Seiten gleich schneidet. Die
- * Folgeseiten schneiden oben am Rand weiter: Darüber stünden die Unterlängen der letzten Zeile der Seite davor.
+ * Auf Seite 1 und in der Vorschau darf die Schrift oben eine Linie (42 Einheiten) über die Karte hinaus, links, rechts und unten wird
+ * geschnitten wie sonst: So bleibt ein hoher Buchstabe in der ersten Zeile ganz. Die eigene Schrift steht rund 1,23-mal so groß da wie
+ * auf dem Blatt (`SCHRIFT` in glyphen.ts): Was dort bis zur oberen Linie reicht, ist hier rund 52 hoch und ragt auf Seite 1 gut 27, in
+ * der Vorschau gut 20 über die Karte hinaus. Über den Rahmen der Vorschau kommt nichts, er beginnt 50 über ihr. Karte und Zeilen
+ * schneiden dafür mit `clip-path` statt mit `overflow: clip`, das an allen Seiten gleich schneidet. Die Folgeseiten schneiden oben am
+ * Rand weiter: Darüber stünden die Unterlängen der letzten Zeile der Seite davor.
  */
 .karte.vorbereitet.erste-seite,
-.karte.vorbereitet.erste-seite .zeilen {
+.karte.vorbereitet.erste-seite .zeilen,
+.karte.vorschau-handschrift {
   overflow: visible;
   clip-path: inset(-42px 0 0 0);
 }

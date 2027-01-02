@@ -3,11 +3,11 @@ import { SCHRIFT } from '../../src/handschrift/glyphen';
 import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { HANDSCHRIFT_PFAD } from '../../src/lib/filenames';
-import { VORSCHAU_SATZ, ZEICHEN, grundlinieY, kaestchen } from '../../src/pages/handschrift';
+import { VORSCHAU_RAHMEN, VORSCHAU_SATZ, VORSCHAU_TEXT, ZEICHEN, grundlinieY, kaestchen } from '../../src/pages/handschrift';
 import { MEETING_LINE, besprechungLayout, handschriftLayout } from '../../src/pages/layouts';
 import { bringToForeground, changeStoredSettings, networkBack, openSeeded, queued, sendToBackground } from './helpers/app';
 import { mockClaude } from './helpers/claude';
-import { pen, type PathPoint } from './helpers/pointer';
+import { pen, topOfColor, viewOf, type PathPoint } from './helpers/pointer';
 
 // Das Alphabet-Blatt „Eigene Handschrift“: Aus den Strichen in seinen Kästchen baut die App eine Schrift. Die Vorschau unten auf
 // dem Blatt zeigt den Probesatz darin, die Einstellungen zählen die Zeichen und öffnen das Blatt, und die vorbereiteten Punkte der
@@ -41,6 +41,8 @@ const BLATT = '#/handschrift';
 const KI_KEY = 'sk-ant-test-0000';
 /** So heißt jede Schrift, die die App aus dem Blatt baut, in CSS mit Anführungszeichen. */
 const EIGENE = /^"Eigene Handschrift \d+"/;
+/** Die Farbe der vorbereiteten Punkte und der Vorschau, `#1f4fa3`. */
+const TINTE: [number, number, number] = [0x1f, 0x4f, 0xa3];
 
 /** Ein Ort in Kästchen `i` (Seiteneinheiten): `dx` rechts vom linken Rand, `dy` über der Grundlinie. */
 const imKaestchen = (i: number, dx: number, dy: number): PathPoint => [kaestchen(i)[0] + dx, grundlinieY(i) - dy];
@@ -69,6 +71,12 @@ function senkrecht(id: string, i: number): Stroke {
       { x: x + 40, y, w: 1.2 },
     ],
   };
+}
+
+/** Ein Strich durch diese Punkte (Seiteneinheiten), mit dem Kugelschreiber, wenn `stift` nichts anderes sagt. */
+function strich(id: string, punkte: PathPoint[], stift: Partial<Stroke> = {}): Stroke {
+  const w = stift.w ?? 1.2;
+  return { id, tool: 'kugel', color: 'schwarz', widthMm: 0.2, t: 1000, w, ...stift, pts: punkte.map(([x, y]) => ({ x, y, w })) };
 }
 
 /** Die Datei des Blatts mit diesen Strichen, wie die App sie schreibt. */
@@ -246,6 +254,35 @@ test('erasing every stroke of a sheet read from the file takes the font away', a
   await expect(schalter(page)).toHaveAccessibleDescription('Noch keine Zeichen auf dem Blatt: Die Punkte stehen in der fertigen Schrift.');
 });
 
+test('the preview shows a tall letter whole and nothing above its frame', async ({ page }) => {
+  // Der Probesatz beginnt mit „Üb“. Das „Ü“ reicht auf dem Blatt bis zur oberen Linie (42 über der Grundlinie, mit dem runden Ende), in
+  // der Vorschau also knapp 52. Das „b“ ist viel zu hoch geraten, 82: Es endet im Rahmen der Vorschau, darüber stehen die Kästchen.
+  const UE = ZEICHEN.indexOf('Ü');
+  const B = ZEICHEN.indexOf('b');
+  const blatt = blattText([
+    strich('blatt-hoch', [imKaestchen(UE, 42, 40), imKaestchen(UE, 42, 0)], { w: 4 }),
+    strich('blatt-zu-hoch', [imKaestchen(B, 42, 80), imKaestchen(B, 42, 0)], { w: 4 }),
+  ]);
+  await openSeeded(page, BLATT, { files: { [HANDSCHRIFT_PFAD]: blatt } });
+  await eigeneFamilie(page);
+
+  // Die Grundlinie der ersten Zeile liegt knapp 32 Einheiten unter dem oberen Rand des Texts, beide Zeichen sind gleich breit.
+  const [x, y] = VORSCHAU_TEXT;
+  const grundlinie = y + 31.6;
+  const breit = (4 + 2 * SCHRIFT.rand) * MASSSTAB;
+  /** Wo das Zeichen `n` der Vorschau oben endet (Seiteneinheiten), gesucht bis 120 Einheiten über der Grundlinie. */
+  const spitze = async (n: number): Promise<number> => {
+    const { x: links, y: oben, scale } = await viewOf(page);
+    const clip = { x: links + (x + n * breit) * scale, y: oben + (grundlinie - 120) * scale, width: breit * scale, height: 120 * scale };
+    return grundlinie - 120 + 120 * ((await topOfColor(page, clip, TINTE)) ?? 1);
+  };
+  const linieDarueber = grundlinie - 42 * MASSSTAB;
+  await expect.poll(async () => Math.abs((await spitze(0)) - linieDarueber)).toBeLessThanOrEqual(1);
+  const zuHoch = await spitze(1);
+  expect(zuHoch).toBeLessThan(linieDarueber - 10);
+  expect(zuHoch).toBeGreaterThanOrEqual(VORSCHAU_RAHMEN[1]);
+});
+
 test('nothing on the sheet goes to Claude', async ({ page }) => {
   await mockClaude(page);
   await openSeeded(page, DAY, { settings: { kiKey: KI_KEY, pruefen: true } });
@@ -298,12 +335,6 @@ test.describe('vorbereitete Punkte', () => {
 
   const files = { [PAGE1]: pageText(1), [PAGE2]: pageText(2), [NOTE]: NOTE_TEXT };
 
-  /** Ein Strich durch diese Punkte (Seiteneinheiten), mit dem Kugelschreiber, wenn `stift` nichts anderes sagt. */
-  function strich(id: string, punkte: PathPoint[], stift: Partial<Stroke> = {}): Stroke {
-    const w = stift.w ?? 1.2;
-    return { id, tool: 'kugel', color: 'schwarz', widthMm: 0.2, t: 1000, w, ...stift, pts: punkte.map(([x, y]) => ({ x, y, w })) };
-  }
-
   /** Ein volles Blatt: in jedem Kästchen ein senkrechter Strich, jedes Zeichen gleich schmal. */
   const VOLL = blattText(ZEICHEN.map((_, i) => senkrecht(`blatt-${i}`, i)));
   /** Ein breites „a“: ein waagrechter Strich, 70 Einheiten lang, auf der Grundlinie von Kästchen 0. */
@@ -341,9 +372,8 @@ test.describe('vorbereitete Punkte', () => {
     }, text);
 
   /**
-   * Wie weit die Schrift oben über die erste Zeile der Karte auf dieser Seite hinausragt, in Einheiten, 0 ohne. Es zählt die oberste
-   * Reihe mit Bildpunkten in der Farbe der Punkte (#1f4fa3), in einem Streifen direkt über der Zeile, 30 Einheiten hoch und so breit
-   * wie ihr Text. Gesucht wird auf einem Bildschirmfoto des Streifens, im Browser über ein Canvas.
+   * Wie weit die Schrift oben über die erste Zeile der Karte auf dieser Seite hinausragt, in Einheiten, 0 ohne. Gesucht wird in einem
+   * Streifen direkt über der Zeile, 30 Einheiten hoch und so breit wie ihr Text.
    */
   async function ueberDerErstenZeile(page: Page): Promise<number> {
     const HOEHE = 30;
@@ -355,24 +385,8 @@ test.describe('vorbereitete Punkte', () => {
       const text = zeile.lastElementChild!.getBoundingClientRect();
       return { x: text.left, y: zeile.getBoundingClientRect().top - hoehe * s, width: text.width, height: hoehe * s };
     }, HOEHE);
-    const bild = (await page.screenshot({ clip: streifen })).toString('base64');
-    const anteil = await page.evaluate(async (data) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${data}`;
-      await img.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const { data: px } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const nahe = (wert: number, soll: number) => Math.abs(wert - soll) <= 40;
-      for (let i = 0; i < px.length; i += 4) {
-        if (nahe(px[i], 0x1f) && nahe(px[i + 1], 0x4f) && nahe(px[i + 2], 0xa3)) return 1 - Math.floor(i / 4 / canvas.width) / canvas.height;
-      }
-      return 0;
-    }, bild);
-    return anteil * HOEHE;
+    const oben = await topOfColor(page, streifen, TINTE);
+    return oben === null ? 0 : (1 - oben) * HOEHE;
   }
 
   const zurBesprechung = async (page: Page, n: number) => {
