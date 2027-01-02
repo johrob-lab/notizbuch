@@ -5,6 +5,8 @@ import { datenBehalten } from '../../lib/datenBehalten';
 import type { SyncEngine } from '../../sync/engine';
 import type { GitHubClient } from '../../sync/github';
 import { BriefingCard } from '../BriefingCard';
+import { PunkteListe } from '../PunkteListe';
+import { leseAdresse } from '../router';
 import { StatusPill } from '../StatusPill';
 import { useKopie } from '../useKopie';
 import { useMeldungen } from '../useMeldungen';
@@ -12,19 +14,20 @@ import { kopfDatum, kopieZeile, naechsterTag, tastaturHoehe, ueberstand } from '
 import { SucheReiter } from './SucheReiter';
 import { TermineReiter } from './TermineReiter';
 
-// Die Handy-Ansicht (Gerät „iPhone“): eine schmale Spalte mit Kopf, Inhalt und drei Reitern unten (Briefing, Termine, Suche). Sie
-// ersetzt am iPhone die Seiten mit Schreibfläche. Reiter, Tag und die offene Kopie der Notizen gehören dieser Ansicht und bleiben,
-// auch wenn man in die Einstellungen geht und zurück: Die Einstellungen zeichnet sie selbst (`einstellungen`). Die drei Reiter bleiben
+// Die Handy-Ansicht (Gerät „iPhone“): eine schmale Spalte mit Kopf, Inhalt und vier Reitern unten (Briefing, To-Dos, Termine, Suche).
+// Sie ersetzt am iPhone die Seiten mit Schreibfläche. Reiter, Tag und die offene Kopie der Notizen gehören dieser Ansicht und bleiben,
+// auch wenn man in die Einstellungen geht und zurück: Die Einstellungen zeichnet sie selbst (`einstellungen`). Die vier Reiter bleiben
 // eingehängt, auch wenn ein anderer dran ist oder die Einstellungen offen sind, sie sind dann nur versteckt: Halb Getipptes, das
 // Suchwort und die Treffer gehen bei einem Blick woandershin nicht verloren. Nur ein Schritt auf einen anderen Tag zeichnet die Karte
 // neu, wie das Blättern am iPad.
 
-type Reiter = 'briefing' | 'termine' | 'suche';
+type Reiter = 'briefing' | 'todos' | 'termine' | 'suche';
 /** Was der Inhalt gerade zeigt: einen der Reiter oder die Einstellungen. */
 type Ansicht = Reiter | 'einstellungen';
 
 const REITER: { id: Reiter; name: string }[] = [
   { id: 'briefing', name: 'Briefing' },
+  { id: 'todos', name: 'To-Dos' },
   { id: 'termine', name: 'Termine' },
   { id: 'suche', name: 'Suche' },
 ];
@@ -47,6 +50,8 @@ type Props = {
 export function HandyApp({ engine, client, repo, heute, passive, startNotice, einstellungen, onEinstellungen, onZurueck }: Props): JSX.Element {
   const [reiter, setReiter] = useState<Reiter>('briefing');
   const [tag, setTag] = useState<Day>(heute);
+  /** Das Thema, das in der Liste aufgeht. Jeder Tipp auf ein Thema zählt `nr` hoch, auch ein zweiter auf dasselbe. */
+  const [ziel, setZiel] = useState<{ thema: string; nr: number } | null>(null);
   const kopie = useKopie(client, repo);
   const inhalt = useRef<HTMLDivElement>(null);
   // Konfliktkopie, Fehler beim Abgleich und der Hinweis zum Start: Am iPhone gibt es keine Leiste, sie stehen unter dem Kopf.
@@ -93,6 +98,33 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
     gezeigt.current = ansicht;
     if (inhalt.current) inhalt.current.scrollTop = stellen.current[ansicht] ?? 0;
   }, [ansicht]);
+
+  // Links auf einen Tag oder in die Liste der offenen Punkte führen am iPad auf eine andere Seite. Hier wechseln sie den Reiter, egal wo
+  // im Inhalt sie stehen, und die Adresse bleibt, wie sie ist. Jeder andere Link bleibt dem Browser. Gehört wird am Fenster: Hinge der
+  // Hörer am Inhalt, wäre der für Safari im Ganzen ein Knopf und blitzte am iPhone bei jedem Tipp auf bloßen Text grau auf.
+  useEffect(() => {
+    const beiTipp = (e: MouseEvent) => {
+      const href = e.target instanceof Element ? e.target.closest('a')?.getAttribute('href') : null;
+      const seite = leseAdresse(href ?? '');
+      if (seite?.view === 'todos') {
+        // Ins Bild rückt das Thema die Liste selbst, und zwar erst, wenn der Reiter da ist und oben seine gemerkte Stelle gesetzt ist.
+        // Ohne Thema in der Adresse bleibt sie, wie sie ist: Eines ohne Namen hat sie nicht.
+        setZiel((vorher) => ({ thema: seite.key, nr: (vorher?.nr ?? 0) + 1 }));
+        setReiter('todos');
+      } else if (seite?.view === 'tag') {
+        // Der Tag steht von oben da, auch wenn das Briefing schon dran ist: Dann wechselt kein Reiter, der die Stelle setzt.
+        stellen.current.briefing = 0;
+        if (gezeigt.current === 'briefing' && inhalt.current) inhalt.current.scrollTop = 0;
+        setTag(seite.key);
+        setReiter('briefing');
+      } else {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('click', beiTipp);
+    return () => window.removeEventListener('click', beiTipp);
+  }, []);
 
   // Die Tastatur verkleinert nur den sichtbaren Teil (`visualViewport`), nicht das Fenster: Der Inhalt reicht weiter bis unter die
   // Tastatur, und ein Formular an seinem Ende (Ergänzen im Briefing, der Zugang in den Einstellungen) ließe sich nicht über sie
@@ -155,7 +187,7 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
               </button>
             </div>
           ) : (
-            <h1 class="handy-titel">{ansicht === 'termine' ? 'Termine' : 'Suche'}</h1>
+            <h1 class="handy-titel">{REITER.find((r) => r.id === ansicht)?.name}</h1>
           )}
           {!passive && <StatusPill engine={engine} hideWhenSaved />}
           <button type="button" class="handy-knopf handy-zahnrad" aria-label="Einstellungen" onClick={onEinstellungen}>
@@ -168,6 +200,9 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
       <div class="handy-inhalt" ref={inhalt}>
         <div class="handy-ansicht" hidden={ansicht !== 'briefing'}>
           <BriefingCard engine={engine} day={tag} key={tag} />
+        </div>
+        <div class="handy-ansicht" hidden={ansicht !== 'todos'}>
+          <PunkteListe engine={engine} heute={heute} ziel={ziel} />
         </div>
         <div class="handy-ansicht" hidden={ansicht !== 'termine'}>
           <TermineReiter engine={engine} heute={heute} />

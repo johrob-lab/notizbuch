@@ -3344,6 +3344,7 @@ svg.stiftbild.mit-rand {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .handy .handy-knopf {
@@ -3369,8 +3370,9 @@ svg.stiftbild.mit-rand {
   text-overflow: ellipsis;
 }
 
+/* Neben einem langen Stand bräche auf 320 Punkten „To-Dos“ am Bindestrich um, und der Kopf würde höher. Darum bricht der Stand um. */
 .handy .handy-kopf .status {
-  flex: none;
+  flex: 0 1 auto;
 }
 
 /*
@@ -3408,7 +3410,7 @@ svg.stiftbild.mit-rand {
   user-select: text;
 }
 
-/* Die Ansichten im Inhalt (drei Reiter, Einstellungen). Was nicht dran ist, bleibt eingehängt und ist nur versteckt. */
+/* Die Ansichten im Inhalt (vier Reiter, Einstellungen). Was nicht dran ist, bleibt eingehängt und ist nur versteckt. */
 .handy .handy-ansicht {
   flex: none;
   min-width: 0;
@@ -3444,9 +3446,11 @@ svg.stiftbild.mit-rand {
   border-top: 1px solid var(--linie);
 }
 
+/* Ohne eigenen Rand: Safari gibt am iPhone jedem Knopf links und rechts 1em, damit wären vier auf 320 Punkten zu breit. */
 .handy .handy-reiter-knopf {
   flex: 1;
   min-height: 48px;
+  padding: 0;
   border: 0;
   border-top: 3px solid transparent;
   background: transparent;
@@ -3860,8 +3864,20 @@ svg.stiftbild.mit-rand {
 }
 
 .handy .punkte-liste {
+  position: relative;
   overflow: visible;
   padding: 0;
+}
+
+/* Im Kopf der Ansicht steht schon „To-Dos“: Die Überschrift der Liste ist hier nur für die Sprachausgabe da. */
+.handy .punkte-liste h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .punkte-liste p {

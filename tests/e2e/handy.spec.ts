@@ -1,9 +1,9 @@
 import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { bringToForeground, networkBack, openSeeded, queued, sendToBackground, type OpenOptions } from './helpers/app';
+import { bringToForeground, networkBack, openSeeded, queueChange, queued, sendToBackground, type OpenOptions } from './helpers/app';
 
-// Die Handy-Ansicht (Gerät „iPhone“): Briefing, Termine und Suche in einer schmalen Spalte mit Reitern unten. GitHub antwortet aus
-// dem erfundenen Mini-Vault (tests/fixtures/vault/) und den Dateien hier. Heute ist in allen Tests der 29.10.2026, 12:00 Uhr (Wiener
-// Zeit). Alle Namen und Texte sind erfunden.
+// Die Handy-Ansicht (Gerät „iPhone“): Briefing, To-Dos, Termine und Suche in einer schmalen Spalte mit Reitern unten. GitHub antwortet
+// aus dem erfundenen Mini-Vault (tests/fixtures/vault/) und den Dateien hier. Heute ist in allen Tests der 29.10.2026, 12:00 Uhr
+// (Wiener Zeit). Alle Namen und Texte sind erfunden.
 
 const test = base.extend<{ browserErrors: void; fixedToday: void }>({
   browserErrors: [
@@ -317,6 +317,371 @@ test('jede Ansicht behält ihre Stelle beim Scrollen', async ({ page }) => {
   await expect(page.getByText('Kopie der Notizen:')).toBeVisible();
   await page.getByRole('button', { name: '‹ Zurück' }).click();
   await expect.poll(() => scrollTop(page)).toBe(stelle);
+});
+
+// ---------- To-Dos ----------
+
+const LISTE = '07 Anhänge/Notizbuch/_Offene Punkte.md';
+const GESTERN = '05 Daily Notes/2026-10-28.md';
+const PLANUNG = 'Musterplanung 2027';
+/** Ein Thema mit allem, was in einer Adresse kodiert sein muss: Leerzeichen, Schrägstrich, `&` und Umlaut. */
+const GARTEN = 'Beispielhaus / Hof & Gärten';
+
+/** So viele Punkte eines Themas, dass die Liste nicht auf den Bildschirm passt: `Muster 1`, `Muster 2` … */
+const viele = (name: string, kennung: string): string[] =>
+  Array.from({ length: 30 }, (_, i) => `- [ ] ${name} ${i + 1} (28.10.) %%punkt:${kennung}${String(i + 1).padStart(6, '0')} quelle:[[2026-10-28]] seit:2026-10-28%%`);
+
+const LISTE_TEXT = [
+  '# Offene Punkte',
+  '',
+  'Stand 29.10.2026, 07:15. Diese Liste schreibt die Routine morgens und abends neu. %%stand:2026-10-29T07:15 briefing:2026-10-29%%',
+  '',
+  '## Vermutlich erledigt',
+  '- [ ] Muster am Mo 12.10. zusagen (28.09., Mails) %%punkt:1a2b3c4d quelle:[[2026-09-28]] seit:2026-09-28 frist:2026-10-12%%',
+  '  - Grund: Der Termin am 12.10. ist vorbei.',
+  '',
+  `## ${PLANUNG}`,
+  '- [ ] Liste A einspielen (22.10.) %%punkt:5e6f7a8b quelle:[[2026-10-22]] seit:2026-10-22 frist:2026-11-06%%',
+  ...viele('Muster', 'aa'),
+  '',
+  `## ${GARTEN}`,
+  '- [ ] Dach messen (28.10.) %%punkt:3c4d5e6f quelle:[[2026-10-28]] seit:2026-10-28%%',
+  ...viele('Beet', 'bb'),
+  '',
+  '## Zuletzt abgehakt',
+  `- [x] Ofen bestellen (22.10., ${GARTEN}) %%punkt:9c0d1e2f quelle:[[2026-10-22]] am:2026-10-28%%`,
+  '',
+].join('\n');
+
+const IM_BRIEFING = { liste: `Liste A einspielen (22.10., ${PLANUNG}, fällig 06.11.)`, dach: `Dach messen (28.10., ${GARTEN})` };
+const BRIEFING_TEXT = noteWith(
+  '',
+  '**Fällig**',
+  `- [ ] ${IM_BRIEFING.liste} %%quelle:[[2026-10-22]] punkt:5e6f7a8b%%`,
+  '',
+  '**Neu seit dem letzten Briefing**',
+  `- [ ] ${IM_BRIEFING.dach} %%quelle:[[2026-10-28]] punkt:3c4d5e6f%%`,
+  '',
+  '**Alle Punkte nach Thema**',
+  `[[_Offene Punkte#Vermutlich erledigt|Vermutlich erledigt 1]] · [[_Offene Punkte#${PLANUNG}|${PLANUNG} 31]] · [[_Offene Punkte#${GARTEN}|${GARTEN} 31]]`,
+  '',
+  '### Mails',
+  ...Array.from({ length: 20 }, (_, i) => `- Max Beispiel, Mustermail ${i + 1}, bittet um Rückmeldung`),
+  '- Mehr dazu in [[2026-10-28|der Notiz von gestern]] und [[2026-10-29|ganz oben]]',
+);
+const MIT_LISTE = {
+  [TERMINE]: TERMINE_TEXT,
+  [NOTE]: BRIEFING_TEXT,
+  [LISTE]: LISTE_TEXT,
+  [GESTERN]: ['# 2026-10-28', '', '## Morgenbriefing (automatisch)', ...Array.from({ length: 40 }, (_, i) => `- Zeile ${i + 1} von gestern`), ''].join('\n'),
+};
+
+const liste = (page: Page) => page.getByRole('region', { name: 'Offene Punkte', exact: true });
+/** Der Knopf in der Überschrift eines Themas der Liste. */
+const thema = (page: Page, name: string) => liste(page).getByRole('heading', { level: 2 }).filter({ hasText: name }).getByRole('button');
+const punkt = (page: Page, text: string) => page.getByRole('checkbox', { name: text, exact: true });
+const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true });
+/** Der Tag rechts neben einem Punkt der Liste. */
+const tagVon = (page: Page, text: string) => liste(page).getByRole('listitem').filter({ has: punkt(page, text) }).getByRole('link');
+/** Adresse und Länge des Verlaufs: Am iPhone ändert sie kein Tipp im Inhalt. */
+const adresse = (page: Page) => page.evaluate(() => `${window.location.hash} ${window.history.length}`);
+
+/** Öffnet die App und wartet, bis Briefing und Liste gelesen sind. Die Liste ist dabei noch nie zu sehen gewesen. */
+async function startMitListe(page: Page, files: Record<string, string> = MIT_LISTE) {
+  const repo = await start(page, files);
+  await expect(page.getByRole('region', { name: 'Morgenbriefing' })).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('.punkte-liste')).toHaveAttribute('aria-busy', 'false');
+  return repo;
+}
+
+/** Öffnet den Reiter, klappt das Thema auf und scrollt diesen Punkt in die Mitte. Gibt die Stelle zurück, wenn die Ansicht sie sich gemerkt hat. */
+async function zumPunkt(page: Page, name: string, text: string): Promise<number> {
+  await tab(page, 'To-Dos').click();
+  await thema(page, name).click();
+  await punkt(page, text).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.evaluate(() => new Promise((fertig) => requestAnimationFrame(() => requestAnimationFrame(fertig))));
+  return scrollTop(page);
+}
+
+type Bild = { offen: boolean; abstand: number };
+/**
+ * Sieht Bild für Bild zu, was der Browser zeichnet, und gibt die ersten fünf Bilder zurück, in denen die Liste zu sehen ist: ob das
+ * Thema offen ist und wie weit seine Überschrift vom oberen Rand des Inhalts steht. Vor dem Tipp rufen, danach abwarten.
+ */
+const ersteBilder = (page: Page, name: string): Promise<Bild[]> =>
+  page.evaluate(
+    (gesucht) =>
+      new Promise<Bild[]>((fertig) => {
+        const bilder: Bild[] = [];
+        let gesehen = 0;
+        const bild = () => {
+          const inhalt = document.querySelector('.handy-inhalt')!;
+          const kopf = [...inhalt.querySelectorAll('.punkte-liste h2 button')].find((knopf) => knopf.textContent!.includes(gesucht));
+          if (kopf && kopf.getClientRects().length > 0) {
+            const abstand = Math.round(kopf.getBoundingClientRect().top - inhalt.getBoundingClientRect().top);
+            bilder.push({ offen: kopf.getAttribute('aria-expanded') === 'true', abstand });
+          }
+          if (bilder.length === 5 || ++gesehen > 300) fertig(bilder);
+          else requestAnimationFrame(bild);
+        };
+        requestAnimationFrame(bild);
+      }),
+    name,
+  );
+const OBEN: Bild[] = Array.from({ length: 5 }, () => ({ offen: true, abstand: 0 }));
+
+test('vier Reiter stehen bei 320, 375 und 390 Punkten Breite nebeneinander, jeder mindestens 44 hoch', async ({ page }) => {
+  await startMitListe(page);
+  // Safari am iPhone gibt jedem Knopf von sich aus links und rechts 1em Rand. Diese Regel gilt wie dort nur, wo die App nichts sagt.
+  await page.addStyleTag({ content: 'button { padding: 0 1em; }' });
+  for (const width of [320, 375, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    const reiter = await page
+      .getByRole('navigation', { name: 'Ansicht' })
+      .getByRole('button')
+      .evaluateAll((knoepfe) =>
+        knoepfe.map((knopf) => {
+          const text = document.createRange();
+          text.selectNodeContents(knopf);
+          const { left, right, top, height } = knopf.getBoundingClientRect();
+          return { name: knopf.textContent, left, right, top, height, text: text.getBoundingClientRect(), zeilen: text.getClientRects().length };
+        }),
+      );
+    expect(reiter.map((r) => r.name)).toEqual(['Briefing', 'To-Dos', 'Termine', 'Suche']);
+    reiter.forEach((r, i) => {
+      const wo = `${r.name} bei ${width} Punkten`;
+      expect(r.top, wo).toBe(reiter[0].top);
+      expect(r.height, wo).toBeGreaterThanOrEqual(44);
+      expect(r.right - r.left, wo).toBeGreaterThanOrEqual(44);
+      expect(r.left, wo).toBeGreaterThanOrEqual(i === 0 ? 0 : reiter[i - 1].right - 0.5);
+      expect(r.right, wo).toBeLessThanOrEqual(width + 0.5);
+      expect([r.zeilen, r.text.left >= r.left, r.text.right <= r.right], `der Name passt: ${wo}`).toEqual([1, true, true]);
+    });
+  }
+});
+
+test('der Reiter To-Dos zeigt die Liste, sein Name steht im Kopf und die Überschrift der Liste nur für die Sprachausgabe da', async ({ page }) => {
+  await startMitListe(page);
+  await tab(page, 'To-Dos').click();
+  await expect(tab(page, 'To-Dos')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.handy-kopf').getByRole('heading', { name: 'To-Dos', exact: true })).toBeVisible();
+  await expect(punkt(page, 'Muster am Mo 12.10. zusagen')).toBeVisible();
+  await expect(thema(page, GARTEN)).toHaveAttribute('aria-expanded', 'false');
+
+  const ueberschrift = (await liste(page).getByRole('heading', { level: 1, name: 'Offene Punkte' }).boundingBox())!;
+  expect(Math.max(ueberschrift.width, ueberschrift.height)).toBeLessThanOrEqual(1);
+  // Zuoberst steht gleich der Stand.
+  const stand = (await liste(page).getByText('Stand 29.10., 07:15 · 63 offen', { exact: true }).boundingBox())!;
+  expect(stand.y - (await inhalt(page).boundingBox())!.y).toBeLessThanOrEqual(16);
+});
+
+test('auch bei 320 Punkten bleibt der Kopf von To-Dos mit einem langen Stand so hoch wie ohne, und alles ist im Fenster', async ({ page }) => {
+  const repo = await startMitListe(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await tab(page, 'To-Dos').click();
+  const kopf = page.locator('.handy-kopf');
+  const hoehe = (await kopf.boundingBox())!.height;
+  repo.offline = true;
+  for (let i = 1; i <= 12; i++) await queueChange(page, `07 Anhänge/Notizbuch/2026/Probe ${i}.md`, 'Probe');
+  await sendToBackground(page);
+  await expect(page.getByTestId('status')).toHaveText('Wartet auf Netz · 12 Änderungen');
+  expect((await kopf.boundingBox())!.height).toBe(hoehe);
+  const zahnrad = (await kopf.getByRole('button', { name: 'Einstellungen' }).boundingBox())!;
+  expect(zahnrad.x + zahnrad.width).toBeLessThanOrEqual(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('ein Haken in der Liste steht auch im Briefing und umgekehrt, und er geht als je eine Änderung hinaus', async ({ page }) => {
+  const repo = await startMitListe(page);
+  await tab(page, 'To-Dos').click();
+  await thema(page, PLANUNG).click();
+  await punkt(page, 'Liste A einspielen').check();
+  await tab(page, 'Briefing').click();
+  await expect(punkt(page, IM_BRIEFING.liste)).toBeChecked();
+  await expect(punkt(page, IM_BRIEFING.dach)).not.toBeChecked();
+  await sendToBackground(page);
+  await expect.poll(() => repo.puts.length).toBe(2);
+  // Je Datei ist genau ein Kästchen anders, alles andere bleibt Byte für Byte.
+  const nachher = { [LISTE]: LISTE_TEXT.replace('- [ ] Liste A', '- [x] Liste A'), [NOTE]: BRIEFING_TEXT.replace('- [ ] Liste A', '- [x] Liste A') };
+  expect(Object.fromEntries(repo.puts.map((put) => [put.path, put.text]))).toEqual(nachher);
+
+  // Die Liste bleibt eingehängt: Auch ein Haken im Briefing zeigt sich in ihr.
+  await bringToForeground(page);
+  await punkt(page, IM_BRIEFING.dach).check();
+  await tab(page, 'To-Dos').click();
+  await thema(page, GARTEN).click();
+  await expect(punkt(page, 'Dach messen')).toBeChecked();
+  await sendToBackground(page);
+  await expect.poll(() => repo.puts.length).toBe(4);
+  expect(repo.read(LISTE)).toBe(nachher[LISTE].replace('- [ ] Dach', '- [x] Dach'));
+  expect(repo.read(NOTE)).toBe(nachher[NOTE].replace('- [ ] Dach', '- [x] Dach'));
+  expect(repo.puts.map((put) => put.message.endsWith('(iPhone)'))).toEqual([true, true, true, true]);
+});
+
+test('ein Tipp auf ein Thema im Briefing öffnet es in der Liste, ein zweiter auf dasselbe Thema auch', async ({ page }) => {
+  await startMitListe(page);
+  const vorher = await adresse(page);
+  const knopf = link(page, `${GARTEN} 31`);
+  expect((await knopf.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  // Der allererste Tipp: Die Liste war noch nie zu sehen. Schon im ersten Bild steht das Thema offen da und seine Überschrift oben.
+  let bilder = ersteBilder(page, GARTEN);
+  await knopf.tap();
+  expect(await bilder).toEqual(OBEN);
+  await expect(tab(page, 'To-Dos')).toHaveAttribute('aria-current', 'page');
+  await expect(punkt(page, 'Dach messen')).toBeInViewport();
+
+  // Inzwischen ist das Thema zu und die Liste woanders. Dazwischen war auch ein anderes Thema dran.
+  await thema(page, GARTEN).click();
+  await scrollTo(page, 0);
+  for (const name of [PLANUNG, GARTEN]) {
+    await tab(page, 'Briefing').click();
+    bilder = ersteBilder(page, name);
+    await link(page, `${name} 31`).tap();
+    expect(await bilder).toEqual(OBEN);
+  }
+  expect(await adresse(page)).toBe(vorher);
+});
+
+test('am Morgen führt der erste Tipp zu einem Thema, das erst die neue Liste hat', async ({ page }) => {
+  const ohneGarten = LISTE_TEXT.replace(/## Beispielhaus.+\n(.+\n)+\n/, '');
+  const repo = await startMitListe(page, { ...MIT_LISTE, [LISTE]: ohneGarten });
+  const vorher = await zumPunkt(page, PLANUNG, 'Muster 25');
+  expect(vorher).toBeGreaterThan(500);
+  await tab(page, 'Briefing').click();
+
+  // Die App bleibt über Nacht offen. Die Routine schreibt Liste und Briefing neu, und der Tag im Kopf geht mit.
+  await sendToBackground(page);
+  const morgen = '05 Daily Notes/2026-10-30.md';
+  repo.commit(LISTE, LISTE_TEXT.replace('2026-10-29T07:15 briefing:2026-10-29', '2026-10-30T07:15 briefing:2026-10-30'));
+  repo.commit(morgen, BRIEFING_TEXT.replaceAll('2026-10-29', '2026-10-30').replace('Mustermail 1,', 'Neue Mustermail,'));
+  await page.clock.setFixedTime(new Date('2026-10-30T07:30:00+01:00'));
+  await bringToForeground(page);
+  await expect(page.getByText('Neue Mustermail')).toBeAttached();
+  const bilder = ersteBilder(page, GARTEN);
+  await link(page, `${GARTEN} 31`).tap();
+  await expect(liste(page).getByText('Stand 30.10., 07:15 · 63 offen', { exact: true })).toBeAttached();
+  expect(await bilder).toEqual(OBEN);
+});
+
+test('ein Tipp auf einen Tag in der Liste zeigt sein Briefing von oben, zurück steht die Liste an derselben Stelle', async ({ page }) => {
+  await startMitListe(page);
+  const vorher = await adresse(page);
+  await scrollTo(page, 500);
+  const stelle = await zumPunkt(page, GARTEN, 'Beet 12');
+  expect(stelle).toBeGreaterThan(500);
+  await tagVon(page, 'Beet 12').tap();
+  await expect(tab(page, 'Briefing')).toHaveAttribute('aria-current', 'page');
+  await head(page, 'Gestern, Mi 28.10.');
+  await expect(page.getByText('Zeile 1 von gestern', { exact: true })).toBeInViewport();
+  expect(await scrollTop(page)).toBe(0);
+  expect(await adresse(page)).toBe(vorher);
+
+  await tab(page, 'To-Dos').click();
+  expect(await scrollTop(page)).toBe(stelle);
+  await expect(punkt(page, 'Beet 12')).toBeInViewport();
+  // Noch einmal derselbe Tag, der jetzt weiter unten steht: wieder von oben.
+  await tab(page, 'Briefing').click();
+  await scrollTo(page, 400);
+  await tab(page, 'To-Dos').click();
+  await tagVon(page, 'Beet 12').tap();
+  await head(page, 'Gestern, Mi 28.10.');
+  expect(await scrollTop(page)).toBe(0);
+});
+
+test('ein Link auf einen Tag im Briefing öffnet diesen Tag von oben', async ({ page }) => {
+  await startMitListe(page);
+  const vorher = await adresse(page);
+  // Zuerst der Tag, der schon dasteht, dann ein anderer.
+  await link(page, 'ganz oben').scrollIntoViewIfNeeded();
+  expect(await scrollTop(page)).toBeGreaterThan(300);
+  await link(page, 'ganz oben').tap();
+  await expect.poll(() => scrollTop(page)).toBe(0);
+  await head(page, 'Heute, Do 29.10.');
+  await link(page, 'der Notiz von gestern').tap();
+  await head(page, 'Gestern, Mi 28.10.');
+  await expect(page.getByText('Zeile 1 von gestern', { exact: true })).toBeInViewport();
+  expect(await scrollTop(page)).toBe(0);
+  await expect(tab(page, 'Briefing')).toHaveAttribute('aria-current', 'page');
+  expect(await adresse(page)).toBe(vorher);
+});
+
+test('ein Link in einer Notiz der Suche führt ebenso ins Briefing und in die Liste, die Notiz bleibt dabei offen', async ({ page }) => {
+  const notiz = ['# Linkmuster', '', 'Siehe [[2026-10-28|gestern]], [[_Offene Punkte|alle Punkte]] und [Anleitung](https://beispiel.invalid/hilfe).', ''].join('\n');
+  await startMitListe(page, { ...MIT_LISTE, '02 Projekte/Linkmuster.md': notiz });
+  await tab(page, 'Suche').click();
+  await expect(page.getByText('Stand: heute 12:00')).toBeVisible();
+  await page.getByLabel('Suchen in deinen Notizen').fill('Linkmuster');
+  await page.getByRole('button', { name: 'Suchen', exact: true }).click();
+  await page.getByRole('button', { name: /Linkmuster/ }).click();
+
+  await link(page, 'gestern').tap();
+  await expect(tab(page, 'Briefing')).toHaveAttribute('aria-current', 'page');
+  await head(page, 'Gestern, Mi 28.10.');
+  // Ohne Thema steht die Liste da, wie sie ist.
+  await tab(page, 'Suche').click();
+  await link(page, 'alle Punkte').tap();
+  await expect(tab(page, 'To-Dos')).toHaveAttribute('aria-current', 'page');
+  await expect(thema(page, GARTEN)).toHaveAttribute('aria-expanded', 'false');
+  // Ein Link ins Netz geht wie bisher in ein eigenes Fenster.
+  await page.context().route('https://beispiel.invalid/**', (route) => route.fulfill({ body: 'Muster' }));
+  await tab(page, 'Suche').click();
+  const fenster = page.waitForEvent('popup');
+  await link(page, 'Anleitung').tap();
+  await fenster;
+  await expect(tab(page, 'Suche')).toHaveAttribute('aria-current', 'page');
+});
+
+test('der Blick in die Einstellungen ändert weder den Reiter To-Dos noch seine Stelle noch den Tag im Briefing', async ({ page }) => {
+  await startMitListe(page);
+  await zumPunkt(page, GARTEN, 'Beet 12');
+  await tagVon(page, 'Beet 12').tap();
+  await head(page, 'Gestern, Mi 28.10.');
+  await tab(page, 'To-Dos').click();
+  const stelle = await scrollTop(page);
+  expect(stelle).toBeGreaterThan(500);
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await expect(page.getByText('Kopie der Notizen:')).toBeVisible();
+  await expect(liste(page)).toHaveCount(0);
+  await page.getByRole('button', { name: '‹ Zurück' }).click();
+  await expect(tab(page, 'To-Dos')).toHaveAttribute('aria-current', 'page');
+  await expect.poll(() => scrollTop(page)).toBe(stelle);
+  await tab(page, 'Briefing').click();
+  await head(page, 'Gestern, Mi 28.10.');
+});
+
+test('ohne Netz bleibt ein Haken in der Liste und geht später hinaus', async ({ page }) => {
+  const repo = await startMitListe(page);
+  await tab(page, 'To-Dos').click();
+  await thema(page, PLANUNG).click();
+  repo.offline = true;
+  await punkt(page, 'Liste A einspielen').check();
+  await expect.poll(async () => Object.keys(await queued(page)).sort()).toEqual([NOTE, LISTE].sort());
+  await sendToBackground(page);
+  await expect(page.getByTestId('status')).toHaveText('Wartet auf Netz · 2 Änderungen');
+  await bringToForeground(page);
+  await expect(punkt(page, 'Liste A einspielen')).toBeChecked();
+
+  repo.offline = false;
+  await networkBack(page);
+  await expect.poll(() => repo.puts.map((put) => put.path).sort()).toEqual([NOTE, LISTE].sort());
+  expect(repo.read(LISTE)).toBe(LISTE_TEXT.replace('- [ ] Liste A', '- [x] Liste A'));
+  await expect(punkt(page, 'Liste A einspielen')).toBeChecked();
+});
+
+test('ein langes Wort sprengt auch in der Liste die Breite nicht', async ({ page }) => {
+  const wort = 'W'.repeat(160);
+  const name = `Thema ${'L'.repeat(140)}`;
+  const lang = `- [ ] ${wort} (28.10., ${name}) %%punkt:cc000001 quelle:[[2026-10-28]] seit:2026-10-28 frist:2026-11-06%%\n  - Hinweis (28.10.): ${wort}`;
+  await startMitListe(page, { ...MIT_LISTE, [LISTE]: LISTE_TEXT.replace('## Vermutlich erledigt\n', `## Vermutlich erledigt\n${lang}\n`).replace(`## ${GARTEN}`, `## ${name}`) });
+  await tab(page, 'To-Dos').click();
+  await thema(page, name).click();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(punkt(page, wort)).toBeVisible();
+    const quer = await inhalt(page).evaluate((el) => [el.scrollWidth - el.clientWidth, document.documentElement.scrollWidth - document.documentElement.clientWidth]);
+    expect(quer, `bei ${width} Punkten`).toEqual([0, 0]);
+  }
 });
 
 // ---------- Suche: Lesen, Zurück und frische Kopie ----------
