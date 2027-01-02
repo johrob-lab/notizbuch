@@ -4,6 +4,7 @@ import { formatDay, type Day } from '../lib/dates';
 import { gefiltert, type Punkt, type PunkteAbschnitt, type PunkteFilter, type PunktStand } from '../lib/punkte';
 import type { SyncEngine } from '../sync/engine';
 import { KartenHinweise } from './KartenHinweise';
+import { schluckeDoppeltipp } from './pointerBits';
 import { routeHash } from './router';
 import { usePunkte } from './usePunkte';
 
@@ -99,7 +100,7 @@ function Zeile({ punkt, art, heute, gesperrt, setze }: ZeileProps): JSX.Element 
           {art === 'abgehakt' && !erledigt && <p class="klein">Geht beim nächsten Lauf wieder auf.</p>}
         </div>
         {tag !== null && (
-          <a class="eintrag-tag" href={routeHash({ view: 'tag', key: tag })}>
+          <a class="eintrag-tag" href={routeHash({ view: 'tag', key: tag })} onClick={schluckeDoppeltipp}>
             {kurz(tag)}
           </a>
         )}

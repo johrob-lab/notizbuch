@@ -152,3 +152,39 @@ export function schluckeKlickNachStift(): () => void {
   window.addEventListener('pointerdown', stop, true);
   return stop;
 }
+
+/** So lange nach dem Wechsel zählt ein Tipp im Inhalt noch als der zweite eines Doppeltipps. */
+const DOPPELTIPP_MS = 400;
+/** So nah am ersten Tipp setzt ein Stift auf, der doppelt tippt. Weiter weg schreibt er. */
+const DOPPELTIPP_RADIUS_PX = 24;
+
+/**
+ * Für einen Link, der den Inhalt wechselt (ein Thema der offenen Punkte, ein Tag), als `onClick`: Wer aus Versehen doppelt tippt, trifft
+ * mit dem zweiten Tipp, was jetzt an derselben Stelle steht, zum Beispiel das Kästchen eines fremden Punkts. Darum erreicht nach dem
+ * Wechsel 400 ms lang kein Klick mit Zeiger (`detail` ab 1) den Inhalt, auch nicht die Maustaste davor, die einem Feld den Fokus gäbe.
+ * Ein Stift macht schon mit dem Aufsetzen einen Punkt auf die Seite: An derselben Stelle zählt auch das so lange nicht. Weiter weg
+ * schreibt er sofort, damit nie ein Strich verloren geht. Ziehen geht weiter, ebenso die Tastatur und alles neben dem Inhalt: die Leiste
+ * oben, am iPhone der Kopf und die Reiter.
+ */
+export function schluckeDoppeltipp(e: MouseEvent): void {
+  const inhalt = (e.currentTarget as Element).closest('.handy-inhalt, .inhalt');
+  const schlucke = (zweiter: MouseEvent) => {
+    if (!(zweiter.target instanceof Node) || !inhalt?.contains(zweiter.target)) return;
+    zweiter.preventDefault();
+    zweiter.stopImmediatePropagation();
+  };
+  const klick = (zweiter: MouseEvent) => {
+    if (zweiter.detail >= 1) schlucke(zweiter);
+  };
+  const aufsetzen = (zweiter: PointerEvent) => {
+    const nah = Math.hypot(zweiter.clientX - e.clientX, zweiter.clientY - e.clientY) <= DOPPELTIPP_RADIUS_PX;
+    if (zweiter.pointerType === 'pen' && nah) schlucke(zweiter);
+  };
+  const ende = new AbortController();
+  const o = { capture: true, signal: ende.signal };
+  window.addEventListener('mousedown', klick, o);
+  window.addEventListener('click', klick, o);
+  window.addEventListener('pointerdown', aufsetzen, o);
+  // Die Zeit läuft erst ab dem nächsten Bild: Braucht der Wechsel lange, wartet auch der zweite Tipp so lange.
+  requestAnimationFrame(() => setTimeout(() => ende.abort(), DOPPELTIPP_MS));
+}

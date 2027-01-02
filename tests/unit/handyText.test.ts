@@ -31,16 +31,18 @@ test('kopieZeile: gestern und ein älterer Tag', () => {
 });
 
 test('kopfDatum: heute, gestern, morgen, sonst der kurze Tag', () => {
-  expect(kopfDatum('2026-10-29', '2026-10-29')).toBe('Heute, Do 29.10.');
-  expect(kopfDatum('2026-10-28', '2026-10-29')).toBe('Gestern, Mi 28.10.');
-  expect(kopfDatum('2026-10-30', '2026-10-29')).toBe('Morgen, Fr 30.10.');
-  expect(kopfDatum('2026-10-31', '2026-10-29')).toBe('Sa 31.10.');
+  expect(kopfDatum('2026-10-29', '2026-10-29')).toEqual({ wort: 'Heute, ', datum: 'Do 29.10.' });
+  expect(kopfDatum('2026-10-28', '2026-10-29')).toEqual({ wort: 'Gestern, ', datum: 'Mi 28.10.' });
+  expect(kopfDatum('2026-10-30', '2026-10-29')).toEqual({ wort: 'Morgen, ', datum: 'Fr 30.10.' });
+  expect(kopfDatum('2026-10-31', '2026-10-29')).toEqual({ wort: '', datum: 'Sa 31.10.' });
 });
 
 test('naechsterTag: folgt dem neuen Heute nur, wer nicht geblättert hat', () => {
-  expect(naechsterTag('2026-10-29', '2026-10-29', '2026-10-30')).toBe('2026-10-30');
-  expect(naechsterTag('2026-10-28', '2026-10-29', '2026-10-30')).toBe('2026-10-28');
-  expect(naechsterTag('2026-10-29', '2026-10-29', '2026-10-29')).toBe('2026-10-29');
+  expect(naechsterTag('2026-10-29', '2026-10-29', '2026-10-30', false)).toBe('2026-10-30');
+  expect(naechsterTag('2026-10-28', '2026-10-29', '2026-10-30', false)).toBe('2026-10-28');
+  expect(naechsterTag('2026-10-29', '2026-10-29', '2026-10-29', false)).toBe('2026-10-29');
+  // Ein Tag, den ein Link geöffnet hat, gilt nur bis zum neuen Heute.
+  expect(naechsterTag('2026-09-28', '2026-10-29', '2026-10-30', true)).toBe('2026-10-30');
 });
 
 test('ueberstand: wie weit ein Formular unter der Tastatur liegt', () => {

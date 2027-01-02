@@ -4,6 +4,7 @@ import { answerState, BETRA_FALSCH, betraNummer, betraOf, canAnswer, sperreOf } 
 import { isValidDay } from '../lib/dates';
 import { isAnswerOrHint, isItemLine, parseItem, visibleText } from '../lib/dailyNote';
 import { ROT_CLOSE, ROT_OPEN } from '../lib/markdown';
+import { schluckeDoppeltipp } from './pointerBits';
 import { leseAdresse } from './router';
 import { Icon } from './Toolbar';
 
@@ -259,7 +260,7 @@ function topicRow(p: Element, ctx: NoteContext): ComponentChildren {
   const title = parts[0] && isElement(parts[0]) && parts[0].localName === 'strong' ? parts[0] : null;
   const topics = title ? parts.slice(1) : parts;
   if (topics.length === 0 || !topics.every(isTopic)) return null;
-  const buttons = topics.map((topic) => h('a', { class: 'knopf', href: topic.getAttribute('href') ?? undefined }, ...children(topic, ctx)));
+  const buttons = topics.map((topic) => h('a', { class: 'knopf', href: topic.getAttribute('href') ?? undefined, onClick: schluckeDoppeltipp }, ...children(topic, ctx)));
   return [title && h('p', null, convert(title, ctx)), h('p', { class: 'themen' }, ...buttons)];
 }
 
@@ -274,7 +275,7 @@ function convert(el: Element, ctx: NoteContext): ComponentChildren {
     if (!link) return children(el, ctx);
     return link.external
       ? h('a', { href: link.href, target: '_blank', rel: 'noopener noreferrer' }, ...children(el, ctx))
-      : h('a', { href: link.href }, ...children(el, ctx));
+      : h('a', { href: link.href, onClick: schluckeDoppeltipp }, ...children(el, ctx));
   }
   // Ein Anhang, den der Renderer durch einen Hinweis ersetzt hat. Der Text ist fest, er kommt nicht aus der Notiz.
   if (tag === 'span' && el.classList.contains('anhang')) return h('span', { class: 'anhang' }, 'Anhang');

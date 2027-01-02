@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { GestureFilter } from '../../src/ink/gestures';
-import { capturePointer, inside, schluckeKlickNachStift, useLeistenKnopf, type Pressable } from '../../src/ui/pointerBits';
+import { capturePointer, inside, schluckeDoppeltipp, schluckeKlickNachStift, useLeistenKnopf, type Pressable } from '../../src/ui/pointerBits';
 
 const at = (clientX: number, clientY: number) => ({ clientX, clientY }) as PointerEvent;
 const box = { left: 10, right: 50, top: 20, bottom: 60 };
@@ -213,4 +213,44 @@ test('schluckeKlickNachStift: the next click of the browser reaches nobody, unti
   vi.advanceTimersByTime(1000);
   klick(radierer, 1, 4000);
   expect(acted).toEqual(['radierer', 'radierer', 'radierer', 'radierer']);
+});
+
+// ---------- Doppeltipp auf einen Link, der den Inhalt wechselt ----------
+
+test('schluckeDoppeltipp: for 400 ms after the change no tap reaches the content, the keyboard and everything beside it do', () => {
+  vi.useFakeTimers();
+  const app = document.createElement('div');
+  app.innerHTML = '<div class="inhalt"><a href="#/todos">Thema</a><input type="checkbox"><canvas></canvas></div><nav><button></button></nav>';
+  document.body.append(app);
+  const [link, kaestchen, seite, reiter] = [...app.querySelectorAll<HTMLElement>('a, input, canvas, nav button')];
+  const angekommen: string[] = [];
+  for (const [name, el] of [['Kästchen', kaestchen], ['Seite', seite], ['Reiter', reiter]] as const) {
+    for (const type of ['pointerdown', 'mousedown', 'click']) el.addEventListener(type, () => angekommen.push(`${type} ${name}`));
+  }
+  /** Schickt ein Ereignis und gibt zurück, was es ausgelöst hat, und ob der Browser etwas daraus machen darf. */
+  const schick = (el: HTMLElement, e: MouseEvent): [string[], boolean] => {
+    angekommen.length = 0;
+    const erlaubt = el.dispatchEvent(e);
+    return [[...angekommen], erlaubt];
+  };
+  const maus = (type: string, detail = 1) => new MouseEvent(type, { bubbles: true, cancelable: true, detail, clientX: 100, clientY: 100 });
+  const zeiger = (pointerType: string, clientX: number) => new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType, clientX, clientY: 100 });
+
+  link.addEventListener('click', schluckeDoppeltipp);
+  link.dispatchEvent(maus('click'));
+  vi.advanceTimersToNextFrame(); // der neue Inhalt ist gezeichnet
+  vi.advanceTimersByTime(399);
+  expect(schick(kaestchen, maus('mousedown'))).toEqual([[], false]);
+  expect(schick(kaestchen, maus('click'))).toEqual([[], false]);
+  expect(schick(kaestchen, maus('click', 0))).toEqual([['click Kästchen'], true]); // die Tastatur
+  expect(schick(reiter, maus('click'))).toEqual([['click Reiter'], true]);
+  // Ein Finger, der zieht, setzt auch erst einmal auf. Ein Stift schriebe schon damit, darum zählt er an derselben Stelle nicht.
+  expect(schick(seite, zeiger('touch', 100))).toEqual([['pointerdown Seite'], true]);
+  expect(schick(seite, zeiger('pen', 120))).toEqual([[], false]);
+  expect(schick(seite, zeiger('pen', 130))).toEqual([['pointerdown Seite'], true]);
+
+  vi.advanceTimersByTime(1);
+  expect(schick(kaestchen, maus('click'))).toEqual([['click Kästchen'], true]);
+  expect(schick(seite, zeiger('pen', 100))).toEqual([['pointerdown Seite'], true]);
+  app.remove();
 });

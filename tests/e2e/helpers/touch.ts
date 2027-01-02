@@ -77,3 +77,16 @@ export async function touchscreen(page: Page): Promise<Touchscreen> {
   };
   return screen;
 }
+
+/**
+ * Ein Doppeltipp aus Versehen: zwei Tipps mit dem Finger an dieselbe Stelle, 120 ms auseinander. Wechselt der erste, was zu sehen ist,
+ * trifft der zweite, was jetzt dort steht.
+ */
+export async function doppeltipp(page: Page, x: number, y: number): Promise<void> {
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(120);
+  await page.touchscreen.tap(x, y);
+}
+
+/** Wartet, bis nach einem Link auf ein Thema oder einen Tag wieder jeder Tipp zählt (`schluckeDoppeltipp`, 400 ms). */
+export const nachDemWechsel = (page: Page): Promise<void> => page.waitForTimeout(500);

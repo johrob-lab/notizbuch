@@ -2,6 +2,8 @@ import { expect, test as base, type Page } from '@playwright/test';
 import { setzePunkt } from '../../src/lib/punkte';
 import { bringToForeground, networkBack, openSeeded, queueChange, queued, sendToBackground, type RepoMock } from './helpers/app';
 import { mockClaude } from './helpers/claude';
+import { pen } from './helpers/pointer';
+import { doppeltipp, nachDemWechsel } from './helpers/touch';
 
 // Die Liste der offenen Punkte am iPad (`#/todos`): der Knopf „To-Dos“ in der Leiste, die Themenknöpfe im Morgenbriefing und der
 // Haken, der in Liste und Briefing zugleich gilt. Liste und Notiz sind erfunden und haben die Form, in der die Routinen sie schreiben.
@@ -403,14 +405,78 @@ test('a topic in the briefing opens the list there', async ({ page }) => {
   // mit „zurück“, und auch, wenn es inzwischen zu ist.
   await scrolleZu(page, 'Muster am Mo 14.12. zusagen');
   await link(page, 'Tag').click();
+  await nachDemWechsel(page);
   await link(page, `${GARTEN} 31`).tap();
   await stehtOben(page, GARTEN);
 
+  await nachDemWechsel(page);
   await kopf(page, GARTEN).click();
   await expect(kopf(page, GARTEN)).toHaveAttribute('aria-expanded', 'false');
   await page.goBack();
   await link(page, `${GARTEN} 31`).tap();
   await stehtOben(page, GARTEN);
+});
+
+// In der großen Karte beginnen die Themenknöpfe dort, wo in der Liste die Kästchen stehen.
+for (const [lage, size] of [['in portrait', HOCH], ['in landscape', QUER]] as const) {
+  test(`a double tap on a topic in the big briefing ticks no point of the list, ${lage}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await opened(page, { ...FILES, [NOTIZ_PFAD]: NOTIZ.replace('[[_Offene Punkte#Vermutlich erledigt|Vermutlich erledigt 1]] · ', '') });
+    await button(page, 'Briefing durchgehen').click();
+    const knopf = (await link(page, `${PLANUNG} 32`).boundingBox())!;
+    const [x, y] = [knopf.x + 22, knopf.y + knopf.height / 2];
+    await doppeltipp(page, x, y);
+    await expect(kopf(page, PLANUNG)).toHaveAttribute('aria-expanded', 'true');
+    await nachDemWechsel(page);
+    await expect(liste(page).getByRole('checkbox', { checked: true })).toHaveCount(0);
+    expect(await queued(page)).toEqual({});
+    // Danach zählt ein Tipp an derselben Stelle: Dort steht wirklich ein Kästchen.
+    await page.touchscreen.tap(x, y);
+    await expect(liste(page).getByRole('checkbox', { checked: true })).toHaveCount(1);
+  });
+}
+
+test('a double tap on a day in the list does not go on to another day', async ({ page }) => {
+  await page.setViewportSize(QUER);
+  await opened(page);
+  await zurListe(page);
+  await kopf(page, GARTEN).click();
+  await scrolleZu(page, 'Beet 12');
+  const tag = (await zeile(page, 'Beet 12').getByRole('link').boundingBox())!;
+  const [x, y] = [tag.x + tag.width / 2, tag.y + tag.height / 2];
+  await doppeltipp(page, x, y);
+  await waitForDay(page, '2026-12-22');
+  await nachDemWechsel(page);
+  expect(await hash(page)).toBe('#/tag/2026-12-22');
+  // An derselben Stelle steht jetzt der kleine Kalender. Ein Tipp danach öffnet den Tag, der dort steht.
+  await page.touchscreen.tap(x, y);
+  await expect.poll(() => hash(page)).toMatch(/^#\/tag\/2026-12-(?!22)/);
+});
+
+test('a double tap of the pen on a day in the list leaves no dot on that day, writing elsewhere counts at once', async ({ page }) => {
+  await opened(page);
+  await zurListe(page);
+  await kopf(page, GARTEN).click();
+  await scrolleZu(page, 'Beet 12');
+  const tag = (await zeile(page, 'Beet 12').getByRole('link').boundingBox())!;
+  const [x, y] = [tag.x + tag.width / 2, tag.y + tag.height / 2];
+  const cdp = await page.context().newCDPSession(page);
+  const stiftTipp = async () => {
+    for (const type of ['mousePressed', 'mouseReleased'] as const) {
+      await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1, pointerType: 'pen', force: 0.5 });
+    }
+  };
+  const striche = () => page.evaluate(() => window.__notizbuch.currentPage().strokes.length);
+  await stiftTipp();
+  await page.waitForTimeout(120);
+  await stiftTipp();
+  await waitForDay(page, '2026-12-22');
+  await pen(page).stroke([[400, 900], [500, 900]]);
+  expect(await striche()).toBe(1);
+  // Danach schreibt der Stift auch dort, wo in der Liste der Tag stand.
+  await nachDemWechsel(page);
+  await stiftTipp();
+  await expect.poll(striche).toBe(2);
 });
 
 test('a topic that the list does not have any more leads to the list as it was', async ({ page }) => {
@@ -475,6 +541,7 @@ test('a day opens, and the list comes back as it was', async ({ page }) => {
     expect(await hash(page)).toBe(TODOS);
     expect(await offeneThemen(page)).toEqual([PLANUNG, GARTEN]);
     expect(await stelle(page)).toBe(vorher);
+    await nachDemWechsel(page);
   }
 
   // Auch der Filter bleibt, mit dem, was darin zu ist.
@@ -495,6 +562,7 @@ test('back on the address of a topic the list stands where it was, only a new ta
   const amThema = await stelle(page);
   const vorher = await scrolleZu(page, 'Beet 20');
   expect(vorher).toBeGreaterThan(amThema + 300);
+  await nachDemWechsel(page);
 
   await zeile(page, 'Beet 20').getByRole('link', { name: '22.12.', exact: true }).click();
   await waitForDay(page, '2026-12-22');

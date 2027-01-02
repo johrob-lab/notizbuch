@@ -3322,12 +3322,13 @@ svg.stiftbild.mit-rand {
   border-bottom: 1px solid var(--linie);
 }
 
+/* Schmäler als das Datum und die beiden Pfeile wird dieser Teil nie: So bleibt das Datum neben jedem Stand ganz zu lesen. */
 .handy .handy-tag {
   display: flex;
   flex: 1;
   align-items: center;
   gap: 4px;
-  min-width: 0;
+  min-width: min-content;
 }
 
 .handy .handy-titel {
@@ -3354,16 +3355,35 @@ svg.stiftbild.mit-rand {
 
 .handy .handy-datum {
   flex: 1;
-  min-width: 0;
+  padding: 0 4px;
   font-weight: 600;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* Neben einem langen Stand bräche auf 320 Punkten „To-Dos“ am Bindestrich um, und der Kopf würde höher. Darum bricht der Stand um. */
+/* Neben einem Stand ist nur für den Tag selbst Platz, nicht für „Heute,“ davor. */
+.handy .handy-kopf:has(.status) .handy-wort {
+  display: none;
+}
+
+/* Wird es eng, gibt nur der Stand nach: Er bricht um, und auch drei Zeilen sind niedriger als die Knöpfe. */
 .handy .handy-kopf .status {
   flex: 0 1 auto;
+}
+
+/* Auf 320 Punkten haben Datum, Stand und drei Knöpfe nur so nebeneinander Platz. */
+@media (max-width: 340px) {
+  .handy .handy-kopf {
+    gap: 4px;
+  }
+
+  .handy .handy-tag {
+    gap: 2px;
+  }
+
+  .handy .handy-datum {
+    padding: 0 2px;
+    font-size: 16px;
+  }
 }
 
 /*

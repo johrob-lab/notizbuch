@@ -58,14 +58,6 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
   const { liste: meldungen } = useMeldungen(engine, startNotice);
   const ansicht: Ansicht = einstellungen !== null ? 'einstellungen' : reiter;
 
-  // Wechselt „heute“ (die App war über Nacht im Hintergrund), folgt der Tag mit, wenn man nicht geblättert hat.
-  const alteHeute = useRef(heute);
-  useEffect(() => {
-    const vorher = alteHeute.current;
-    alteHeute.current = heute;
-    if (vorher !== heute) setTag((jetzt) => naechsterTag(jetzt, vorher, heute));
-  }, [heute]);
-
   // Die Kopie der Notizen ist für die Suche und die Einstellungen da: beim Start auffrischen und jedes Mal, wenn die App wieder in den
   // Vordergrund kommt (am iPhone bleibt sie oft tagelang im Hintergrund offen), und den Speicher bitten, sie zu behalten.
   useEffect(() => {
@@ -99,6 +91,28 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
     if (inhalt.current) inhalt.current.scrollTop = stellen.current[ansicht] ?? 0;
   }, [ansicht]);
 
+  /** Ob ein Link den Tag im Briefing geöffnet hat: Das ist ein kurzer Blick. Wer danach blättert, bleibt auf seinem Tag. */
+  const ausLink = useRef(false);
+  const blaettere = (zu: (tag: Day) => Day) => {
+    ausLink.current = false;
+    setTag(zu);
+  };
+  /** Zeigt diesen Tag von oben, auch wenn das Briefing schon dran ist: Dann wechselt kein Reiter, der die Stelle setzt. */
+  const zeigeTag = (neu: Day) => {
+    stellen.current.briefing = 0;
+    if (gezeigt.current === 'briefing' && inhalt.current) inhalt.current.scrollTop = 0;
+    setTag(neu);
+  };
+
+  // Wechselt „heute“ (die App war über Nacht im Hintergrund), folgt der Tag mit, wenn man nicht geblättert hat.
+  const alteHeute = useRef(heute);
+  useEffect(() => {
+    const neu = naechsterTag(tag, alteHeute.current, heute, ausLink.current);
+    alteHeute.current = heute;
+    ausLink.current = false;
+    if (neu !== tag) zeigeTag(neu);
+  }, [heute]);
+
   // Links auf einen Tag oder in die Liste der offenen Punkte führen am iPad auf eine andere Seite. Hier wechseln sie den Reiter, egal wo
   // im Inhalt sie stehen, und die Adresse bleibt, wie sie ist. Jeder andere Link bleibt dem Browser. Gehört wird am Fenster: Hinge der
   // Hörer am Inhalt, wäre der für Safari im Ganzen ein Knopf und blitzte am iPhone bei jedem Tipp auf bloßen Text grau auf.
@@ -112,10 +126,8 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
         setZiel((vorher) => ({ thema: seite.key, nr: (vorher?.nr ?? 0) + 1 }));
         setReiter('todos');
       } else if (seite?.view === 'tag') {
-        // Der Tag steht von oben da, auch wenn das Briefing schon dran ist: Dann wechselt kein Reiter, der die Stelle setzt.
-        stellen.current.briefing = 0;
-        if (gezeigt.current === 'briefing' && inhalt.current) inhalt.current.scrollTop = 0;
-        setTag(seite.key);
+        zeigeTag(seite.key);
+        ausLink.current = true;
         setReiter('briefing');
       } else {
         return;
@@ -163,6 +175,7 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
     };
   }, []);
 
+  const { wort, datum } = kopfDatum(tag, heute);
   return (
     <div class="handy">
       {ansicht === 'einstellungen' ? (
@@ -176,13 +189,14 @@ export function HandyApp({ engine, client, repo, heute, passive, startNotice, ei
         <header class="handy-kopf">
           {ansicht === 'briefing' ? (
             <div class="handy-tag">
-              <button type="button" class="handy-knopf" aria-label="Tag zurück" onClick={() => setTag((t) => addDays(t, -1))}>
+              <button type="button" class="handy-knopf" aria-label="Tag zurück" onClick={() => blaettere((t) => addDays(t, -1))}>
                 ‹
               </button>
-              <button type="button" class="handy-knopf handy-datum" aria-label="Zu heute" onClick={() => setTag(heute)}>
-                {kopfDatum(tag, heute)}
+              <button type="button" class="handy-knopf handy-datum" aria-label="Zu heute" onClick={() => blaettere(() => heute)}>
+                <span class="handy-wort">{wort}</span>
+                <span>{datum}</span>
               </button>
-              <button type="button" class="handy-knopf" aria-label="Tag vor" onClick={() => setTag((t) => addDays(t, 1))}>
+              <button type="button" class="handy-knopf" aria-label="Tag vor" onClick={() => blaettere((t) => addDays(t, 1))}>
                 ›
               </button>
             </div>
