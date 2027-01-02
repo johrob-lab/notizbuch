@@ -621,4 +621,13 @@ test('in a narrow window the bar wraps, To-Dos is there too, and 12 changes make
   await sendToBackground(page);
   await expect(status(page)).toHaveText('Wartet auf Netz · 12 Änderungen');
   expect(await hoehen()).toEqual(gesichert);
+
+  // In der letzten Zeile der Leiste ist neben dem Stand viel frei: Das nützt er und bricht dort nicht um.
+  await page.setViewportSize({ width: 375, height: 1000 });
+  const zeilen = await status(page).evaluate((el) => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return text.getClientRects().length;
+  });
+  expect(zeilen, 'Zeilen des Stands bei 375 Punkten').toBe(1);
 });

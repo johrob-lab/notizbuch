@@ -144,7 +144,10 @@ export function PunkteListe({ engine, heute, ziel }: Props): JSX.Element {
   const zielKopf = useRef<HTMLHeadingElement>(null);
   /** Die Nummer des Ziels, das nicht mehr gilt, weil danach jemand die Liste berührt hat. */
   const vorbei = useRef<number | undefined>(undefined);
-  /** Ein Tipp, das Mausrad oder eine Taste. `click` zählt eigens: Von einer Bedienungshilfe kann er ohne `pointerdown` kommen. */
+  /**
+   * Ein Tipp, das Mausrad oder eine Taste. `click` zählt eigens: Von einer Bedienungshilfe kann er ohne `pointerdown` kommen. Ebenso
+   * `focusin`: Beim ersten Schritt mit der Tab-Taste in die Liste hinein gehört die Taste noch zu dem, was davor den Fokus hatte.
+   */
   const beruehrt = () => {
     vorbei.current = ziel?.nr;
   };
@@ -186,6 +189,7 @@ export function PunkteListe({ engine, heute, ziel }: Props): JSX.Element {
       onPointerDown={beruehrt}
       onWheel={beruehrt}
       onKeyDown={beruehrt}
+      onFocusIn={beruehrt}
       onClick={beruehrt}
     >
       <h1>Offene Punkte</h1>

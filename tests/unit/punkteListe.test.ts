@@ -740,7 +740,8 @@ test('a topic that only a new text brings opens then and comes into view, and un
   expect(scrollIntoView.mock.calls).toEqual([[kopf(host, 'Beispielhaus').textContent, { block: 'start' }]]);
 });
 
-test.each(['pointerdown', 'wheel', 'keydown', 'click'])('every new text brings the target to the top again until the list gets a %s, and a new number starts over', async (beruehrung) => {
+// `focusin` allein bekommt sie beim ersten Schritt mit der Tab-Taste: Gedrückt wird die Taste noch bei dem, was vor der Liste steht.
+test.each(['pointerdown', 'wheel', 'keydown', 'focusin', 'click'])('every new text brings the target to the top again until the list gets a %s, and a new number starts over', async (beruehrung) => {
   const { fremd, as } = falscheEngine({ [PUNKTE_PATH]: BUNT });
   const host = await mount(as, { ziel: { thema: 'Beispielhaus', nr: 1 } });
   const neuerText = async (uhr: string) => {

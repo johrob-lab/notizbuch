@@ -570,7 +570,7 @@ svg.stiftbild.mit-rand {
 /*
  * Erst wenn es gar nicht mehr passt, bricht die Leiste um, in einem ganz schmalen Fenster auch die Zeile mit den Ansichten. Der Stand
  * zählt dabei mit jedem Text gleich breit (so viel, wie das längste Wort braucht): Sonst bräche sie mit „Wartet auf Netz“ früher um als
- * mit „Gesichert“, und alles darunter spränge.
+ * mit „Gesichert“, und alles darunter spränge. Was in seiner Zeile danach frei bleibt, bekommt er dazu.
  */
 @media (max-width: 729px) {
   .topbar,
@@ -583,7 +583,7 @@ svg.stiftbild.mit-rand {
   }
 
   .status {
-    flex-basis: 76px;
+    flex: 1 1 76px;
   }
 }
 
