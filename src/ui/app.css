@@ -3129,15 +3129,6 @@ svg.stiftbild.mit-rand {
 }
 
 /*
- * Die ganze Karte liegt 15 Einheiten tiefer als ihr Platz (`vorbereitetRect`): So steht die Schrift auf den gedruckten Linien, ihre
- * Grundlinie 2 bis 3 Einheiten darüber. Nicht die Zeilen rücken in der Karte: Dort bleiben Text, Kästchen, Ausschnitt und Hinweis
- * zueinander, wie sie sind. Die Vorschau hat keine gedruckten Linien und bleibt an ihrem Platz.
- */
-.karte.vorbereitet {
-  margin-top: 15px;
-}
-
-/*
  * Ein Wort, das breiter ist als die Zeile, bricht um, statt rechts abgeschnitten zu werden: So bleibt jeder Punkt lesbar, auch in
  * der eigenen Schrift, die viel breiter sein kann als die fertige. `anywhere`, nicht `break-word`: Nur so wird der Text neben dem
  * Kästchen (ein Flex-Element) schmaler als sein längstes Wort. Die Vorschau bricht genauso um.
@@ -3158,7 +3149,7 @@ svg.stiftbild.mit-rand {
  * auf dem Blatt (`SCHRIFT` in glyphen.ts): Was dort bis zur oberen Linie reicht, ist hier rund 52 hoch und ragt auf Seite 1 gut 27, in
  * der Vorschau gut 20 über die Karte hinaus. Über den Rahmen der Vorschau kommt nichts, er beginnt 50 über ihr. Karte und Zeilen
  * schneiden dafür mit `clip-path` statt mit `overflow: clip`, das an allen Seiten gleich schneidet. Die Folgeseiten schneiden oben am
- * Rand weiter: Darüber stünden die Unterlängen der letzten Zeile der Seite davor.
+ * Rand weiter: Darüber stünde sonst der Anfang eines Punkts, der auf der Seite davor beginnt.
  */
 .karte.vorbereitet.erste-seite,
 .karte.vorbereitet.erste-seite .zeilen,
@@ -3210,9 +3201,9 @@ svg.stiftbild.mit-rand {
 .karte.vorbereitet .haken {
   flex: 0 0 42px;
   width: 42px;
-  height: 42px;
+  height: 36px; /* bis 2 Einheiten unter die Linie: Ein Strich, der darunter beginnt, gehört auf die Seite */
   margin: 0 -4px 0 -8px;
-  padding: 6px;
+  padding: 6px 6px 0;
   border: 0;
   background: transparent;
   color: inherit;

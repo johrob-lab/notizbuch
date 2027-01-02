@@ -4,7 +4,7 @@ import { serializePage } from '../../src/ink/svg';
 import type { Stroke } from '../../src/ink/types';
 import { HANDSCHRIFT_PFAD } from '../../src/lib/filenames';
 import { VORSCHAU_RAHMEN, VORSCHAU_SATZ, VORSCHAU_TEXT, ZEICHEN, grundlinieY, kaestchen } from '../../src/pages/handschrift';
-import { MEETING_LINE, besprechungLayout, handschriftLayout } from '../../src/pages/layouts';
+import { MEETING_LINE, besprechungLayout, handschriftLayout, vorbereitetRect } from '../../src/pages/layouts';
 import { bringToForeground, changeStoredSettings, networkBack, openSeeded, queued, sendToBackground } from './helpers/app';
 import { mockClaude } from './helpers/claude';
 import { pen, topOfColor, viewOf, type PathPoint } from './helpers/pointer';
@@ -462,9 +462,9 @@ test.describe('vorbereitete Punkte', () => {
   });
 
   test('the points stand on the printed lines in both fonts', async ({ page }) => {
-    // 40 Aufgaben: Seite 1 fasst 31, auf der letzten Linie steht der Hinweis, Seite 2 beginnt mit Punkt 32. Jede Grundlinie liegt knapp
-    // über ihrer Linie. Läge sie darunter, wäre die nächste Linie fast einen ganzen Abstand weit weg. Der Hinweis hat eine kleinere
-    // Schrift und steht einen Punkt höher.
+    // 40 Aufgaben: Seite 1 fasst 31, auf der letzten Linie steht der Hinweis, Seite 2 beginnt mit Punkt 32. Jede Grundlinie liegt 3
+    // über ihrer Linie, die des Hinweises mit seiner kleineren Schrift 4, je auf 0,6 genau. Läge sie darunter, wäre die nächste Linie
+    // fast einen ganzen Abstand weit weg.
     const repoFiles = { ...files, [NOTE]: notiz(Array.from({ length: 40 }, (_, i) => `- [ ] Punkt ${i + 1}`)), [HANDSCHRIFT_PFAD]: VOLL };
     await openSeeded(page, hashOf(1), { files: repoFiles });
     const aufDenLinien = async () => {
@@ -473,8 +473,8 @@ test.describe('vorbereitete Punkte', () => {
       await zurBesprechung(page, 2);
       await expect(karte(page)).toBeVisible();
       const seite2 = await ueberDerLinie(page, ['Punkt 32', 'Punkt 40']);
-      for (const abstand of [...seite1, ...seite2]) expect(abstand).toBeLessThanOrEqual(4);
-      expect(hinweis).toBeLessThanOrEqual(5);
+      for (const abstand of [...seite1, ...seite2]) expect(Math.abs(abstand - 3)).toBeLessThanOrEqual(0.6);
+      expect(Math.abs(hinweis - 4)).toBeLessThanOrEqual(0.6);
     };
     await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
     await aufDenLinien();
@@ -562,8 +562,8 @@ test.describe('vorbereitete Punkte', () => {
   test('a tall letter in the first line keeps its top on page 1', async ({ page }) => {
     // Die Grundlinie der ersten Zeile liegt knapp 25 Einheiten unter dem oberen Rand der Karte und knapp 32 unter dem der Zeile. Das
     // hohe „l“ reicht auf dem Blatt 42 darüber (mit dem runden Ende), hier also knapp 52. Auf Seite 1 steht es ganz da, bis zur
-    // Spitze. Auf Seite 2 bleibt über der ersten Zeile nichts zu sehen: Dort stünde sonst das Ende der Zeile davor, die schon auf
-    // Seite 1 steht. 40 Aufgaben, Seite 1 fasst 31.
+    // Spitze. Auf Seite 2 bleibt über der ersten Zeile nichts zu sehen: Dort stünde sonst der Anfang eines Punkts, der auf Seite 1
+    // beginnt. 40 Aufgaben, Seite 1 fasst 31.
     const ueberDerZeile = 42 * MASSSTAB - 31.6;
     const repoFiles = { ...files, [NOTE]: notiz(Array.from({ length: 40 }, () => '- [ ] lll')), [HANDSCHRIFT_PFAD]: blattText([HOHES_L]) };
     await openSeeded(page, hashOf(1), { files: repoFiles });
@@ -575,6 +575,21 @@ test.describe('vorbereitete Punkte', () => {
     await expect(karte(page)).toBeVisible();
     expect(await eigeneDerKarte(page)).not.toBeNull();
     expect(await ueberDerErstenZeile(page)).toBe(0);
+  });
+
+  test('nothing of the next page shows below the last line', async ({ page }) => {
+    // Hochkant wie das iPad, so passt die ganze Seite ins Fenster. Das hohe „l“ der Zeile 32 reichte bis über die letzte Zeile von
+    // Seite 1. Gesucht wird unter deren Linie, bis zum Ende des Ausschnitts: Dort stehen nur die Spitzen der nächsten Zeile.
+    await page.setViewportSize({ width: 820, height: 1420 });
+    const repoFiles = { ...files, [NOTE]: notiz(Array.from({ length: 40 }, () => '- [ ] lll')), [HANDSCHRIFT_PFAD]: blattText([HOHES_L]) };
+    await openSeeded(page, hashOf(1), { files: repoFiles });
+    await expect.poll(() => eigeneDerKarte(page)).not.toBeNull();
+    await expect(weiterAufSeite2(page)).toBeAttached();
+    const { x, y, scale } = await viewOf(page);
+    const [links] = vorbereitetRect();
+    const linie = 200 + 31 * MEETING_LINE;
+    const unterDerLinie = { x: x + (links + 36) * scale, y: y + (linie + 2) * scale, width: 60 * scale, height: 12 * scale };
+    expect(await topOfColor(page, unterDerLinie, TINTE)).toBeNull();
   });
 
   test('a change from another device reaches the open meeting', async ({ page }) => {

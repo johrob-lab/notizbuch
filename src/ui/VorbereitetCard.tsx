@@ -17,7 +17,8 @@ import { VorbereitetZeilen } from './VorbereitetZeilen';
 // hinter dem Knopf auf Tabellenseiten (`useVorbereitet`).
 //
 // Passt nicht alles auf Seite 1, geht es auf Seite 2 weiter (und so fort): Jede Seite zeigt denselben Text, um so viele Linien
-// nach oben geschoben, wie die Seiten davor fassen. Die letzte Linie einer Seite bleibt frei für den Hinweis, dass es weitergeht.
+// nach oben geschoben, wie die Seiten davor fassen. Punkte, die ganz auf einer anderen Seite stehen, sind dabei unsichtbar und nehmen
+// keinen Tipp an. Die letzte Linie einer Seite bleibt frei für den Hinweis, dass es weitergeht.
 //
 // Hat das Blatt „Eigene Handschrift“ Zeichen und ist der Schalter dafür in den Einstellungen an, steht der Text in der eigenen
 // Schrift, Zeichen, die das Blatt nicht hat, in der fertigen. Die eigene Schrift kommt erst einen Moment nach dem Start und wechselt,
@@ -41,15 +42,31 @@ export function VorbereitetCard({ engine, base, seite, rect }: Props) {
 
   // Jede Seite fasst alle Linien bis auf die letzte. Gemessen wird am ganzen Text (das Verschieben ändert `offsetTop` nicht):
   // Endet er vor dieser Seite, zeigt sie nichts (unsichtbar, nicht weg: sonst gäbe es nichts mehr zu messen); geht er über sie
-  // hinaus, sagt die letzte Linie, dass es weitergeht. Eine andere Schrift bricht anders um, darum misst die Karte bei jedem Wechsel
-  // neu (die Schrift ist dann schon geladen).
+  // hinaus, sagt die letzte Linie, dass es weitergeht. Unsichtbar sind auch die Punkte, die ganz davor oder ganz danach stehen: Der
+  // Ausschnitt allein genügt nicht, unter der letzten Zeile ragen schon die Spitzen der nächsten herein, und ein Tipp dorthin hakte
+  // sie ab.
+  //
+  // Eine andere Schrift bricht anders um: die eigene, und die fertige, die beim ersten Gebrauch erst nach der Karte kommt. Darum
+  // misst die Karte neu, sobald sich die Größe eines Punkts ändert. Sonst fehlte einer auf beiden Seiten.
   const room = rect[3] - MEETING_LINE;
   const offset = (seite - 1) * room;
   useLayoutEffect(() => {
     const items = Array.from(list.current?.children ?? []) as HTMLElement[];
-    const end = Math.max(0, ...items.map((li) => li.offsetTop + li.offsetHeight));
-    setFill({ leer: end <= offset + 1, mehr: end > offset + room + 1 });
-  }, [block, rect, offset, room, familie]);
+    const messen = () => {
+      const end = Math.max(0, ...items.map((li) => li.offsetTop + li.offsetHeight));
+      setFill({ leer: end <= offset + 1, mehr: end > offset + room + 1 });
+      for (const li of items) {
+        // Die Mitte seiner ersten und seiner letzten Linie: Die Zeilen stehen etwas höher als der Ausschnitt (app.css).
+        const erste = li.offsetTop + MEETING_LINE / 2;
+        const letzte = li.offsetTop + li.offsetHeight - MEETING_LINE / 2;
+        li.style.visibility = letzte < offset || erste > offset + room ? 'hidden' : '';
+      }
+    };
+    messen();
+    const observer = new ResizeObserver(messen);
+    for (const li of items) observer.observe(li);
+    return () => observer.disconnect();
+  }, [block, offset, room, familie]);
 
   if (!block || block.zeilen.length === 0) return null;
 
