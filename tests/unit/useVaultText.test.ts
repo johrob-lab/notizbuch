@@ -221,6 +221,24 @@ test('mit ohneNetz: ohne Netz und ohne Datei auf dem Gerät kommt OHNE_NETZ, mit
   expect(engine.read).not.toHaveBeenCalled();
 });
 
+test('mit ohneNetz: eine Datei, die es noch nicht gibt, kommt von selbst, und danach fragt niemand mehr', async () => {
+  const { engine, as } = fakeEngine();
+  engine.lookup.mockResolvedValueOnce({ text: null, unknown: false }).mockResolvedValueOnce({ text: null, unknown: false });
+  const host = mount(as, PFAD, true);
+  await settle();
+  expect(shown(host)).toBe('null');
+  const inDenVordergrund = async () => {
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await settle();
+  };
+  await inDenVordergrund(); // noch nicht da
+  expect(shown(host)).toBe('null');
+  await inDenVordergrund();
+  expect(shown(host)).toBe('a');
+  await inDenVordergrund();
+  expect(engine.lookup).toHaveBeenCalledTimes(3);
+});
+
 test('ohne die Wahl bleibt es null wie bisher', async () => {
   const { engine, as } = fakeEngine();
   engine.lookup.mockResolvedValue({ text: null, unknown: true });
@@ -228,6 +246,9 @@ test('ohne die Wahl bleibt es null wie bisher', async () => {
   const host = mount(as);
   await settle();
   expect(shown(host)).toBe('null');
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  await settle();
+  expect(engine.read).toHaveBeenCalledTimes(1);
 });
 
 test('ohne Netz, aber mit der Datei auf dem Gerät kommt ihr Text', async () => {

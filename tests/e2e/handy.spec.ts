@@ -831,6 +831,40 @@ test('am nächsten Morgen zeigt das Briefing heute von oben, wenn zuletzt ein Ta
   await head(page, 'Do 29.10.');
 });
 
+test('was beim Öffnen noch fehlte, kommt von selbst: Briefing und Liste', async ({ page }) => {
+  // So früh am Morgen, dass die Routine noch nichts geschrieben hat.
+  const repo = await start(page, { [TERMINE]: TERMINE_TEXT }, { omit: [NOTE] });
+  await expect(page.getByText('Noch kein Briefing für diesen Tag')).toBeVisible();
+  await tab(page, 'To-Dos').click();
+  await expect(liste(page).getByText('Die Liste kommt mit dem nächsten Lauf der Routine.')).toBeVisible();
+  await tab(page, 'Briefing').click();
+  await page.getByLabel('Ergänzung').focus(); // nur hineingetippt, nichts geschrieben
+
+  await sendToBackground(page);
+  repo.commit(LISTE, LISTE_TEXT);
+  repo.commit(NOTE, BRIEFING_TEXT);
+  await bringToForeground(page);
+  await expect(punkt(page, IM_BRIEFING.dach)).toBeVisible();
+  expect(await scrollTop(page)).toBe(0);
+  await link(page, `${GARTEN} 31`).tap();
+  await expect(punkt(page, 'Dach messen')).toBeInViewport();
+  await expect(liste(page).getByText('Stand 29.10., 07:15 · 63 offen', { exact: true })).toBeAttached();
+});
+
+test('kommt das Briefing, während jemand ergänzt, bleiben Text und Fokus, und das Feld bleibt im Bild', async ({ page }) => {
+  const repo = await start(page, { [TERMINE]: TERMINE_TEXT }, { omit: [NOTE] });
+  await expect(page.getByText('Noch kein Briefing für diesen Tag')).toBeVisible();
+  const feld = page.getByLabel('Ergänzung');
+  await feld.click();
+  await page.keyboard.type('Halb get');
+  repo.commit(NOTE, BRIEFING_TEXT);
+  await networkBack(page);
+  await expect(punkt(page, IM_BRIEFING.dach)).toBeAttached();
+  await expect(feld).toBeInViewport();
+  await page.keyboard.type('ippt');
+  await expect(feld).toHaveValue('Halb getippt');
+});
+
 test('ohne Netz bleibt ein Haken in der Liste und geht später hinaus', async ({ page }) => {
   const repo = await startMitListe(page);
   await tab(page, 'To-Dos').click();

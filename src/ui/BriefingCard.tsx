@@ -1,5 +1,5 @@
 import { Fragment } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { addToNote, answerLine, answerParentLine, cleanAnswer, deleteAnswerLine, editLine, findAnswerPoint, isDeletableAnswer, relocate, setBetraLine, STALE_NOTICE, tickLine } from '../lib/briefingEdit';
 import { parseItem, parseSections, visibleText } from '../lib/dailyNote';
 import { todayVienna, type Day } from '../lib/dates';
@@ -231,11 +231,21 @@ export function BriefingCard({ engine, day, rect }: Props) {
   }, [engine, path]);
 
   // Konnte die Notiz nicht gelesen werden, wird es wieder versucht, sobald es Sinn hat: Das Netz ist zurück, die App kommt in
-  // den Vordergrund, oder es sind drei Minuten vergangen. Eine kaputte Notiz wird nicht neu versucht, bis ein anderes Gerät sie ändert.
+  // den Vordergrund, oder es sind drei Minuten vergangen. Ebenso, solange es für den Tag keine gibt: Früh am Morgen schreibt die
+  // Routine sie erst noch. Eine kaputte Notiz wird nicht neu versucht, bis ein anderes Gerät sie ändert.
+  const fehlt = state.phase === 'bereit' && state.text === null;
   useEffect(() => {
-    if (state.phase !== 'offline' && state.phase !== 'nichtGeladen') return;
+    if (!fehlt && state.phase !== 'offline' && state.phase !== 'nichtGeladen') return;
     return retryCues(() => void reload());
-  }, [state.phase, engine, path]);
+  }, [fehlt, state.phase, engine, path]);
+
+  // Kommt die Notiz, während jemand im Feld „Ergänzen“ tippt, schiebt sie es in der Handy-Ansicht weit nach unten: Es kommt wieder ins
+  // Bild. Steht nichts darin, bleibt die Karte, wie sie ist, und das Briefing beginnt oben.
+  useLayoutEffect(() => {
+    if (rect || fehlt) return;
+    const feld = root.current?.querySelector<HTMLInputElement>('form.ergaenzen input[type="text"]:focus');
+    if (feld?.value) feld.scrollIntoView?.({ block: 'center' });
+  }, [fehlt]);
 
   // Wer mit der Tastatur bearbeitet oder geantwortet hat (Enter, Escape, Abbrechen), bleibt bei der Zeile, statt dass der Fokus ins
   // Leere fällt: auf dem Stift nach dem Bearbeiten, auf der Sprechblase nach dem Antworten (die Knöpfe haben die Klasse ihres

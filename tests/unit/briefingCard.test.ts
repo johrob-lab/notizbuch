@@ -236,6 +236,29 @@ test('a day that is not on the device and can not be asked about says so, then l
   expect(addButton(host).disabled).toBe(false);
 });
 
+test('a note that is not there yet comes by itself, what is being typed stays, and then the card asks no more', async () => {
+  const fake = fakeEngine({ text: null, unknown: false });
+  const host = mount(fake.as);
+  await vi.waitFor(() => expect(host.textContent).toContain('Noch kein Briefing für diesen Tag'));
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Ergänzung"]')!;
+  input.value = 'Halb getippt';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+
+  fake.state.answer = { text: note, unknown: false };
+  document.dispatchEvent(new Event('visibilitychange'));
+  await loaded(host);
+  await settled(host);
+  expect(host.textContent).not.toContain('Noch kein Briefing');
+  expect(host.querySelector('input[aria-label="Ergänzung"]')).toBe(input); // dasselbe Feld
+  expect(input.value).toBe('Halb getippt');
+
+  const reads = fake.engine.lookup.mock.calls.length;
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('online'));
+  await settled(host);
+  expect(fake.engine.lookup).toHaveBeenCalledTimes(reads);
+});
+
 test('a server error is no unreadable note and is tried again, a note that is not UTF-8 is unreadable and is not', async () => {
   const fake = fakeEngine({ text: null, unknown: false });
   fake.engine.lookup.mockRejectedValueOnce(Object.assign(new Error('Server Error'), { status: 500 }));

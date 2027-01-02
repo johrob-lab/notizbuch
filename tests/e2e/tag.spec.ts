@@ -881,6 +881,17 @@ test('day without daily note', async ({ page }) => {
   expect(put.text).toBe(appendErgaenzung(newDailyNote(day), 'Erste Notiz des Tages', true));
 });
 
+test('a daily note that comes later appears by itself', async ({ page }) => {
+  const repo = await openSeeded(page, '#/tag/2026-11-05');
+  await expect(page.getByText('Noch kein Briefing für diesen Tag')).toBeVisible();
+  await addField(page).fill('Halb getippt');
+  await sendToBackground(page);
+  repo.commit('05 Daily Notes/2026-11-05.md', '# 2026-11-05\n\n## Morgenbriefing (automatisch)\n\n- [ ] Muster für den 05.11.\n');
+  await bringToForeground(page);
+  await expect(checkbox(page, 'Muster für den 05.11.')).toBeVisible();
+  await expect(addField(page)).toHaveValue('Halb getippt');
+});
+
 test('an empty Ergänzung on a day without a note creates no note', async ({ page }) => {
   const repo = await openSeeded(page, '#/tag/2026-11-05');
   await expect(page.getByText('Noch kein Briefing für diesen Tag')).toBeVisible();
